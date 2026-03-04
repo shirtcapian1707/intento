@@ -1,5 +1,13 @@
 'use client';
 
+import { useEffect } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
+import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
+import { useFirestore } from '@/firebase';
+import { useToast } from '@/hooks/use-toast';
+
 import {
   Dialog,
   DialogContent,
@@ -18,123 +26,288 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { useState } from 'react';
-import { vehicles } from '@/lib/mock-data';
+import { vehicles } from '@/lib/mock-data'; // Assuming vehicle list is still here for now
+import { UserProfile } from '@/contexts/AuthContext';
+import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '../ui/form';
+import { setDocumentNonBlocking } from '@/firebase/non-blocking-updates';
+import { Loader2 } from 'lucide-react';
+
+
+const userProfileSchema = z.object({
+  id: z.string().min(1, "El UID es requerido. Obtenlo desde la consola de Firebase."),
+  firstName: z.string().min(2, "El nombre es requerido."),
+  lastName: z.string().min(2, "El apellido es requerido."),
+  email: z.string().email("Email inválido."),
+  docType: z.string().min(1, "Tipo de documento es requerido."),
+  docNumber: z.string().min(1, "Número de documento es requerido."),
+  role: z.enum(['admin', 'auxiliary', 'driver', 'warehouse'], { required_error: "El rol es requerido."}),
+  placa: z.string().optional(),
+  codSds: z.string().optional(),
+  codInt: z.string().optional(),
+  isActive: z.boolean().default(true),
+});
+
+type UserFormValues = z.infer<typeof userProfileSchema>;
 
 type UserDialogProps = {
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
+  userToEdit?: UserProfile | null;
 };
 
-export function UserDialog({ isOpen, onOpenChange }: UserDialogProps) {
-  const [role, setRole] = useState('');
-  
-  const isWarehouse = role === 'warehouse';
+export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps) {
+  const firestore = useFirestore();
+  const { toast } = useToast();
+  const isEditing = !!userToEdit;
+
+  const form = useForm<UserFormValues>({
+    resolver: zodResolver(userProfileSchema),
+    defaultValues: {
+      id: '',
+      firstName: '',
+      lastName: '',
+      email: '',
+      docType: '',
+      docNumber: '',
+      role: undefined,
+      placa: '',
+      codSds: '',
+      codInt: '',
+      isActive: true,
+    },
+  });
+
+  useEffect(() => {
+    if (userToEdit) {
+      form.reset({
+        id: userToEdit.id,
+        firstName: userToEdit.firstName || '',
+        lastName: userToEdit.lastName || '',
+        email: userToEdit.email || '',
+        docType: userToEdit.docType || '',
+        docNumber: userToEdit.docNumber || '',
+        role: userToEdit.role,
+        placa: (userToEdit as any).placa || '',
+        codSds: userToEdit.codSds || '',
+        codInt: userToEdit.codInt || '',
+        isActive: userToEdit.isActive,
+      });
+    } else {
+      form.reset();
+    }
+  }, [userToEdit, form, isOpen]);
+
+  const onSubmit = async (data: UserFormValues) => {
+    if (!firestore) {
+        toast({ variant: "destructive", title: "Error", description: "La base de datos no está disponible." });
+        return;
+    }
+
+    try {
+        const userDocRef = doc(firestore, 'users', data.id);
+        
+        const profileData: Partial<UserProfile> = {
+            ...data,
+            username: data.email.split('@')[0], // Generate username from email
+            updatedAt: serverTimestamp(),
+        };
+
+        if (!isEditing) {
+            profileData.createdAt = serverTimestamp();
+        }
+        
+        // Use the non-blocking update function
+        setDocumentNonBlocking(userDocRef, profileData, { merge: true });
+
+        toast({
+            title: `Usuario ${isEditing ? 'actualizado' : 'creado'}`,
+            description: `El perfil para ${data.firstName} ${data.lastName} ha sido guardado.`,
+        });
+
+        onOpenChange(false);
+    } catch (error) {
+        console.error("Error saving user:", error);
+        toast({
+            variant: "destructive",
+            title: "Error al guardar",
+            description: "No se pudo guardar el perfil de usuario. Intente de nuevo.",
+        });
+    }
+  };
+
+  const selectedRole = form.watch('role');
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Gestionar Usuario</DialogTitle>
+          <DialogTitle>{isEditing ? 'Editar Usuario' : 'Añadir Nuevo Usuario'}</DialogTitle>
           <DialogDescription>
-            Añada o edite los detalles del usuario.
+            {isEditing 
+              ? "Modifique los detalles del usuario."
+              : "Complete el perfil para el nuevo usuario. El UID debe obtenerse desde la consola de Firebase Authentication."
+            }
           </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-4 py-4 max-h-[70vh] overflow-y-auto pr-4">
-          <div className="grid grid-cols-4 items-center gap-4">
-            <Label htmlFor="fullName" className="text-right">
-              Nombre
-            </Label>
-            <Input id="fullName" placeholder="Nombre Completo" className="col-span-3" />
-          </div>
-          
-          <div className="grid grid-cols-4 items-center gap-4">
-            <Label htmlFor="docType" className="text-right">
-              Tipo Doc.
-            </Label>
-            <Select>
-              <SelectTrigger className="col-span-3">
-                <SelectValue placeholder="Seleccione un tipo" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="cc">C.C.</SelectItem>
-                <SelectItem value="ti">T.I.</SelectItem>
-                <SelectItem value="ce">C.E.</SelectItem>
-                <SelectItem value="pasaporte">Pasaporte</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+        <Form {...form}>
+          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 max-h-[70vh] overflow-y-auto pr-4 py-4">
+            
+            <FormField
+              control={form.control}
+              name="id"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>User UID (de Firebase)</FormLabel>
+                  <FormControl>
+                    <Input placeholder="Copie el UID aquí" {...field} readOnly={isEditing} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
 
-          <div className="grid grid-cols-4 items-center gap-4">
-            <Label htmlFor="docNumber" className="text-right">
-              No. Doc.
-            </Label>
-            <Input id="docNumber" placeholder="Número de Documento" className="col-span-3" />
-          </div>
+            <div className="grid grid-cols-2 gap-4">
+               <FormField
+                control={form.control}
+                name="firstName"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Nombre</FormLabel>
+                    <FormControl><Input placeholder="Juan" {...field} /></FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+               <FormField
+                control={form.control}
+                name="lastName"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Apellido</FormLabel>
+                    <FormControl><Input placeholder="Perez" {...field} /></FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
+             
+             <FormField
+                control={form.control}
+                name="email"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Email</FormLabel>
+                    <FormControl><Input type="email" placeholder="usuario@vom.com" {...field} /></FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
 
-          <div className="grid grid-cols-4 items-center gap-4">
-            <Label htmlFor="role" className="text-right">
-              Rol
-            </Label>
-            <Select onValueChange={setRole}>
-              <SelectTrigger className="col-span-3">
-                <SelectValue placeholder="Seleccione un rol" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="admin">Administrador</SelectItem>
-                <SelectItem value="auxiliary">Auxiliar</SelectItem>
-                <SelectItem value="driver">Conductor</SelectItem>
-                <SelectItem value="warehouse">Almacén</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+            <div className="grid grid-cols-2 gap-4">
+              <FormField
+                control={form.control}
+                name="docType"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Tipo Doc.</FormLabel>
+                    <Select onValueChange={field.onChange} defaultValue={field.value}>
+                       <FormControl><SelectTrigger><SelectValue placeholder="Seleccione..." /></SelectTrigger></FormControl>
+                       <SelectContent>
+                          <SelectItem value="C.C.">C.C.</SelectItem>
+                          <SelectItem value="C.E.">C.E.</SelectItem>
+                          <SelectItem value="T.I.">T.I.</SelectItem>
+                          <SelectItem value="Pasaporte">Pasaporte</SelectItem>
+                       </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+               <FormField
+                control={form.control}
+                name="docNumber"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>No. Documento</FormLabel>
+                    <FormControl><Input placeholder="123456789" {...field} /></FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
 
-          {!isWarehouse && (
-            <>
-              <div className="grid grid-cols-4 items-center gap-4">
-                <Label htmlFor="codSds" className="text-right">
-                  Cod. SDS
-                </Label>
-                <Input id="codSds" placeholder="Código SDS" className="col-span-3" />
-              </div>
-              <div className="grid grid-cols-4 items-center gap-4">
-                <Label htmlFor="codInt" className="text-right">
-                  Cod. Int
-                </Label>
-                <Input id="codInt" placeholder="Código Interno" className="col-span-3" />
-              </div>
-              <div className="grid grid-cols-4 items-center gap-4">
-                <Label htmlFor="plate" className="text-right">
-                  Placa
-                </Label>
-                <Select>
-                  <SelectTrigger className="col-span-3">
-                    <SelectValue placeholder="Asignar Placa" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {vehicles.map(v => <SelectItem key={v.id} value={v.plate}>{v.plate}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="grid grid-cols-4 items-center gap-4">
-                <Label htmlFor="username" className="text-right">
-                  Usuario
-                </Label>
-                <Input id="username" placeholder="nombre.apellido" className="col-span-3" />
-              </div>
-              <div className="grid grid-cols-4 items-center gap-4">
-                <Label htmlFor="password" className="text-right">
-                  Contraseña
-                </Label>
-                <Input id="password" type="password" placeholder="••••••••" className="col-span-3" />
-              </div>
-            </>
-          )}
+            <FormField
+              control={form.control}
+              name="role"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Rol</FormLabel>
+                  <Select onValueChange={field.onChange} defaultValue={field.value}>
+                    <FormControl><SelectTrigger><SelectValue placeholder="Seleccione un rol" /></SelectTrigger></FormControl>
+                    <SelectContent>
+                      <SelectItem value="admin">Administrador</SelectItem>
+                      <SelectItem value="auxiliary">Auxiliar</SelectItem>
+                      <SelectItem value="driver">Conductor</SelectItem>
+                      <SelectItem value="warehouse">Almacén</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
 
-        </div>
-        <DialogFooter>
-          <Button type="submit" onClick={() => onOpenChange(false)}>Guardar Cambios</Button>
-        </DialogFooter>
+            {(selectedRole === 'driver' || selectedRole === 'auxiliary') && (
+              <>
+                 <div className="grid grid-cols-2 gap-4">
+                  <FormField
+                    control={form.control}
+                    name="codSds"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Cod. SDS</FormLabel>
+                        <FormControl><Input placeholder="Código SDS" {...field} /></FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="codInt"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Cod. Int</FormLabel>
+                        <FormControl><Input placeholder="Código Interno" {...field} /></FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </div>
+                <FormField
+                  control={form.control}
+                  name="placa"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Placa de Móvil Asignada</FormLabel>
+                      <Select onValueChange={field.onChange} defaultValue={field.value}>
+                        <FormControl><SelectTrigger><SelectValue placeholder="Asignar Placa" /></SelectTrigger></FormControl>
+                        <SelectContent>
+                          {vehicles.map(v => <SelectItem key={v.id} value={v.plate}>{v.plate} ({v.id})</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </>
+            )}
+             <DialogFooter className="pt-4">
+                <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
+                <Button type="submit" disabled={form.formState.isSubmitting}>
+                  {form.formState.isSubmitting ? <Loader2 className="animate-spin" /> : 'Guardar Cambios'}
+                </Button>
+            </DialogFooter>
+          </form>
+        </Form>
       </DialogContent>
     </Dialog>
   );

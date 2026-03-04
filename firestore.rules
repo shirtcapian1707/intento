@@ -83,28 +83,28 @@ service cloud.firestore {
      * This can be updated if UUIDs are used instead.
      */
     function getUserRole() {
-      return getUserData().roleId;
+      return getUserData().role;
     }
 
     /**
      * Checks if the user has the 'Warehouse' role.
      */
     function isWarehouse() {
-      return getUserRole() == 'Warehouse';
+      return getUserRole() == 'warehouse';
     }
 
     /**
      * Checks if the user has the 'Auxiliary' role.
      */
     function isAuxiliary() {
-      return getUserRole() == 'Auxiliary';
+      return getUserRole() == 'auxiliary';
     }
 
     /**
      * Checks if the user has the 'Driver' role.
      */
     function isDriver() {
-      return getUserRole() == 'Driver';
+      return getUserRole() == 'driver';
     }
 
     /**
@@ -181,16 +181,16 @@ service cloud.firestore {
     /**
      * @description Stores user profiles. Users can manage their own profile.
      * @path /users/{userId}
-     * @allow (create) A new user can create their own profile document.
-     * @allow (update) An authenticated user can update their own profile.
+     * @allow (create) An admin can create new users, or a user can create their own profile (first sign-in).
+     * @allow (update) An authenticated user can update their own profile, or an admin can.
      * @deny (delete) A user cannot delete their own profile.
      * @allow (list) Allow admins to list all users, and any authenticated user to perform the initial check to see if they are the first user.
-     * @principle Restricts access to a user's own data tree and allows self-creation.
+     * @principle Restricts access to a user's own data tree and allows self-creation or admin creation.
      */
     match /users/{userId} {
       allow get: if isOwner(userId) || isAdmin();
       allow list: if isAdmin() || (isSignedIn() && request.query.limit <= 1);
-      allow create: if isOwner(userId);
+      allow create: if isOwner(userId) || isAdmin();
       allow update: if isExistingDoc() && (isOwner(userId) || isAdmin());
       allow delete: if isExistingDoc() && isAdmin();
     }
@@ -236,7 +236,7 @@ service cloud.firestore {
       allow get: if isSignedIn();
       allow list: if isSignedIn();
       allow create: if isAdmin();
-      allow update: if isExistingDoc() && isAdmin(); // FIX: Added 'allow' keyword
+      allow update: if isExistingDoc() && isAdmin();
       allow delete: if isExistingDoc() && isAdmin();
     }
 
