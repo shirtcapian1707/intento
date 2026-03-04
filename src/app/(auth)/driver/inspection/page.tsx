@@ -7,16 +7,20 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Download, Upload } from 'lucide-react';
+import { Download, Upload, Save } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import { inspectionSections, InspectionItem } from '@/lib/driver-inspection-data';
+import { inspectionSections } from '@/lib/driver-inspection-data';
 import { headerMapping, dayColumns, itemRowMapping, observationsMapping, signaturesMapping } from '@/lib/driver-inspection-mapping';
 import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
+import { useFirestore } from '@/firebase';
+import { doc, getDoc, serverTimestamp } from 'firebase/firestore';
+import { setDocumentNonBlocking } from '@/firebase/non-blocking-updates';
+
 
 type Status = 'VIGENTE' | 'NO VIGENTE' | null;
 type InspectionValue = 'B' | 'R' | 'M';
@@ -97,6 +101,7 @@ const PhotoUploadSlot = ({ id }: { id: number }) => (
 export default function InspectionPage() {
   const { toast } = useToast();
   const { userProfile } = useAuth();
+  const firestore = useFirestore();
 
   const [headerData, setHeaderData] = useState<HeaderData>({
     placa: '', marca: '', linea: '', modelo: '', cilindraje: '', servicio: '', claseVehiculo: '', combustible: '',
@@ -116,8 +121,7 @@ export default function InspectionPage() {
 
   useEffect(() => {
     if (userProfile) {
-      // TODO: Fetch assigned vehicle from Firestore
-      const vehicle = { type: 'TAB', plate: 'SGH-456' }; // Hardcoded for now
+      const vehicle = { type: userProfile.placa ? 'TAB' : '', plate: userProfile.placa || '' }; 
       setHeaderData(prev => ({
         ...prev,
         nombreConductor: `${userProfile.firstName} ${userProfile.lastName}`,
@@ -125,7 +129,7 @@ export default function InspectionPage() {
         sds: userProfile.codSds || '',
         codInt: userProfile.codInt || '',
         placa: vehicle?.plate || '',
-        tipoAmbulancia: vehicle?.type as any || '',
+        tipoAmbulancia: 'TAB',
         mes: (new Date().getMonth() + 1).toString(),
         ano: new Date().getFullYear().toString(),
       }));
@@ -162,8 +166,74 @@ export default function InspectionPage() {
     setTecnomecanicaStatus(checkDateStatus(headerData.vencimientoTecno));
   }, [headerData.vencimientoTecno]);
 
+  const handleSaveInspection = () => {
+    if (!userProfile || !firestore || !headerData.placa) {
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: 'Faltan datos de usuario, placa o base de datos para guardar.',
+      });
+      return;
+    }
+
+    const inspectionDate = new Date().toISOString().split('T')[0];
+    const docId = `${headerData.placa}_${inspectionDate}`;
+
+    const inspectionData = {
+      headerData,
+      driverId: userProfile.id,
+      vehiclePlate: headerData.placa,
+      inspectionTimestamp: serverTimestamp(),
+      values: inspectionValues,
+      kmInicioTurno,
+      observations,
+      updatedAt: serverTimestamp(),
+    };
+
+    const docRef = doc(firestore, 'daily_vehicle_inspections', docId);
+
+    setDocumentNonBlocking(docRef, inspectionData, { merge: true });
+
+    toast({
+      title: 'Inspección Guardada',
+      description: 'La inspección ha sido enviada a la base de datos.',
+    });
+  };
+
   const handleExport = async () => {
+    if (!firestore || !headerData.placa) {
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: 'Faltan datos de placa o base de datos para exportar.',
+      });
+      return;
+    }
+
+    const inspectionDate = new Date().toISOString().split('T')[0];
+    const docId = `${headerData.placa}_${inspectionDate}`;
+    const docRef = doc(firestore, 'daily_vehicle_inspections', docId);
+
     try {
+      const docSnap = await getDoc(docRef);
+
+      if (!docSnap.exists()) {
+        toast({
+          variant: 'destructive',
+          title: 'Inspección no encontrada',
+          description: 'Por favor, guarde la inspección antes de exportarla. Haga clic en "Enviar Inspección".',
+        });
+        return;
+      }
+      
+      const savedData = docSnap.data();
+
+      const dataHeader = savedData.headerData as HeaderData;
+      const dataValues = savedData.values as InspectionValues;
+      const dataKm = savedData.kmInicioTurno as string;
+      const dataObs = savedData.observations as Observation[];
+
+
       const response = await fetch('/templates/INVENTARIO.CONDUCTORES.xlsx');
       if (!response.ok) throw new Error('Plantilla no encontrada');
       const arrayBuffer = await response.arrayBuffer();
@@ -171,63 +241,52 @@ export default function InspectionPage() {
       await workbook.xlsx.load(arrayBuffer);
       const worksheet = workbook.worksheets[0];
 
-      // Fill Header
       Object.entries(headerMapping.static).forEach(([key, cell]) => {
-        worksheet.getCell(cell).value = headerData[key as keyof HeaderData];
+        worksheet.getCell(cell).value = dataHeader[key as keyof HeaderData];
       });
-      
-      // Dates with specific format
-       if (headerData.vencimientoSoat) worksheet.getCell(headerMapping.static.vencimientoSoat).value = new Date(headerData.vencimientoSoat);
-       if (headerData.vencimientoTecno) worksheet.getCell(headerMapping.static.vencimientoTecno).value = new Date(headerData.vencimientoTecno);
+      if (dataHeader.vencimientoSoat) worksheet.getCell(headerMapping.static.vencimientoSoat).value = new Date(dataHeader.vencimientoSoat);
+      if (dataHeader.vencimientoTecno) worksheet.getCell(headerMapping.static.vencimientoTecno).value = new Date(dataHeader.vencimientoTecno);
+      if (dataHeader.traccion) worksheet.getCell(headerMapping.traccion[dataHeader.traccion]).value = 'X';
+      if (dataHeader.tipoAmbulancia) worksheet.getCell(headerMapping.tipoAmbulancia[dataHeader.tipoAmbulancia]).value = 'X';
 
-
-      // Special Selects
-      if (headerData.traccion) worksheet.getCell(headerMapping.traccion[headerData.traccion]).value = 'X';
-      if (headerData.tipoAmbulancia) worksheet.getCell(headerMapping.tipoAmbulancia[headerData.tipoAmbulancia]).value = 'X';
-
-      // Fill Inspection Items
       const day = new Date().getDate();
       const column = dayColumns[day as keyof typeof dayColumns];
 
       if (column) {
-        Object.entries(inspectionValues).forEach(([itemId, value]) => {
+        Object.entries(dataValues).forEach(([itemId, value]) => {
           const row = itemRowMapping[itemId as keyof typeof itemRowMapping];
           if (row && value) {
             worksheet.getCell(`${column}${row}`).value = value;
           }
         });
         const kmRow = itemRowMapping['kilometraje_inicio_turno'];
-        if (kmRow) worksheet.getCell(`${column}${kmRow}`).value = Number(kmInicioTurno) || null;
+        if (kmRow) worksheet.getCell(`${column}${kmRow}`).value = Number(dataKm) || null;
       }
       
-      // Fill Observations
-      observations.forEach((obs, index) => {
+      dataObs.forEach((obs, index) => {
         if (obs.text) {
           worksheet.getCell(observationsMapping[index].fecha).value = obs.date ? new Date(obs.date) : null;
           worksheet.getCell(observationsMapping[index].texto).value = obs.text;
         }
       });
       
-      // Signatures
-      // TODO: Fetch admin user from Firestore
       const adminName = 'ADMINISTRADOR'; 
-      worksheet.getCell(signaturesMapping.conductor).value = headerData.nombreConductor ? `FIRMADO: ${headerData.nombreConductor} - ${headerData.identificacionConductor}`: '';
+      worksheet.getCell(signaturesMapping.conductor).value = dataHeader.nombreConductor ? `FIRMADO: ${dataHeader.nombreConductor} - ${dataHeader.identificacionConductor}`: '';
       worksheet.getCell(signaturesMapping.administrador).value = `FIRMADO: ${adminName}`;
 
 
-      // Download
       const buffer = await workbook.xlsx.writeBuffer();
       const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `INVENTARIO_CONDUCTOR_${headerData.placa}_${new Date().toISOString().split('T')[0]}.xlsx`;
+      a.download = `INVENTARIO_CONDUCTOR_${dataHeader.placa}_${new Date().toISOString().split('T')[0]}.xlsx`;
       document.body.appendChild(a);
       a.click();
       window.URL.revokeObjectURL(url);
       a.remove();
 
-      toast({ title: 'Exportación Exitosa', description: 'El reporte de inspección ha sido generado.' });
+      toast({ title: 'Exportación Exitosa', description: 'El reporte de inspección ha sido generado desde la base de datos.' });
     } catch (error) {
       console.error(error);
       toast({ variant: 'destructive', title: 'Error de Exportación', description: (error as Error).message });
@@ -359,7 +418,10 @@ export default function InspectionPage() {
         </TabsContent>
       </Tabs>
       <div className="flex justify-end mt-6">
-        <Button type="submit" size="lg" onClick={handleExport}>Enviar Inspección</Button>
+        <Button type="button" size="lg" onClick={handleSaveInspection}>
+          <Save className="mr-2 h-4 w-4" />
+          Enviar Inspección
+        </Button>
       </div>
     </div>
   );
