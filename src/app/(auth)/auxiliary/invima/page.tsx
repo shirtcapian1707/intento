@@ -17,6 +17,7 @@ import { InvimaItemDialog, Category } from '@/components/auxiliary/InvimaItemDia
 import { InventoryItem } from '@/lib/mock-data';
 import { useInventory } from '@/contexts/InventoryContext';
 import { useToast } from '@/hooks/use-toast';
+import { getVencimientoInfo } from '@/lib/status-helper';
 
 const tabsConfig = [
   { value: "dispositivos", label: "Dispositivos Médicos" },
@@ -62,7 +63,7 @@ export default function InvimaPage() {
     <div className="flex flex-col gap-6">
       <div>
         <h1 className="text-2xl font-bold font-headline">Gestión de Insumos (INVIMA)</h1>
-        <p className="text-muted-foreground">Administre el inventario de dispositivos, medicamentos y otros insumos. El stock se actualiza en tiempo real.</p>
+        <p className="text-muted-foreground">Administre el inventario y controle las fechas de vencimiento.</p>
       </div>
 
       <Tabs defaultValue="dispositivos">
@@ -85,7 +86,7 @@ export default function InvimaPage() {
                   <TableRow>
                     <TableHead>Ítem</TableHead>
                     <TableHead>Lotes</TableHead>
-                    <TableHead>Vencimientos</TableHead>
+                    <TableHead>Vencimiento Próximo</TableHead>
                     <TableHead>Cantidad Total</TableHead>
                     <TableHead>Estado</TableHead>
                     <TableHead className="text-right">Acciones</TableHead>
@@ -94,16 +95,17 @@ export default function InvimaPage() {
                 <TableBody>
                   {inventory[tab.value as keyof typeof inventory].map((supply) => {
                     const totalStock = supply.lotes.reduce((sum, l) => sum + l.cantidad, 0);
-                    const status = totalStock > 0 ? "OK" : "FALTANTE";
+                    const { variant, label, date } = getVencimientoInfo(supply.lotes);
+                    
                     return (
                       <TableRow key={supply.id}>
                         <TableCell className="font-medium">{supply.item}</TableCell>
                         <TableCell>{supply.lotes.map(l => l.lote).join(', ')}</TableCell>
-                        <TableCell>{supply.lotes.map(l => l.vencimiento).join(', ')}</TableCell>
+                        <TableCell>{date}</TableCell>
                         <TableCell>{totalStock}</TableCell>
                         <TableCell>
-                          <Badge variant={status === "OK" ? "secondary" : "destructive"}>
-                            {status}
+                          <Badge variant={totalStock <= 0 ? 'outline' : variant}>
+                            {totalStock <= 0 ? 'FALTANTE' : label}
                           </Badge>
                         </TableCell>
                         <TableCell className="text-right">
