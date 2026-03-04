@@ -22,6 +22,7 @@ import {
   Truck,
   FileText,
   Thermometer,
+  Trash2,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -41,6 +42,7 @@ const auxiliaryNav = [
   { href: '/auxiliary/daily-control', label: 'Control Diario', icon: ClipboardPenLine },
   { href: '/auxiliary/biomedical', label: 'Biomédicos', icon: HeartPulse },
   { href: '/auxiliary/temperature', label: 'Temp. y Humedad', icon: Thermometer },
+  { href: '/auxiliary/waste', label: 'Residuos', icon: Trash2 },
 ];
 
 const driverNav = [
