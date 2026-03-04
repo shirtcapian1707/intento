@@ -38,6 +38,7 @@ const auxiliaryNav = [
   { href: '/auxiliary', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/auxiliary/invima', label: 'Invima', icon: Package },
   { href: '/auxiliary/daily-control', label: 'Control Diario', icon: ClipboardPenLine },
+  { href: '/auxiliary/biomedical', label: 'Biomédicos', icon: HeartPulse },
 ];
 
 const driverNav = [
