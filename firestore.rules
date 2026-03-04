@@ -184,12 +184,12 @@ service cloud.firestore {
      * @allow (create) A new user can create their own profile document.
      * @allow (update) An authenticated user can update their own profile.
      * @deny (delete) A user cannot delete their own profile.
-     * @deny (list) Listing all users is forbidden for non-admins.
+     * @allow (list) Allow admins to list all users, and any authenticated user to perform the initial check to see if they are the first user.
      * @principle Restricts access to a user's own data tree and allows self-creation.
      */
     match /users/{userId} {
       allow get: if isOwner(userId) || isAdmin();
-      allow list: if isAdmin();
+      allow list: if isAdmin() || (isSignedIn() && request.query.limit <= 1);
       allow create: if isOwner(userId);
       allow update: if isExistingDoc() && (isOwner(userId) || isAdmin());
       allow delete: if isExistingDoc() && isAdmin();
@@ -457,3 +457,4 @@ service cloud.firestore {
 
   }
 }
+    
