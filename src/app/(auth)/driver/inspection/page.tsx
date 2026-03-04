@@ -173,6 +173,7 @@ export default function InspectionPage() {
                   )}
                 </div>
               </div>
+              <div className="space-y-2"><Label>CDA</Label><Input /></div>
             </CardContent>
           </Card>
         </TabsContent>
