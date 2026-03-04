@@ -4,8 +4,8 @@ import { useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
-import { useFirestore } from '@/firebase';
+import { doc, serverTimestamp, collection } from 'firebase/firestore';
+import { useFirestore, useCollection, useMemoFirebase } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
 
 import {
@@ -18,7 +18,6 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import {
   Select,
   SelectContent,
@@ -26,11 +25,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { vehicles } from '@/lib/mock-data'; // Assuming vehicle list is still here for now
 import { UserProfile } from '@/contexts/AuthContext';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '../ui/form';
 import { setDocumentNonBlocking } from '@/firebase/non-blocking-updates';
 import { Loader2 } from 'lucide-react';
+import type { Vehicle } from '@/lib/types';
 
 
 const userProfileSchema = z.object({
@@ -60,6 +59,9 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
   const { toast } = useToast();
   const isEditing = !!userToEdit;
 
+  const vehiclesQuery = useMemoFirebase(() => firestore ? collection(firestore, 'vehicles') : null, [firestore]);
+  const { data: vehicles, isLoading: isLoadingVehicles } = useCollection<Vehicle>(vehiclesQuery);
+
   const form = useForm<UserFormValues>({
     resolver: zodResolver(userProfileSchema),
     defaultValues: {
@@ -87,13 +89,25 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
         docType: userToEdit.docType || '',
         docNumber: userToEdit.docNumber || '',
         role: userToEdit.role,
-        placa: (userToEdit as any).placa || '',
+        placa: userToEdit.placa || '',
         codSds: userToEdit.codSds || '',
         codInt: userToEdit.codInt || '',
         isActive: userToEdit.isActive,
       });
     } else {
-      form.reset();
+      form.reset({
+        id: '',
+        firstName: '',
+        lastName: '',
+        email: '',
+        docType: '',
+        docNumber: '',
+        role: undefined,
+        placa: '',
+        codSds: '',
+        codInt: '',
+        isActive: true,
+      });
     }
   }, [userToEdit, form, isOpen]);
 
@@ -108,6 +122,7 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
         
         const profileData: Partial<UserProfile> = {
             ...data,
+            placa: data.placa === 'unassigned' ? undefined : data.placa,
             username: data.email.split('@')[0], // Generate username from email
             updatedAt: serverTimestamp(),
         };
@@ -288,10 +303,15 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel>Placa de Móvil Asignada</FormLabel>
-                      <Select onValueChange={field.onChange} defaultValue={field.value}>
-                        <FormControl><SelectTrigger><SelectValue placeholder="Asignar Placa" /></SelectTrigger></FormControl>
+                      <Select onValueChange={field.onChange} value={field.value || ''}>
+                        <FormControl>
+                            <SelectTrigger>
+                                <SelectValue placeholder={isLoadingVehicles ? "Cargando móviles..." : "Asignar Móvil"} />
+                            </SelectTrigger>
+                        </FormControl>
                         <SelectContent>
-                          {vehicles.map(v => <SelectItem key={v.id} value={v.plate}>{v.plate} ({v.id})</SelectItem>)}
+                            <SelectItem value="unassigned">Sin Asignar</SelectItem>
+                            {vehicles?.map(v => <SelectItem key={v.id} value={v.licensePlate}>{v.licensePlate} ({v.cardIdentifier})</SelectItem>)}
                         </SelectContent>
                       </Select>
                       <FormMessage />

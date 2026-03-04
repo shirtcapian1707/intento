@@ -40,6 +40,7 @@ export interface UserProfile {
   docNumber?: string;
   codSds?: string;
   codInt?: string;
+  placa?: string;
 }
 
 export type Role = UserProfile['role'];
@@ -87,6 +88,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       setIsLoading(true);
+      if (!firestore) {
+        setIsLoading(false);
+        return;
+      }
+      
       const userDocRef = doc(firestore, 'users', user.uid);
       const userDocSnap = await getDoc(userDocRef);
 
