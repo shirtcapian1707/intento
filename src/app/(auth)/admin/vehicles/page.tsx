@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { PlusCircle, Search, FileDown } from "lucide-react";
 import { useState } from "react";
 import { VehicleDialog } from "@/components/admin/VehicleDialog";
+import { ReportDialog } from "@/components/admin/ReportDialog";
 
 const vehicles = [
   { id: "TAB-1", type: "TAB", plate: "SGH-456", personnel: "J. PEREZ, L. GOMEZ", status: "Operativo" },
@@ -18,7 +19,8 @@ const vehicles = [
 ];
 
 export default function VehiclesPage() {
-  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [isVehicleDialogOpen, setIsVehicleDialogOpen] = useState(false);
+  const [isReportDialogOpen, setIsReportDialogOpen] = useState(false);
 
   return (
     <div className="flex flex-col gap-6">
@@ -28,11 +30,11 @@ export default function VehiclesPage() {
           <p className="text-muted-foreground">Crea y administra la flota de vehículos.</p>
         </div>
         <div className="flex gap-2">
-           <Button variant="outline">
+           <Button variant="outline" onClick={() => setIsReportDialogOpen(true)}>
             <FileDown className="mr-2 h-4 w-4" />
             Generar Reporte
           </Button>
-          <Button onClick={() => setIsDialogOpen(true)}>
+          <Button onClick={() => setIsVehicleDialogOpen(true)}>
             <PlusCircle className="mr-2 h-4 w-4" />
             Añadir Vehículo
           </Button>
@@ -62,14 +64,15 @@ export default function VehiclesPage() {
               <p className="text-sm text-muted-foreground">{vehicle.personnel}</p>
             </CardContent>
             <CardFooter>
-              <Button variant="secondary" className="w-full" onClick={() => setIsDialogOpen(true)}>
+              <Button variant="secondary" className="w-full" onClick={() => setIsVehicleDialogOpen(true)}>
                 Editar
               </Button>
             </CardFooter>
           </Card>
         ))}
       </div>
-      <VehicleDialog isOpen={isDialogOpen} onOpenChange={setIsDialogOpen} />
+      <VehicleDialog isOpen={isVehicleDialogOpen} onOpenChange={setIsVehicleDialogOpen} />
+      <ReportDialog isOpen={isReportDialogOpen} onOpenChange={setIsReportDialogOpen} />
     </div>
   );
 }

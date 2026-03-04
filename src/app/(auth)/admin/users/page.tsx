@@ -1,3 +1,6 @@
+'use client';
+
+import { useState } from 'react';
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -10,16 +13,19 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { PlusCircle, Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { UserDialog } from '@/components/admin/UserDialog';
 
 const users = [
-  { name: "Juan Perez", role: "Conductor", status: "Activo", email: "juan.perez@example.com" },
-  { name: "Maria Rojas", role: "Auxiliar", status: "Activo", email: "maria.rojas@example.com" },
-  { name: "Carlos Diaz", role: "Administrador", status: "Activo", email: "carlos.diaz@example.com" },
-  { name: "Luisa Gomez", role: "Almacén", status: "Inactivo", email: "luisa.gomez@example.com" },
-  { name: "Fernando Solano", role: "Conductor", status: "Activo", email: "fernando.solano@example.com" },
+  { name: "Juan Perez", role: "Conductor", status: "Activo", email: "juan.perez@example.com", docType: "C.C.", docNumber: "1029384756" },
+  { name: "Maria Rojas", role: "Auxiliar", status: "Activo", email: "maria.rojas@example.com", docType: "C.C.", docNumber: "52839405" },
+  { name: "Carlos Diaz", role: "Administrador", status: "Activo", email: "carlos.diaz@example.com", docType: "C.C.", docNumber: "1029382635" },
+  { name: "Luisa Gomez", role: "Almacén", status: "Inactivo", email: "luisa.gomez@example.com", docType: "C.E.", docNumber: "987654" },
+  { name: "Fernando Solano", role: "Conductor", status: "Activo", email: "fernando.solano@example.com", docType: "C.C.", docNumber: "1029387465" },
 ];
 
 export default function UsersPage() {
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  
   return (
     <div className="flex flex-col gap-6">
        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -27,7 +33,7 @@ export default function UsersPage() {
           <h1 className="text-2xl font-bold font-headline">Gestión de Usuarios</h1>
           <p className="text-muted-foreground">Añada, edite y gestione los usuarios del sistema.</p>
         </div>
-        <Button>
+        <Button onClick={() => setIsDialogOpen(true)}>
           <PlusCircle className="mr-2 h-4 w-4" />
           Añadir Usuario
         </Button>
@@ -43,8 +49,9 @@ export default function UsersPage() {
           <TableHeader>
             <TableRow>
               <TableHead>Nombre</TableHead>
+              <TableHead>Documento</TableHead>
               <TableHead>Email</TableHead>
-              <TableHead>Rol</TableHead>
+              <TableHead>Rol (Cargo)</TableHead>
               <TableHead>Estado</TableHead>
               <TableHead className="text-right">Acciones</TableHead>
             </TableRow>
@@ -53,6 +60,7 @@ export default function UsersPage() {
             {users.map((user) => (
               <TableRow key={user.email}>
                 <TableCell className="font-medium">{user.name}</TableCell>
+                <TableCell className="text-muted-foreground">{user.docType} {user.docNumber}</TableCell>
                 <TableCell className="text-muted-foreground">{user.email}</TableCell>
                 <TableCell>{user.role}</TableCell>
                 <TableCell>
@@ -61,13 +69,14 @@ export default function UsersPage() {
                   </Badge>
                 </TableCell>
                 <TableCell className="text-right">
-                  <Button variant="ghost" size="sm">Editar</Button>
+                  <Button variant="ghost" size="sm" onClick={() => setIsDialogOpen(true)}>Editar</Button>
                 </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
       </div>
+      <UserDialog isOpen={isDialogOpen} onOpenChange={setIsDialogOpen} />
     </div>
   );
 }
