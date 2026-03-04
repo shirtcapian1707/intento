@@ -1,9 +1,45 @@
 
 export const inventoryData = {
   dispositivos: [
-    { id: "disp-1", item: "GUANTES DE MANEJO", lotes: [{lote: "L-123", vencimiento: "2025-12-31", cantidad: 50}], status: "OK" },
-    { id: "disp-2", item: "JERINGAS 5CC", lotes: [{lote: "L-456", vencimiento: "2026-05-31", cantidad: 100}, {lote: "L-457", vencimiento: "2026-06-30", cantidad: 100}], status: "OK" },
-    { id: "disp-3", item: "MASCARILLA N95", lotes: [{lote: "L-789", vencimiento: "2024-10-31", cantidad: 5}], status: "FALTANTE" },
+    { 
+      id: "disp-1", 
+      item: "GUANTES DE MANEJO", 
+      lotes: [{lote: "L-123", vencimiento: "2025-12-31", cantidad: 50}], 
+      status: "OK",
+      fechaRegistro: "2024-01-10",
+      marcaDispositivo: "GloveMed",
+      serie: "N/A",
+      presentacionComercial: "Caja x100",
+      registroInvima: "INV-DM-12345",
+      claseRiesgo: "Clase I",
+      vidaUtil: "5 años",
+    },
+    { 
+      id: "disp-2", 
+      item: "JERINGAS 5CC", 
+      lotes: [{lote: "L-456", vencimiento: "2026-05-31", cantidad: 100}, {lote: "L-457", vencimiento: "2026-06-30", cantidad: 100}], 
+      status: "OK",
+      fechaRegistro: "2024-02-15",
+      marcaDispositivo: "SyringeCo",
+      serie: "N/A",
+      presentacionComercial: "Caja x100",
+      registroInvima: "INV-DM-67890",
+      claseRiesgo: "Clase IIa",
+      vidaUtil: "5 años",
+    },
+    { 
+      id: "disp-3", 
+      item: "MASCARILLA N95", 
+      lotes: [{lote: "L-789", vencimiento: "2024-10-31", cantidad: 5}], 
+      status: "FALTANTE",
+      fechaRegistro: "2024-03-20",
+      marcaDispositivo: "SafeAir",
+      serie: "N/A",
+      presentacionComercial: "Caja x20",
+      registroInvima: "INV-DM-11223",
+      claseRiesgo: "Clase I",
+      vidaUtil: "3 años",
+    },
   ],
   medicamentos: [
     { id: "med-1", item: "ADRENALINA", lotes: [{lote: "M-AD-01", vencimiento: "2025-08-01", cantidad: 10}], status: "OK" },
@@ -23,11 +59,11 @@ export type InventoryCategory = keyof typeof inventoryData;
 
 
 export const users = [
-    { name: "Juan Perez", role: "Conductor", status: "Activo", email: "juan.perez@example.com", docType: "C.C.", docNumber: "1029384756" },
-    { name: "Maria Rojas", role: "Auxiliar", status: "Activo", email: "maria.rojas@example.com", docType: "C.C.", docNumber: "52839405" },
-    { name: "Carlos Diaz", role: "Administrador", status: "Activo", email: "carlos.diaz@example.com", docType: "C.C.", docNumber: "1029382635" },
-    { name: "Luisa Gomez", role: "Almacén", status: "Inactivo", email: "luisa.gomez@example.com", docType: "C.E.", docNumber: "987654" },
-    { name: "Fernando Solano", role: "Conductor", status: "Activo", email: "fernando.solano@example.com", docType: "C.C.", docNumber: "1029387465" },
+    { name: "Juan Perez", role: "Conductor", status: "Activo", email: "juan.perez@example.com", docType: "C.C.", docNumber: "1029384756", codSds: "SDS-JP-001", codInt: "INT-JP-001" },
+    { name: "Maria Rojas", role: "Auxiliar", status: "Activo", email: "maria.rojas@example.com", docType: "C.C.", docNumber: "52839405", codSds: "SDS-MR-002", codInt: "INT-MR-002" },
+    { name: "Carlos Diaz", role: "Administrador", status: "Activo", email: "carlos.diaz@example.com", docType: "C.C.", docNumber: "1029382635", codSds: "SDS-CD-003", codInt: "INT-CD-003" },
+    { name: "Luisa Gomez", role: "Almacén", status: "Inactivo", email: "luisa.gomez@example.com", docType: "C.E.", docNumber: "987654", codSds: "SDS-LG-004", codInt: "INT-LG-004" },
+    { name: "Fernando Solano", role: "Conductor", status: "Activo", email: "fernando.solano@example.com", docType: "C.C.", docNumber: "1029387465", codSds: "SDS-FS-005", codInt: "INT-FS-005" },
 ];
 
 export const vehicles = [
