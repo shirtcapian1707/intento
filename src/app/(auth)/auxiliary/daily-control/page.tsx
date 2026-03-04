@@ -15,9 +15,15 @@ import { useToast } from "@/hooks/use-toast";
 import { useMockAuth } from "@/contexts/MockAuthContext";
 import { tabItemRowMapping, tamItemRowMapping } from '@/lib/daily-inventory-mapping';
 
+type ShortageDetails = {
+  loteId: string;
+  quantity: number;
+  reason: 'gasto' | 'vencimiento';
+  historyNumber: string;
+};
 
 export default function DailyControlPage() {
-  const { inventory, updateItemQuantity } = useInventory();
+  const { inventory, updateItemQuantity, addRequest } = useInventory();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState<InventoryItem | null>(null);
   const { toast } = useToast();
@@ -41,6 +47,56 @@ export default function DailyControlPage() {
     
     return { currentUser: user, assignedVehicle: vehicle || null };
   }, [role]);
+
+  const allItems: (InventoryItem & { category: InventoryCategory })[] = Object.entries(inventory)
+    .flatMap(([category, items]) => 
+      items.map(item => ({ ...item, category: category as InventoryCategory }))
+    );
+
+  const categoryLabels: Record<InventoryCategory, string> = {
+    dispositivos: "Dispositivo Médico",
+    medicamentos: "Medicamento",
+    varios: "Vario",
+    reactivos: "Reactivo"
+  };
+
+  const handleConfirmShortage = (details: ShortageDetails) => {
+    if (!selectedItem || !assignedVehicle) {
+      toast({
+        variant: "destructive",
+        title: "Error",
+        description: "No se pudo registrar el faltante. Faltan datos del item o vehículo.",
+      });
+      return;
+    }
+    
+    // 1. Update inventory
+    updateItemQuantity(selectedItem.id, details.loteId, details.quantity);
+
+    // 2. Create and add request
+    const lote = selectedItem.lotes.find(l => l.lote === details.loteId);
+
+    const newRequest = {
+      id: `req-${Date.now()}`,
+      unit: assignedVehicle.id,
+      item: selectedItem.item,
+      category: categoryLabels[selectedItem.category as InventoryCategory],
+      quantity: details.quantity,
+      date: new Date().toISOString().split('T')[0],
+      status: "Pendiente" as const,
+      reason: details.reason === 'gasto' ? 'Consumo' : 'Vencimiento',
+      lote: lote?.lote || 'N/A',
+      invima: (selectedItem as any).registroInvima || 'N/A',
+      history: details.reason === 'gasto' ? details.historyNumber : null,
+    };
+    
+    addRequest(newRequest);
+
+    toast({
+      title: "Stock actualizado y solicitud generada",
+      description: `Se han retirado ${details.quantity} unidad(es) de ${selectedItem.item}. Se ha enviado una solicitud de reposición a almacén.`,
+    });
+  };
 
   const handleExportDailyInventory = async () => {
     if (!currentUser || !assignedVehicle) {
@@ -149,18 +205,6 @@ export default function DailyControlPage() {
     }
   };
 
-  const allItems: (InventoryItem & { category: InventoryCategory })[] = Object.entries(inventory)
-    .flatMap(([category, items]) => 
-      items.map(item => ({ ...item, category: category as InventoryCategory }))
-    );
-
-  const categoryLabels: Record<InventoryCategory, string> = {
-    dispositivos: "Dispositivo Médico",
-    medicamentos: "Medicamento",
-    varios: "Vario",
-    reactivos: "Reactivo"
-  };
-
   const variantMap: Record<BadgeVariant, string> = {
     destructive: 'border-destructive',
     orange: 'border-chart-5',
@@ -229,7 +273,7 @@ export default function DailyControlPage() {
         isOpen={isDialogOpen}
         onOpenChange={setIsDialogOpen}
         item={selectedItem}
-        onConfirm={updateItemQuantity}
+        onConfirm={handleConfirmShortage}
       />
     </div>
   );

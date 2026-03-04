@@ -17,17 +17,25 @@ import { InventoryItem } from '@/lib/mock-data';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { useToast } from '@/hooks/use-toast';
 
+type ShortageDetails = {
+  loteId: string;
+  quantity: number;
+  reason: 'gasto' | 'vencimiento';
+  historyNumber: string;
+};
+
 type DailyControlDialogProps = {
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
   item: InventoryItem | null;
-  onConfirm: (itemId: string, loteId: string, quantity: number) => void;
+  onConfirm: (details: ShortageDetails) => void;
 };
 
 export function DailyControlDialog({ isOpen, onOpenChange, item, onConfirm }: DailyControlDialogProps) {
   const [reason, setReason] = useState<'gasto' | 'vencimiento'>('gasto');
   const [selectedLote, setSelectedLote] = useState<string>('');
   const [quantity, setQuantity] = useState<number | string>(1);
+  const [historyNumber, setHistoryNumber] = useState('');
   const { toast } = useToast();
 
   useEffect(() => {
@@ -35,6 +43,7 @@ export function DailyControlDialog({ isOpen, onOpenChange, item, onConfirm }: Da
       setReason('gasto');
       setSelectedLote('');
       setQuantity(1);
+      setHistoryNumber('');
     }
   }, [isOpen]);
 
@@ -52,12 +61,13 @@ export function DailyControlDialog({ isOpen, onOpenChange, item, onConfirm }: Da
       return;
     }
 
-    onConfirm(item.id, selectedLote, numQuantity);
-
-    toast({
-      title: "Stock actualizado y solicitud generada",
-      description: `Se han retirado ${numQuantity} unidad(es) de ${item.item}. Se ha enviado una solicitud de reposición a almacén.`,
+    onConfirm({
+      loteId: selectedLote,
+      quantity: numQuantity,
+      reason,
+      historyNumber
     });
+    
     onOpenChange(false);
   }
 
@@ -69,7 +79,7 @@ export function DailyControlDialog({ isOpen, onOpenChange, item, onConfirm }: Da
         <DialogHeader>
           <DialogTitle>Registrar Faltante: {item.item}</DialogTitle>
           <DialogDescription>
-            Seleccione el lote y el motivo de la baja del insumo. El stock se actualizará automáticamente.
+            Seleccione el lote y el motivo de la baja del insumo. El stock se actualizará y se generará una solicitud.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 py-4">
@@ -108,7 +118,12 @@ export function DailyControlDialog({ isOpen, onOpenChange, item, onConfirm }: Da
               {reason === 'gasto' && (
                 <div className="space-y-2">
                   <Label htmlFor="history-number">Número de Historia Clínica</Label>
-                  <Input id="history-number" placeholder="Ej: 123456789" />
+                  <Input 
+                    id="history-number" 
+                    placeholder="Ej: 123456789" 
+                    value={historyNumber}
+                    onChange={(e) => setHistoryNumber(e.target.value)}
+                  />
                 </div>
               )}
               <div className="space-y-2">

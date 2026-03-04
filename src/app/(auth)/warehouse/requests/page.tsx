@@ -1,5 +1,5 @@
 'use client';
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect } from "react";
 import * as ExcelJS from 'exceljs';
 import { format } from 'date-fns';
 import { Button } from "@/components/ui/button";
@@ -13,28 +13,45 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Filter, Check, Download } from "lucide-react";
-import { requests as initialRequests, vehicles, users } from "@/lib/mock-data";
+import { vehicles, users } from "@/lib/mock-data";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
+import { useInventory } from "@/contexts/InventoryContext";
 
 
 type Status = "Pendiente" | "Listo" | "Entregado" | "Desabastecido";
 
-type Request = (typeof initialRequests)[0] & {
+type Request = {
+  id: string;
+  unit: string;
+  item: string;
+  category: string;
+  quantity: number;
+  date: string;
+  status: Status;
+  reason: string;
+  lote: string;
+  invima: string;
+  history: string | null;
   loteEntregado?: string;
   invimaEntregado?: string;
   vencimientoEntregado?: string;
   cantidadEntregada?: number | string;
   desabastecido?: boolean;
-  status: Status;
 };
 
 
 export default function RequestsPage() {
-  const [requests, setRequests] = useState<Request[]>(
-    initialRequests.map(req => ({
+  const { requests: contextRequests } = useInventory();
+  const [requests, setRequests] = useState<Request[]>([]);
+  const [filterUnit, setFilterUnit] = useState<string>("all");
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const { toast } = useToast();
+
+  useEffect(() => {
+    const mappedRequests = contextRequests.map(req => ({
       ...req,
       status: req.status as Status,
       loteEntregado: '',
@@ -42,11 +59,10 @@ export default function RequestsPage() {
       vencimientoEntregado: '',
       cantidadEntregada: req.quantity,
       desabastecido: false,
-    }))
-  );
-  const [filterUnit, setFilterUnit] = useState<string>("all");
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const { toast } = useToast();
+    }));
+    setRequests(mappedRequests);
+  }, [contextRequests]);
+
 
   const filteredRequests = useMemo(() => {
     if (filterUnit === "all") {

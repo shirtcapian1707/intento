@@ -1,20 +1,30 @@
 'use client';
 
 import { createContext, useContext, useState, ReactNode, useCallback } from 'react';
-import { inventoryData as initialInventoryData, InventoryCategory, InventoryItem } from '@/lib/mock-data';
+import { 
+    inventoryData as initialInventoryData, 
+    requests as initialRequests,
+    InventoryCategory, 
+    InventoryItem 
+} from '@/lib/mock-data';
 
-const deepCopy = () => JSON.parse(JSON.stringify(initialInventoryData));
+const deepCopy = <T,>(data: T): T => JSON.parse(JSON.stringify(data));
+
+type RequestData = (typeof initialRequests)[0];
 
 interface InventoryContextType {
   inventory: typeof initialInventoryData;
+  requests: RequestData[];
   updateItemQuantity: (itemId: string, loteId: string, quantityToRemove: number) => void;
   addOrUpdateItem: (category: InventoryCategory, itemData: any, isEditing: boolean) => void;
+  addRequest: (newRequest: RequestData) => void;
 }
 
 const InventoryContext = createContext<InventoryContextType | undefined>(undefined);
 
 export function InventoryProvider({ children }: { children: ReactNode }) {
-  const [inventory, setInventory] = useState(deepCopy());
+  const [inventory, setInventory] = useState(deepCopy(initialInventoryData));
+  const [requests, setRequests] = useState(deepCopy(initialRequests));
 
   const updateItemQuantity = useCallback((itemId: string, loteId: string, quantityToRemove: number) => {
     setInventory(prevInventory => {
@@ -83,8 +93,13 @@ export function InventoryProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const addRequest = useCallback((newRequest: RequestData) => {
+    setRequests(prevRequests => [newRequest, ...prevRequests]);
+  }, []);
+
+
   return (
-    <InventoryContext.Provider value={{ inventory, updateItemQuantity, addOrUpdateItem }}>
+    <InventoryContext.Provider value={{ inventory, requests, updateItemQuantity, addOrUpdateItem, addRequest }}>
       {children}
     </InventoryContext.Provider>
   );
