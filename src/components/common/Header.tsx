@@ -16,13 +16,13 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useSidebar } from '../ui/sidebar';
 import { Avatar, AvatarFallback, AvatarImage } from '../ui/avatar';
-import { useMockAuth } from '@/contexts/MockAuthContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { placeholderImages } from '@/lib/placeholder-images.json';
 import { useIsMobile } from '@/hooks/use-mobile';
 
 export function Header() {
   const { toggleSidebar } = useSidebar();
-  const { role, logout } = useMockAuth();
+  const { userProfile, role, logout } = useAuth();
   const isMobile = useIsMobile();
   const avatarImage = placeholderImages.find(p => p.id === 'user-avatar');
 
@@ -33,14 +33,7 @@ export function Header() {
     warehouse: 'Almacén',
   };
   
-  const userNames: Record<string, string> = {
-    admin: 'Carlos Diaz',
-    auxiliary: 'Maria Rojas',
-    driver: 'Juan Perez',
-    warehouse: 'Luisa Gomez',
-  };
-
-  const currentUserName = role ? userNames[role] : 'Usuario de Prueba';
+  const currentUserName = userProfile ? `${userProfile.firstName} ${userProfile.lastName}` : 'Usuario';
   const currentUserRoleName = role ? roleNames[role] : 'Dashboard';
 
   return (

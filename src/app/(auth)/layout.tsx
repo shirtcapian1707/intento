@@ -3,27 +3,32 @@
 import { AppSidebar } from '@/components/common/AppSidebar';
 import { Header } from '@/components/common/Header';
 import { SidebarProvider } from '@/components/ui/sidebar';
-import { useMockAuth } from '@/contexts/MockAuthContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { InventoryProvider } from '@/contexts/InventoryContext';
+import { Loader2 } from 'lucide-react';
 
 export default function AuthLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const { role, isLoading } = useMockAuth();
+  const { role, isLoading, user } = useAuth();
   const router = useRouter();
 
   useEffect(() => {
-    if (!isLoading && !role) {
+    if (!isLoading && !user) {
       router.replace('/');
     }
-  }, [role, isLoading, router]);
+  }, [user, isLoading, router]);
 
-  if (isLoading || !role) {
-    return <div className="flex h-screen w-full items-center justify-center"><p>Loading...</p></div>;
+  if (isLoading || !user || !role) {
+    return (
+        <div className="flex h-screen w-full items-center justify-center">
+            <Loader2 className="h-8 w-8 animate-spin" />
+        </div>
+    );
   }
 
   return (

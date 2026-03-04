@@ -12,21 +12,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { useMockAuth } from '@/contexts/MockAuthContext';
-import { users, vehicles } from '@/lib/mock-data';
+import { useAuth } from '@/contexts/AuthContext';
 import { tabChecklist, tamChecklist, Equipment, ChecklistItem as ChecklistItemType } from '@/lib/biomedical-checklist-data';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useToast } from '@/hooks/use-toast';
 import { Textarea } from '@/components/ui/textarea';
 import { Download } from 'lucide-react';
 import { tabBiomedicalMapping, tamBiomedicalMapping } from '@/lib/biomedical-export-mapping';
-
-const userNames: Record<string, string> = {
-  admin: 'Carlos Diaz',
-  auxiliary: 'Maria Rojas',
-  driver: 'Juan Perez',
-  warehouse: 'Luisa Gomez',
-};
 
 type ChecklistValue = 'si' | 'no';
 
@@ -83,7 +75,7 @@ const EquipmentDetails = ({ equipmentId, details, values, onChange }: { equipmen
 );
 
 export default function BiomedicalPage() {
-    const { role } = useMockAuth();
+    const { userProfile } = useAuth();
     const { toast } = useToast();
     const [equipmentDetails, setEquipmentDetails] = useState<EquipmentDetailState>({});
     const [checklistValues, setChecklistValues] = useState<ChecklistValueState>({});
@@ -109,15 +101,9 @@ export default function BiomedicalPage() {
         }));
     };
     
-    const { currentUser, assignedVehicle } = useMemo(() => {
-        if (!role || !userNames[role]) return { currentUser: null, assignedVehicle: null };
-        const currentUserName = userNames[role];
-        const user = users.find(u => u.name === currentUserName);
-        if (!user) return { currentUser: null, assignedVehicle: null };
-        const userLastName = currentUserName.split(' ')[1]?.toUpperCase();
-        const vehicle = vehicles.find(v => v.personnel.includes(userLastName));
-        return { currentUser: user, assignedVehicle: vehicle || null };
-    }, [role]);
+    const currentUser = userProfile;
+    // TODO: Fetch assigned vehicle from Firestore
+    const assignedVehicle = { type: 'TAB', plate: 'SGH-456', id: 'TAB-1' }; // Hardcoded for now
 
     const vehicleType = assignedVehicle?.type || 'TAB';
     const checklistData = vehicleType === 'TAM' ? tamChecklist : tabChecklist;
@@ -144,11 +130,11 @@ export default function BiomedicalPage() {
         const now = new Date();
         worksheet.getCell(mapping.header.mes).value = now.toLocaleString('es-CO', { month: 'long' }).toUpperCase();
         worksheet.getCell(mapping.header.año).value = now.getFullYear();
-        worksheet.getCell(mapping.header.responsable).value = currentUser.name;
+        worksheet.getCell(mapping.header.responsable).value = `${currentUser.firstName} ${currentUser.lastName}`;
         worksheet.getCell(mapping.header.sds).value = currentUser.codSds;
         worksheet.getCell(mapping.header.codInt).value = currentUser.codInt;
         worksheet.getCell(mapping.header.placas).value = assignedVehicle.plate;
-        worksheet.getCell(mapping.header.firma).value = currentUser.name;
+        worksheet.getCell(mapping.header.firma).value = `${currentUser.firstName} ${currentUser.lastName}`;
         worksheet.getCell(mapping.header.observaciones).value = observations;
 
         const dayIndex = now.getDate() - 1;
@@ -162,8 +148,8 @@ export default function BiomedicalPage() {
 
             const details = equipmentDetails[equipmentId] || {};
             for (const [detailName, cell] of Object.entries(equipmentMap.details)) {
-              if (details[detailName]) {
-                worksheet.getCell(cell).value = details[detailName];
+              if (details[detailName as keyof typeof details]) {
+                worksheet.getCell(cell).value = details[detailName as keyof typeof details];
               }
             }
 

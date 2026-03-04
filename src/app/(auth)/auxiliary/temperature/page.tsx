@@ -12,8 +12,7 @@ import { AlertCircle, Clock, Download } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
-import { useMockAuth } from '@/contexts/MockAuthContext';
-import { users, vehicles } from '@/lib/mock-data';
+import { useAuth } from '@/contexts/AuthContext';
 
 const TEMP_MIN = 5;
 const TEMP_MAX = 31;
@@ -30,7 +29,7 @@ type Reading = {
 
 export default function TemperaturePage() {
   const { toast } = useToast();
-  const { role } = useMockAuth();
+  const { userProfile } = useAuth();
   const [observations, setObservations] = useState('');
   const [amReading, setAmReading] = useState<Reading>({
     temp: '',
@@ -48,19 +47,10 @@ export default function TemperaturePage() {
     humError: false,
   });
 
-  const { currentUser, assignedVehicle } = useMemo(() => {
-    if (role !== 'auxiliary') return { currentUser: null, assignedVehicle: null };
-    
-    const currentUserName = 'Maria Rojas'; 
-    const user = users.find(u => u.name === currentUserName);
-    
-    if (!user) return { currentUser: null, assignedVehicle: null };
+  const currentUser = userProfile;
+  // TODO: Fetch assigned vehicle from Firestore
+  const assignedVehicle = { type: 'TAB', plate: 'SGH-456', id: 'TAB-1' }; // Hardcoded for now
 
-    const userLastName = user.name.split(' ')[1]?.toUpperCase();
-    const vehicle = vehicles.find(v => v.personnel.includes(userLastName));
-    
-    return { currentUser: user, assignedVehicle: vehicle || null };
-  }, [role]);
 
   const handleInputChange = (
     period: 'am' | 'pm',
@@ -121,7 +111,7 @@ export default function TemperaturePage() {
         worksheet.getCell('G4').value = assignedVehicle.id;
         worksheet.getCell('F5').value = monthName;
         worksheet.getCell('U5').value = year;
-        worksheet.getCell('AQ5').value = currentUser.name;
+        worksheet.getCell('AQ5').value = `${currentUser.firstName} ${currentUser.lastName}`;
         worksheet.getCell('L6').value = currentUser.docType;
         worksheet.getCell('AT6').value = currentUser.docNumber;
         worksheet.getCell('F7').value = currentUser.role;
@@ -186,7 +176,7 @@ export default function TemperaturePage() {
         }
         
         // 3. Footer
-        worksheet.getCell('B67').value = currentUser.name;
+        worksheet.getCell('B67').value = `${currentUser.firstName} ${currentUser.lastName}`;
         worksheet.getCell('N67').value = observations;
 
         // 4. Download

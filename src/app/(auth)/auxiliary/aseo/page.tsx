@@ -8,8 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { useMockAuth } from '@/contexts/MockAuthContext';
-import { users } from '@/lib/mock-data';
+import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
 import { Download } from 'lucide-react';
 
@@ -25,21 +24,10 @@ export default function AseoPage() {
   const [fechaEjecucion, setFechaEjecucion] = useState('');
   const [observaciones, setObservaciones] = useState('');
   const [checkedTasks, setCheckedTasks] = useState<Record<string, boolean>>({});
-  const { role } = useMockAuth();
+  const { userProfile } = useAuth();
   const { toast } = useToast();
 
-  const { currentUser } = useMemo(() => {
-    if (!role) return { currentUser: null };
-    const userNames: Record<string, string> = {
-      admin: 'Carlos Diaz',
-      auxiliary: 'Maria Rojas',
-      driver: 'Juan Perez',
-      warehouse: 'Luisa Gomez',
-    };
-    const currentUserName = userNames[role as keyof typeof userNames];
-    const user = users.find(u => u.name === currentUserName);
-    return { currentUser: user || null };
-  }, [role]);
+  const currentUser = userProfile;
 
   const handleCheckboxChange = (taskId: string) => {
     setCheckedTasks(prev => ({ ...prev, [taskId]: !prev[taskId] }));
@@ -85,8 +73,7 @@ export default function AseoPage() {
         return;
     }
 
-    const adminUser = users.find(u => u.role === 'Administrador');
-    const supervisaName = adminUser ? adminUser.name : 'N/A';
+    const supervisaName = 'ADMINISTRADOR'; // Placeholder, ideally fetch from DB
 
     try {
       const response = await fetch(`/templates/Limpieza.y.desinfeccion.xlsx`);
@@ -113,7 +100,7 @@ export default function AseoPage() {
       worksheet.getCell(`F${nextRow}`).value = checkedTasks.terminal ? 'X' : '';
 
       worksheet.getCell(`G${nextRow}`).value = observaciones;
-      worksheet.getCell(`H${nextRow}`).value = currentUser.name;
+      worksheet.getCell(`H${nextRow}`).value = `${currentUser.firstName} ${currentUser.lastName}`;
       worksheet.getCell(`I${nextRow}`).value = supervisaName;
 
       // Download

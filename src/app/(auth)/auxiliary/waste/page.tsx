@@ -10,8 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Download } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
-import { useMockAuth } from '@/contexts/MockAuthContext';
-import { users, vehicles } from '@/lib/mock-data';
+import { useAuth } from '@/contexts/AuthContext';
 
 const wasteCategories = {
   "Residuos no Peligrosos": [
@@ -36,27 +35,15 @@ type WasteValues = {
 export default function WastePage() {
   const [wasteValues, setWasteValues] = useState<WasteValues>({});
   const { toast } = useToast();
-  const { role } = useMockAuth();
+  const { userProfile } = useAuth();
 
   const handleInputChange = (id: string, value: string) => {
     setWasteValues(prev => ({ ...prev, [id]: value }));
   };
 
-  const { currentUser, assignedVehicle } = useMemo(() => {
-    if (!role) return { currentUser: null, assignedVehicle: null };
-    const userNames: Record<string, string> = {
-      admin: 'Carlos Diaz',
-      auxiliary: 'Maria Rojas',
-      driver: 'Juan Perez',
-      warehouse: 'Luisa Gomez',
-    };
-    const currentUserName = userNames[role as keyof typeof userNames];
-    const user = users.find(u => u.name === currentUserName);
-    if (!user) return { currentUser: null, assignedVehicle: null };
-    const userLastName = currentUserName.split(' ')[1]?.toUpperCase();
-    const vehicle = vehicles.find(v => v.personnel.includes(userLastName));
-    return { currentUser: user, assignedVehicle: vehicle || null };
-  }, [role]);
+  const currentUser = userProfile;
+  // TODO: Fetch assigned vehicle from Firestore
+  const assignedVehicle = { type: 'TAB', plate: 'SGH-456', id: 'TAB-1' }; // Hardcoded for now
 
   const handleExport = async () => {
     if (!currentUser || !assignedVehicle) {
@@ -82,7 +69,7 @@ export default function WastePage() {
       worksheet.getCell('C7').value = monthName;
       worksheet.getCell('C8').value = year;
       worksheet.getCell('G7').value = assignedVehicle.id;
-      worksheet.getCell('G8').value = currentUser.name;
+      worksheet.getCell('G8').value = `${currentUser.firstName} ${currentUser.lastName}`;
 
       // Data
       const dayRow = 14 + (dayOfMonth - 1);

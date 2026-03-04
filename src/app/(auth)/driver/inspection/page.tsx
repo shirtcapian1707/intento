@@ -16,8 +16,7 @@ import { inspectionSections, InspectionItem } from '@/lib/driver-inspection-data
 import { headerMapping, dayColumns, itemRowMapping, observationsMapping, signaturesMapping } from '@/lib/driver-inspection-mapping';
 import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
-import { useMockAuth } from '@/contexts/MockAuthContext';
-import { users, vehicles } from '@/lib/mock-data';
+import { useAuth } from '@/contexts/AuthContext';
 
 type Status = 'VIGENTE' | 'NO VIGENTE' | null;
 type InspectionValue = 'B' | 'R' | 'M';
@@ -97,7 +96,7 @@ const PhotoUploadSlot = ({ id }: { id: number }) => (
 
 export default function InspectionPage() {
   const { toast } = useToast();
-  const { role } = useMockAuth();
+  const { userProfile } = useAuth();
 
   const [headerData, setHeaderData] = useState<HeaderData>({
     placa: '', marca: '', linea: '', modelo: '', cilindraje: '', servicio: '', claseVehiculo: '', combustible: '',
@@ -116,24 +115,22 @@ export default function InspectionPage() {
   const [tecnomecanicaStatus, setTecnomecanicaStatus] = useState<Status>(null);
 
   useEffect(() => {
-    if (role === 'driver') {
-      const driver = users.find(u => u.role === 'Conductor');
-      if (driver) {
-        const vehicle = vehicles.find(v => v.personnel.includes(driver.name.split(' ')[1].toUpperCase()));
-        setHeaderData(prev => ({
-          ...prev,
-          nombreConductor: driver.name,
-          identificacionConductor: `${driver.docType} ${driver.docNumber}`,
-          sds: driver.codSds,
-          codInt: driver.codInt,
-          placa: vehicle?.plate || '',
-          tipoAmbulancia: vehicle?.type as any || '',
-          mes: (new Date().getMonth() + 1).toString(),
-          ano: new Date().getFullYear().toString(),
-        }));
-      }
+    if (userProfile) {
+      // TODO: Fetch assigned vehicle from Firestore
+      const vehicle = { type: 'TAB', plate: 'SGH-456' }; // Hardcoded for now
+      setHeaderData(prev => ({
+        ...prev,
+        nombreConductor: `${userProfile.firstName} ${userProfile.lastName}`,
+        identificacionConductor: `${userProfile.docType || 'C.C.'} ${userProfile.docNumber || ''}`,
+        sds: userProfile.codSds || '',
+        codInt: userProfile.codInt || '',
+        placa: vehicle?.plate || '',
+        tipoAmbulancia: vehicle?.type as any || '',
+        mes: (new Date().getMonth() + 1).toString(),
+        ano: new Date().getFullYear().toString(),
+      }));
     }
-  }, [role]);
+  }, [userProfile]);
 
   const handleHeaderChange = (field: keyof HeaderData, value: string) => {
     setHeaderData(prev => ({ ...prev, [field]: value }));
@@ -212,9 +209,10 @@ export default function InspectionPage() {
       });
       
       // Signatures
-      const adminUser = users.find(u => u.role === 'Administrador');
+      // TODO: Fetch admin user from Firestore
+      const adminName = 'ADMINISTRADOR'; 
       worksheet.getCell(signaturesMapping.conductor).value = headerData.nombreConductor ? `FIRMADO: ${headerData.nombreConductor} - ${headerData.identificacionConductor}`: '';
-      worksheet.getCell(signaturesMapping.administrador).value = adminUser ? `FIRMADO: ${adminUser.name} - ${adminUser.docType} ${adminUser.docNumber}` : '';
+      worksheet.getCell(signaturesMapping.administrador).value = `FIRMADO: ${adminName}`;
 
 
       // Download

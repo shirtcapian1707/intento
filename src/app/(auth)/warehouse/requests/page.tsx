@@ -13,12 +13,13 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Filter, Check, Download } from "lucide-react";
-import { vehicles, users } from "@/lib/mock-data";
+import { vehicles } from "@/lib/mock-data";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
 import { useInventory } from "@/contexts/InventoryContext";
+import { useAuth } from "@/contexts/AuthContext";
 
 
 type Status = "Pendiente" | "Listo" | "Entregado" | "Desabastecido";
@@ -41,6 +42,7 @@ export default function RequestsPage() {
   const [filterUnit, setFilterUnit] = useState<string>("all");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const { toast } = useToast();
+  const { userProfile } = useAuth(); // Auth context for user info
 
   // This state will only hold the fields that the user can edit on this page.
   const [editableState, setEditableState] = useState<Record<string, Partial<Request>>>({});
@@ -129,6 +131,17 @@ export default function RequestsPage() {
         return;
     }
 
+    const warehouseUser = userProfile;
+    if (!warehouseUser || warehouseUser.role !== 'warehouse') {
+        toast({ variant: "destructive", title: "Error", description: "No se encontró el usuario de almacén." });
+        return;
+    }
+    
+    // TODO: This part needs a robust way to find the auxiliary user for a vehicle.
+    // For now, it's a placeholder. A query to the 'users' collection would be needed.
+    const auxiliaryUser = { name: 'Auxiliar de Prueba', role: 'Auxiliar', codSds: 'SDS-AUX-001' };
+
+
     const selectedRequests = requests.filter(req => selectedIds.has(req.id));
     const firstUnit = selectedRequests[0].unit;
 
@@ -143,20 +156,6 @@ export default function RequestsPage() {
         return;
     }
     
-    const personnelNames = vehicle.personnel.split(', ').map(name => name.trim().toUpperCase());
-    const auxiliaryUser = users.find(user => user.role === 'Auxiliar' && personnelNames.some(pName => user.name.toUpperCase().includes(pName)));
-
-    if (!auxiliaryUser) {
-         toast({ variant: "destructive", title: "Error", description: `No se encontró el auxiliar para la móvil ${firstUnit}.` });
-        return;
-    }
-
-    const warehouseUser = users.find(u => u.role === 'Almacén');
-     if (!warehouseUser) {
-         toast({ variant: "destructive", title: "Error", description: "No se encontró el usuario de almacén." });
-        return;
-    }
-
     try {
         const response = await fetch(`/templates/FORMATO.SOLICITUD.DE.INSUMOS.xlsx`);
         if (!response.ok) throw new Error('Plantilla no encontrada: FORMATO.SOLICITUD.DE.INSUMOS.xlsx');
@@ -196,7 +195,7 @@ export default function RequestsPage() {
         const sig1Row = sig1BaseRow + requestedItemsOffset;
         worksheet.getCell(`A${sig1Row}`).value = auxiliaryUser.name;
         worksheet.getCell(`B${sig1Row + 1}`).value = auxiliaryUser.role;
-        worksheet.getCell(`H${sig1Row}`).value = warehouseUser.name;
+        worksheet.getCell(`H${sig1Row}`).value = `${warehouseUser.firstName} ${warehouseUser.lastName}`;
         worksheet.getCell(`I${sig1Row + 1}`).value = warehouseUser.role;
 
         // DELIVERY INFO
@@ -226,7 +225,7 @@ export default function RequestsPage() {
         // SIGNATURES 2
         const sig2BaseRow = 40;
         const sig2Row = sig2BaseRow + requestedItemsOffset * 2;
-        worksheet.getCell(`A${sig2Row}`).value = warehouseUser.name;
+        worksheet.getCell(`A${sig2Row}`).value = `${warehouseUser.firstName} ${warehouseUser.lastName}`;
         worksheet.getCell(`B${sig2Row + 2}`).value = warehouseUser.role;
         worksheet.getCell(`H${sig2Row}`).value = auxiliaryUser.name;
         worksheet.getCell(`I${sig2Row + 2}`).value = auxiliaryUser.role;

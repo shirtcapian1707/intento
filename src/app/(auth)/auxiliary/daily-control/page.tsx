@@ -2,7 +2,7 @@
 
 import { useState, useMemo } from "react";
 import * as ExcelJS from 'exceljs';
-import { InventoryCategory, InventoryItem, users, vehicles } from "@/lib/mock-data";
+import { InventoryCategory, InventoryItem } from "@/lib/mock-data";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Check, MinusCircle, Download } from "lucide-react";
@@ -12,7 +12,7 @@ import { useInventory } from "@/contexts/InventoryContext";
 import { getVencimientoInfo, BadgeVariant } from "@/lib/status-helper";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
-import { useMockAuth } from "@/contexts/MockAuthContext";
+import { useAuth } from "@/contexts/AuthContext";
 import { tabItemRowMapping, tamItemRowMapping } from '@/lib/daily-inventory-mapping';
 
 type ShortageDetails = {
@@ -27,26 +27,17 @@ export default function DailyControlPage() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState<InventoryItem | null>(null);
   const { toast } = useToast();
-  const { role } = useMockAuth();
+  const { userProfile } = useAuth();
 
   const handleMissingClick = (item: InventoryItem) => {
     setSelectedItem(item);
     setIsDialogOpen(true);
   };
 
-  const { currentUser, assignedVehicle } = useMemo(() => {
-    if (role !== 'auxiliary') return { currentUser: null, assignedVehicle: null };
-    
-    const currentUserName = 'Maria Rojas'; 
-    const user = users.find(u => u.name === currentUserName);
-    
-    if (!user) return { currentUser: null, assignedVehicle: null };
+  const currentUser = userProfile;
+  // TODO: Fetch assigned vehicle from Firestore
+  const assignedVehicle = { type: 'TAB', plate: 'SGH-456', id: 'TAB-1' }; // Hardcoded for now
 
-    const userLastName = user.name.split(' ')[1]?.toUpperCase();
-    const vehicle = vehicles.find(v => v.personnel.includes(userLastName));
-    
-    return { currentUser: user, assignedVehicle: vehicle || null };
-  }, [role]);
 
   const allItems: (InventoryItem & { category: InventoryCategory })[] = Object.entries(inventory)
     .flatMap(([category, items]) => 
@@ -136,14 +127,14 @@ export default function DailyControlPage() {
 
       // Header
       if (isTam) {
-        worksheet.getCell('D4').value = currentUser.name;
+        worksheet.getCell('D4').value = `${currentUser.firstName} ${currentUser.lastName}`;
         worksheet.getCell('Z4').value = month;
         worksheet.getCell('AE4').value = year;
         worksheet.getCell('D5').value = currentUser.codSds;
         worksheet.getCell('T5').value = assignedVehicle.plate;
         worksheet.getCell('AG5').value = currentUser.codInt;
       } else { // TAB
-        worksheet.getCell('C5').value = currentUser.name;
+        worksheet.getCell('C5').value = `${currentUser.firstName} ${currentUser.lastName}`;
         worksheet.getCell('Y5').value = month;
         worksheet.getCell('AD5').value = year;
         worksheet.getCell('C6').value = currentUser.codSds;

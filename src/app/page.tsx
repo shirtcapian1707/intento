@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
+import { signInWithEmailAndPassword } from 'firebase/auth';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -15,45 +16,64 @@ import {
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { useMockAuth, type Role } from '@/contexts/MockAuthContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { AppLogo } from '@/components/icons/logo';
 import { placeholderImages } from '@/lib/placeholder-images.json';
 import { useToast } from '@/hooks/use-toast';
 import { Loader2 } from 'lucide-react';
+import { useFirebase } from '@/firebase';
 
 export default function LoginPage() {
-  const [role, setRole] = useState<Role | ''>('');
-  const [isLoading, setIsLoading] = useState(false);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const { isLoading: isAuthLoading, role } = useAuth();
+  const { auth, isUserLoading } = useFirebase();
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const router = useRouter();
-  const auth = useMockAuth();
   const { toast } = useToast();
 
-  const handleLogin = (e: React.FormEvent) => {
+  useEffect(() => {
+    if (!isAuthLoading && role) {
+      router.replace(`/${role}`);
+    }
+  }, [isAuthLoading, role, router]);
+
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!role) {
+    if (!email || !password) {
       toast({
         variant: 'destructive',
-        title: 'Error de inicio de sesión',
-        description: 'Por favor, seleccione un rol.',
+        title: 'Campos requeridos',
+        description: 'Por favor, ingrese su usuario y contraseña.',
       });
       return;
     }
-    setIsLoading(true);
-    setTimeout(() => {
-      auth.login(role);
-      router.push(`/${role}`);
-      setIsLoading(false);
-    }, 1000);
+    setIsSubmitting(true);
+    try {
+      if (!auth) throw new Error("Firebase Auth not available");
+      await signInWithEmailAndPassword(auth, email, password);
+    } catch (error: any) {
+      console.error(error);
+      let description = 'Credenciales incorrectas. Verifique su usuario y contraseña.';
+      if (error.code === 'auth/invalid-email') {
+        description = 'El formato del correo electrónico no es válido.';
+      }
+      toast({
+        variant: 'destructive',
+        title: 'Error de inicio de sesión',
+        description,
+      });
+      setIsSubmitting(false);
+    }
   };
 
   const bgImage = placeholderImages.find(p => p.id === 'login-background');
+  
+  const isLoading = isAuthLoading || isUserLoading || isSubmitting;
+
+  if (!isAuthLoading && role) {
+    return <div className="flex h-screen w-full items-center justify-center"><Loader2 className="animate-spin" /></div>;
+  }
 
   return (
     <div className="relative min-h-screen w-full">
@@ -83,42 +103,30 @@ export default function LoginPage() {
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="space-y-2">
-                <Label htmlFor="email">Usuario</Label>
+                <Label htmlFor="email">Usuario (Email)</Label>
                 <Input
                   id="email"
-                  type="text"
-                  placeholder="nombre.apellido"
-                  defaultValue="usuario.prueba"
+                  type="email"
+                  placeholder="nombre.apellido@correo.com"
                   required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
                 />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="password">Contraseña</Label>
-                <Input id="password" type="password" defaultValue="password" required />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="role">Rol</Label>
-                <Select
-                  value={role || ''}
-                  onValueChange={(value) => setRole(value as Role)}
+                <Input 
+                  id="password" 
+                  type="password" 
                   required
-                >
-                  <SelectTrigger id="role">
-                    <SelectValue placeholder="Seleccione un rol" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="admin">Administrador</SelectItem>
-                    <SelectItem value="auxiliary">Auxiliar</SelectItem>
-                    <SelectItem value="driver">Conductor</SelectItem>
-                    <SelectItem value="warehouse">Almacén</SelectItem>
-                  </SelectContent>
-                </Select>
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
               </div>
             </CardContent>
             <CardFooter>
               <Button type="submit" className="w-full" disabled={isLoading}>
-                {isLoading && <Loader2 className="animate-spin" />}
-                {!isLoading && 'Iniciar Sesión'}
+                {isLoading ? <Loader2 className="animate-spin" /> : 'Iniciar Sesión'}
               </Button>
             </CardFooter>
           </form>

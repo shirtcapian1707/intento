@@ -28,7 +28,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useMockAuth } from '@/contexts/MockAuthContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '../ui/button';
 
 const adminNav = [
@@ -68,7 +68,7 @@ const navItems: Record<string, typeof adminNav> = {
 
 export function AppSidebar() {
   const pathname = usePathname();
-  const { role, logout } = useMockAuth();
+  const { role, logout } = useAuth();
   const currentNav = role ? navItems[role] : [];
 
   return (

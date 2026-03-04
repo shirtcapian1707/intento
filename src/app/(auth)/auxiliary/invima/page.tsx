@@ -18,11 +18,11 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PlusCircle, Download } from "lucide-react";
 import { InvimaItemDialog, Category } from '@/components/auxiliary/InvimaItemDialog';
-import { InventoryItem, users, vehicles } from '@/lib/mock-data';
+import { InventoryItem } from '@/lib/mock-data';
 import { useInventory } from '@/contexts/InventoryContext';
 import { useToast } from '@/hooks/use-toast';
 import { getVencimientoInfo } from '@/lib/status-helper';
-import { useMockAuth } from '@/contexts/MockAuthContext';
+import { useAuth } from '@/contexts/AuthContext';
 
 const tabsConfig = [
   { value: "dispositivos", label: "Dispositivos Médicos" },
@@ -38,7 +38,7 @@ export default function InvimaPage() {
   const [currentCategory, setCurrentCategory] = useState<Category | null>(null);
   const [editingItem, setEditingItem] = useState<any | null>(null);
   const { toast } = useToast();
-  const { role } = useMockAuth();
+  const { userProfile } = useAuth();
 
   const handleAddClick = (category: Category) => {
     setCurrentCategory(category);
@@ -66,21 +66,9 @@ export default function InvimaPage() {
     });
   };
   
-  const { currentUser, assignedVehicle } = useMemo(() => {
-    if (role !== 'auxiliary') return { currentUser: null, assignedVehicle: null };
-    
-    // As in Header.tsx, we'll get the user by hardcoded name for the role
-    const currentUserName = 'Maria Rojas'; 
-    const user = users.find(u => u.name === currentUserName);
-    
-    if (!user) return { currentUser: null, assignedVehicle: null };
-
-    const userLastName = user.name.split(' ')[1]?.toUpperCase();
-    const vehicle = vehicles.find(v => v.personnel.includes(userLastName));
-    
-    return { currentUser: user, assignedVehicle: vehicle || null };
-  }, [role]);
-
+  const currentUser = userProfile;
+  // TODO: Fetch assigned vehicle from Firestore
+  const assignedVehicle = { type: 'TAB', plate: 'SGH-456', id: 'TAB-1' }; // Hardcoded for now
 
   const handleExportToExcel = async () => {
     if (!currentUser || !assignedVehicle) {
@@ -128,7 +116,7 @@ export default function InvimaPage() {
       worksheet.getCell('H7').value = assignedVehicle.id;
       worksheet.getCell('K7').value = currentUser.codSds;
       worksheet.getCell('N7').value = assignedVehicle.plate;
-      worksheet.getCell('Q7').value = currentUser.name;
+      worksheet.getCell('Q7').value = `${currentUser.firstName} ${currentUser.lastName}`;
       worksheet.getCell('U7').value = currentUser.docNumber;
 
       const dispositivos = inventory.dispositivos as (InventoryItem & {
