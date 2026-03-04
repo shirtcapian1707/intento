@@ -1,18 +1,74 @@
 'use client';
 
+import { useState, useMemo } from 'react';
+import { useFirestore, useCollection, useMemoFirebase } from '@/firebase';
+import { collection } from 'firebase/firestore';
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { PlusCircle, Search, FileDown } from "lucide-react";
-import { useState } from "react";
-import { VehicleDialog } from "@/components/admin/VehicleDialog";
-import { ReportDialog } from "@/components/admin/ReportDialog";
-import { vehicles } from "@/lib/mock-data";
+import { PlusCircle, Search, Loader2 } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { VehicleDialog } from '@/components/admin/VehicleDialog';
+import type { Vehicle, UserProfile } from '@/lib/types';
+import { ReportDialog } from '@/components/admin/ReportDialog';
+import { FileDown } from 'lucide-react';
+
 
 export default function VehiclesPage() {
   const [isVehicleDialogOpen, setIsVehicleDialogOpen] = useState(false);
   const [isReportDialogOpen, setIsReportDialogOpen] = useState(false);
+  const [editingVehicle, setEditingVehicle] = useState<Vehicle | null>(null);
+  const [searchTerm, setSearchTerm] = useState('');
+  
+  const firestore = useFirestore();
+
+  // Fetch Vehicles
+  const vehiclesQuery = useMemoFirebase(() => {
+    if (!firestore) return null;
+    return collection(firestore, 'vehicles');
+  }, [firestore]);
+  const { data: vehicles, isLoading: isLoadingVehicles } = useCollection<Vehicle>(vehiclesQuery);
+
+  // Fetch Users to map IDs to names
+  const usersQuery = useMemoFirebase(() => {
+    if (!firestore) return null;
+    return collection(firestore, 'users');
+  }, [firestore]);
+  const { data: users, isLoading: isLoadingUsers } = useCollection<UserProfile>(usersQuery);
+
+  const usersMap = useMemo(() => {
+    if (!users) return new Map<string, string>();
+    return new Map(users.map(u => [u.id, `${u.firstName} ${u.lastName}`]));
+  }, [users]);
+
+  const handleAddNew = () => {
+    setEditingVehicle(null);
+    setIsVehicleDialogOpen(true);
+  };
+
+  const handleEdit = (vehicle: Vehicle) => {
+    setEditingVehicle(vehicle);
+    setIsVehicleDialogOpen(true);
+  };
+  
+  const filteredVehicles = useMemo(() => {
+    if (!vehicles) return [];
+    const lowercasedTerm = searchTerm.toLowerCase();
+    
+    return vehicles.filter(vehicle => 
+      vehicle.cardIdentifier.toLowerCase().includes(lowercasedTerm) ||
+      vehicle.licensePlate.toLowerCase().includes(lowercasedTerm) ||
+      usersMap.get(vehicle.assignedDriverId || '')?.toLowerCase().includes(lowercasedTerm) ||
+      usersMap.get(vehicle.assignedAuxiliaryId || '')?.toLowerCase().includes(lowercasedTerm)
+    );
+  }, [vehicles, searchTerm, usersMap]);
 
   return (
     <div className="flex flex-col gap-6">
@@ -26,7 +82,7 @@ export default function VehiclesPage() {
             <FileDown className="mr-2 h-4 w-4" />
             Generar Reporte
           </Button>
-          <Button onClick={() => setIsVehicleDialogOpen(true)}>
+          <Button onClick={handleAddNew}>
             <PlusCircle className="mr-2 h-4 w-4" />
             Añadir Vehículo
           </Button>
@@ -35,35 +91,67 @@ export default function VehiclesPage() {
 
       <div className="relative">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-        <Input placeholder="Buscar por ID, placa o personal..." className="pl-10" />
+        <Input 
+          placeholder="Buscar por ID, placa o personal asignado..." 
+          className="pl-10"
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+        />
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {vehicles.map((vehicle) => (
-          <Card key={vehicle.id} className="flex flex-col">
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <CardTitle>{vehicle.id}</CardTitle>
-                <Badge variant={
-                  vehicle.status === "Operativo" ? "secondary" : 
-                  vehicle.status === "En Mantenimiento" ? "outline" : "destructive"
-                }>{vehicle.status}</Badge>
-              </div>
-              <CardDescription>{vehicle.type} - {vehicle.plate}</CardDescription>
-            </CardHeader>
-            <CardContent className="flex-grow">
-              <p className="text-sm font-medium">Personal Asignado:</p>
-              <p className="text-sm text-muted-foreground">{vehicle.personnel}</p>
-            </CardContent>
-            <CardFooter>
-              <Button variant="secondary" className="w-full" onClick={() => setIsVehicleDialogOpen(true)}>
-                Editar
-              </Button>
-            </CardFooter>
-          </Card>
-        ))}
+      <div className="border rounded-lg overflow-hidden">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>ID</TableHead>
+              <TableHead>Placa</TableHead>
+              <TableHead>Tipo</TableHead>
+              <TableHead>Conductor</TableHead>
+              <TableHead>Auxiliar</TableHead>
+              <TableHead>Estado</TableHead>
+              <TableHead className="text-right">Acciones</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {isLoadingVehicles || isLoadingUsers ? (
+              <TableRow>
+                <TableCell colSpan={7} className="h-24 text-center">
+                  <Loader2 className="mx-auto h-6 w-6 animate-spin" />
+                </TableCell>
+              </TableRow>
+            ) : filteredVehicles.length > 0 ? (
+              filteredVehicles.map((vehicle) => (
+                <TableRow key={vehicle.id}>
+                  <TableCell className="font-medium">{vehicle.cardIdentifier}</TableCell>
+                  <TableCell>{vehicle.licensePlate}</TableCell>
+                  <TableCell>{vehicle.vehicleType}</TableCell>
+                  <TableCell className="text-muted-foreground">{usersMap.get(vehicle.assignedDriverId || '') || 'Sin asignar'}</TableCell>
+                  <TableCell className="text-muted-foreground">{usersMap.get(vehicle.assignedAuxiliaryId || '') || 'Sin asignar'}</TableCell>
+                  <TableCell>
+                    <Badge variant={vehicle.isActive ? "success" : "destructive"}>
+                      {vehicle.isActive ? "Activo" : "Inactivo"}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <Button variant="ghost" size="sm" onClick={() => handleEdit(vehicle)}>Editar</Button>
+                  </TableCell>
+                </TableRow>
+              ))
+            ) : (
+               <TableRow>
+                <TableCell colSpan={7} className="h-24 text-center">
+                  No se encontraron vehículos.
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
       </div>
-      <VehicleDialog isOpen={isVehicleDialogOpen} onOpenChange={setIsVehicleDialogOpen} />
+      <VehicleDialog 
+        isOpen={isVehicleDialogOpen} 
+        onOpenChange={setIsVehicleDialogOpen} 
+        vehicleToEdit={editingVehicle}
+      />
       <ReportDialog isOpen={isReportDialogOpen} onOpenChange={setIsReportDialogOpen} />
     </div>
   );

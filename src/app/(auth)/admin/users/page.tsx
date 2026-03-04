@@ -102,7 +102,7 @@ export default function UsersPage() {
                   <TableCell className="text-muted-foreground">{user.email}</TableCell>
                   <TableCell>{user.role}</TableCell>
                   <TableCell>
-                    <Badge variant={user.isActive ? "secondary" : "outline"}>
+                    <Badge variant={user.isActive ? "success" : "destructive"}>
                       {user.isActive ? "Activo" : "Inactivo"}
                     </Badge>
                   </TableCell>
