@@ -155,8 +155,8 @@ export const tamBiomedicalMapping = {
      'tensio-adulto': {
       details: { 'REGISTRO INVIMA': 'D66', 'MARCA': 'Q66', 'MODELO': 'AE66', 'SERIE': 'AR66', 'N° INVENTARIO': 'BG66' },
       checks: {
-        'tensio-adulto-func': { siRow: 72, noRow: 73 },
-        'tensio-adulto-insp': { siRow: 74, noRow: 75 }
+        'tensio-adulto-func': { siRow: 69, noRow: 70 },
+        'tensio-adulto-insp': { siRow: 71, noRow: 72 }
       }
     },
     'oximetro': {
