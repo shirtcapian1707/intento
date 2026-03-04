@@ -1,3 +1,4 @@
+
 'use client';
 
 import { useState, useMemo } from 'react';
@@ -91,7 +92,7 @@ export default function InvimaPage() {
   }, [role]);
 
 
-  const handleExportToExcel = () => {
+  const handleExportToExcel = async () => {
     if (!currentUser || !assignedVehicle) {
       toast({
         variant: "destructive",
@@ -101,54 +102,92 @@ export default function InvimaPage() {
       return;
     }
 
-    // 1. Create a new workbook
-    const wb = XLSX.utils.book_new();
+    try {
+      // 1. Fetch the Excel template from the public folder
+      const response = await fetch('/templates/INVIMA.DISPOSITIVOS.MEDICOS.xlsx');
+      if (!response.ok) {
+        toast({
+            variant: "destructive",
+            title: "Plantilla no encontrada",
+            description: "Asegúrese de que el archivo 'INVIMA.DISPOSITIVOS.MEDICOS.xlsx' exista en la carpeta 'public/templates'.",
+        });
+        return;
+      }
+      const arrayBuffer = await response.arrayBuffer();
+      
+      // 2. Read the workbook, ensuring styles are parsed
+      const wb = XLSX.read(arrayBuffer, { type: 'array', cellStyles: true });
+      const ws = wb.Sheets[wb.SheetNames[0]];
 
-    // 2. Create an empty worksheet
-    const ws = XLSX.utils.aoa_to_sheet([[]]);
-    
-    // 3. Populate header data in specific cells
-    XLSX.utils.sheet_add_aoa(ws, [[format(new Date(), 'MMMM', { locale: es }).toUpperCase()]], { origin: "B7" });
-    XLSX.utils.sheet_add_aoa(ws, [[new Date().getFullYear()]], { origin: "E7" });
-    XLSX.utils.sheet_add_aoa(ws, [[assignedVehicle.id]], { origin: "H7" });
-    XLSX.utils.sheet_add_aoa(ws, [[currentUser.codSds]], { origin: "K7" });
-    XLSX.utils.sheet_add_aoa(ws, [[assignedVehicle.plate]], { origin: "N7" });
-    XLSX.utils.sheet_add_aoa(ws, [[currentUser.name]], { origin: "Q7" });
-    XLSX.utils.sheet_add_aoa(ws, [[currentUser.docNumber]], { origin: "U7" });
+      // Helper function to update a cell's value without destroying its style
+      const updateCell = (address: string, value: any, type: 's' | 'n' | 'd' = 's') => {
+          if (value === null || value === undefined) return;
 
-    // 4. Populate item data
-    let rowIndex = 13;
-    const dispositivos = inventory.dispositivos as (InventoryItem & {
-        fechaRegistro: string;
-        marcaDispositivo: string;
-        serie: string;
-        presentacionComercial: string;
-        registroInvima: string;
-        claseRiesgo: string;
-        vidaUtil: string;
-    })[];
-    
-    dispositivos.forEach(item => {
-        const lote = item.lotes[0] || {}; // Use first lot for simplicity
-        
-        XLSX.utils.sheet_add_aoa(ws, [[dateToExcel(item.fechaRegistro)]], { origin: `A${rowIndex}`, cellDates: true });
-        XLSX.utils.sheet_add_aoa(ws, [[item.item]], { origin: `C${rowIndex}` });
-        XLSX.utils.sheet_add_aoa(ws, [[item.marcaDispositivo]], { origin: `F${rowIndex}` });
-        XLSX.utils.sheet_add_aoa(ws, [[item.serie]], { origin: `I${rowIndex}` });
-        XLSX.utils.sheet_add_aoa(ws, [[item.presentacionComercial]], { origin: `L${rowIndex}` });
-        XLSX.utils.sheet_add_aoa(ws, [[item.registroInvima]], { origin: `O${rowIndex}` });
-        XLSX.utils.sheet_add_aoa(ws, [[item.claseRiesgo]], { origin: `Q${rowIndex}` });
-        XLSX.utils.sheet_add_aoa(ws, [[item.vidaUtil]], { origin: `R${rowIndex}` });
-        XLSX.utils.sheet_add_aoa(ws, [[lote.lote || '']], { origin: `S${rowIndex}` });
-        XLSX.utils.sheet_add_aoa(ws, [[lote.cantidad || 0]], { origin: `U${rowIndex}` });
-        XLSX.utils.sheet_add_aoa(ws, [[dateToExcel(lote.vencimiento)]], { origin: `V${rowIndex}`, cellDates: true });
+          const cell = ws[address] || {}; // Read the cell object
+          cell.v = value; // Update the value
+          cell.t = type;  // Update the type
 
-        rowIndex += 2;
-    });
+          if (type === 'd' && !cell.z) { // If cell has no format, apply one for dates
+              cell.z = 'yyyy-mm-dd';
+          }
+          ws[address] = cell; // Write the cell object back
+      };
 
-    // 5. Append worksheet to workbook and download
-    XLSX.utils.book_append_sheet(wb, ws, "Dispositivos Medicos");
-    XLSX.writeFile(wb, "INVIMA.DISPOSITIVOS.MEDICOS.xlsx");
+      // 3. Populate header data in specific cells
+      updateCell('B7', format(new Date(), 'MMMM', { locale: es }).toUpperCase());
+      updateCell('E7', new Date().getFullYear(), 'n');
+      updateCell('H7', assignedVehicle.id);
+      updateCell('K7', currentUser.codSds);
+      updateCell('N7', assignedVehicle.plate);
+      updateCell('Q7', currentUser.name);
+      updateCell('U7', currentUser.docNumber);
+
+      // 4. Populate item data
+      let rowIndex = 13;
+      const dispositivos = inventory.dispositivos as (InventoryItem & {
+          fechaRegistro: string;
+          marcaDispositivo: string;
+          serie: string;
+          presentacionComercial: string;
+          registroInvima: string;
+          claseRiesgo: string;
+          vidaUtil: string;
+      })[];
+      
+      dispositivos.forEach(item => {
+          const lote = item.lotes[0] || {}; // Use first lot for simplicity
+          
+          updateCell(`A${rowIndex}`, dateToExcel(item.fechaRegistro), 'd');
+          updateCell(`C${rowIndex}`, item.item);
+          updateCell(`F${rowIndex}`, item.marcaDispositivo);
+          updateCell(`I${rowIndex}`, item.serie);
+          updateCell(`L${rowIndex}`, item.presentacionComercial);
+          updateCell(`O${rowIndex}`, item.registroInvima);
+          updateCell(`Q${rowIndex}`, item.claseRiesgo);
+          updateCell(`R${rowIndex}`, item.vidaUtil);
+          updateCell(`S${rowIndex}`, lote.lote || '');
+          updateCell(`U${rowIndex}`, lote.cantidad || 0, 'n');
+          updateCell(`V${rowIndex}`, dateToExcel(lote.vencimiento), 'd');
+
+          rowIndex += 2;
+      });
+
+      // 5. Generate and download the modified workbook
+      XLSX.writeFile(wb, "INVIMA.DISPOSITIVOS.MEDICOS.xlsx");
+
+      toast({
+        title: "Exportación Exitosa",
+        description: "El archivo de dispositivos médicos ha sido generado.",
+      });
+
+    } catch (error) {
+        console.error("Error exporting to Excel:", error);
+        toast({
+            variant: "destructive",
+            title: "Error de Exportación",
+            description: "No se pudo generar el archivo Excel. Verifique la consola para más detalles.",
+        });
+    }
   };
 
   return (
@@ -233,3 +272,5 @@ export default function InvimaPage() {
     </div>
   );
 }
+
+    
