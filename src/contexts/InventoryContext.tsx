@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useState, ReactNode, useCallback } from 'react';
+import { createContext, useContext, useState, ReactNode, useCallback, useEffect } from 'react';
 import { 
     inventoryData as initialInventoryData, 
     requests as initialRequests,
@@ -22,9 +22,51 @@ interface InventoryContextType {
 
 const InventoryContext = createContext<InventoryContextType | undefined>(undefined);
 
+const INVENTORY_STORAGE_KEY = 'vom_inventory';
+const REQUESTS_STORAGE_KEY = 'vom_requests';
+
+
 export function InventoryProvider({ children }: { children: ReactNode }) {
-  const [inventory, setInventory] = useState(deepCopy(initialInventoryData));
-  const [requests, setRequests] = useState(deepCopy(initialRequests));
+  const [inventory, setInventory] = useState(() => {
+    try {
+      if (typeof window !== 'undefined') {
+        const storedInventory = localStorage.getItem(INVENTORY_STORAGE_KEY);
+        return storedInventory ? JSON.parse(storedInventory) : deepCopy(initialInventoryData);
+      }
+    } catch (error) {
+      console.error('Failed to read inventory from localStorage', error);
+    }
+    return deepCopy(initialInventoryData);
+  });
+
+  const [requests, setRequests] = useState(() => {
+    try {
+      if (typeof window !== 'undefined') {
+        const storedRequests = localStorage.getItem(REQUESTS_STORAGE_KEY);
+        return storedRequests ? JSON.parse(storedRequests) : deepCopy(initialRequests);
+      }
+    } catch (error) {
+      console.error('Failed to read requests from localStorage', error);
+    }
+    return deepCopy(initialRequests);
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(INVENTORY_STORAGE_KEY, JSON.stringify(inventory));
+    } catch (error) {
+      console.error('Failed to save inventory to localStorage', error);
+    }
+  }, [inventory]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(REQUESTS_STORAGE_KEY, JSON.stringify(requests));
+    } catch (error) {
+      console.error('Failed to save requests to localStorage', error);
+    }
+  }, [requests]);
+
 
   const updateItemQuantity = useCallback((itemId: string, loteId: string, quantityToRemove: number) => {
     setInventory(prevInventory => {
@@ -60,14 +102,11 @@ export function InventoryProvider({ children }: { children: ReactNode }) {
                 const item = categoryItems[itemIndex];
                 const loteIndex = item.lotes.findIndex((l: { lote: any; }) => l.lote === itemData.lote);
                 
-                // For simplicity, this POC edits a single lot. 
-                // A full implementation would need UI to manage multiple lots.
                 if (item.lotes.length > 0) {
                     item.lotes[0].cantidad = Number(itemData.cantidad);
                     item.lotes[0].vencimiento = itemData.vencimiento;
                     item.lotes[0].lote = itemData.lote;
                 } else {
-                    // If no lots, add one
                      item.lotes.push({
                         lote: itemData.lote,
                         cantidad: Number(itemData.cantidad),
