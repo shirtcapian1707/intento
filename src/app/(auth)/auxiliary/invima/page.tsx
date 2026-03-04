@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useMemo } from 'react';
-import * as XLSX from 'xlsx';
+import * as ExcelJS from 'exceljs';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 
@@ -30,15 +30,6 @@ const tabsConfig = [
   { value: "varios", label: "Varios" },
   { value: "reactivos", label: "Reactivos" },
 ];
-
-// Helper to convert 'yyyy-MM-dd' to a Date object that Excel can use.
-// Excel stores dates as numbers. The library handles the conversion if we pass a JS Date object.
-function dateToExcel(dateString: string) {
-    if (!dateString || dateString === 'N/A') return null;
-    // Dates in mock data are 'yyyy-MM-dd'. JS Date constructor handles this,
-    // but it's UTC. Adding T00:00:00 makes it local time zone.
-    return new Date(dateString + 'T00:00:00');
-}
 
 
 export default function InvimaPage() {
@@ -102,7 +93,6 @@ export default function InvimaPage() {
     }
 
     try {
-      // 1. Fetch the Excel template from the public folder
       const response = await fetch('/templates/INVIMA.DISPOSITIVOS.MEDICOS.xlsx');
       if (!response.ok) {
         toast({
@@ -114,38 +104,33 @@ export default function InvimaPage() {
       }
       const arrayBuffer = await response.arrayBuffer();
       
-      // 2. Read the workbook, ensuring styles are parsed. This is key to preserving formatting.
-      const wb = XLSX.read(arrayBuffer, { type: 'array', cellStyles: true });
-      const ws = wb.Sheets[wb.SheetNames[0]];
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.load(arrayBuffer);
+      const worksheet = workbook.getWorksheet(1);
 
-      // Helper function to update a cell's value without destroying its style.
-      // This function finds an existing cell and updates its value (`v`) and type (`t`).
-      // If the cell doesn't exist, it creates a new one. This preserves existing styles.
-      const updateCell = (address: string, value: any, type: 's' | 'n' | 'd' = 's') => {
-          if (value === null || value === undefined) return;
+      if (!worksheet) {
+          toast({
+              variant: "destructive",
+              title: "Hoja de cálculo no encontrada",
+              description: "El archivo de plantilla no puede ser procesado.",
+          });
+          return;
+      }
 
-          const cell = ws[address] || {}; // Read the cell object if it exists.
-          cell.v = value; // Update the value.
-          cell.t = type;  // Update the type ('s' for string, 'n' for number, 'd' for date).
-
-          // If it's a date and doesn't have a number format, apply one.
-          if (type === 'd' && !cell.z) { 
-              cell.z = 'dd-mm-yyyy'; // Or 'yyyy-mm-dd' or any other format.
-          }
-          ws[address] = cell; // Write the cell object back to the worksheet.
+      const parseDate = (dateStr: string) => {
+        if (!dateStr || dateStr === 'N/A') return null;
+        const date = new Date(dateStr + 'T00:00:00'); // Use local timezone
+        return isNaN(date.getTime()) ? null : date;
       };
 
-      // 3. Populate header data into specific cells
-      updateCell('B7', format(new Date(), 'MMMM', { locale: es }).toUpperCase());
-      updateCell('E7', new Date().getFullYear(), 'n');
-      updateCell('H7', assignedVehicle.id);
-      updateCell('K7', currentUser.codSds);
-      updateCell('N7', assignedVehicle.plate);
-      updateCell('Q7', currentUser.name);
-      updateCell('U7', currentUser.docNumber);
+      worksheet.getCell('B7').value = format(new Date(), 'MMMM', { locale: es }).toUpperCase();
+      worksheet.getCell('E7').value = new Date().getFullYear();
+      worksheet.getCell('H7').value = assignedVehicle.id;
+      worksheet.getCell('K7').value = currentUser.codSds;
+      worksheet.getCell('N7').value = assignedVehicle.plate;
+      worksheet.getCell('Q7').value = currentUser.name;
+      worksheet.getCell('U7').value = currentUser.docNumber;
 
-      // 4. Populate item data
-      let rowIndex = 13;
       const dispositivos = inventory.dispositivos as (InventoryItem & {
           fechaRegistro: string;
           marcaDispositivo: string;
@@ -156,26 +141,33 @@ export default function InvimaPage() {
           vidaUtil: string;
       })[];
       
-      dispositivos.forEach(item => {
-          const lote = item.lotes[0] || {}; // Use first lot for simplicity
+      dispositivos.forEach((item, index) => {
+          const row = 13 + (index * 2);
+          const lote = item.lotes[0] || {};
           
-          updateCell(`A${rowIndex}`, dateToExcel(item.fechaRegistro), 'd');
-          updateCell(`C${rowIndex}`, item.item);
-          updateCell(`F${rowIndex}`, item.marcaDispositivo);
-          updateCell(`I${rowIndex}`, item.serie);
-          updateCell(`L${rowIndex}`, item.presentacionComercial);
-          updateCell(`O${rowIndex}`, item.registroInvima);
-          updateCell(`Q${rowIndex}`, item.claseRiesgo);
-          updateCell(`R${rowIndex}`, item.vidaUtil);
-          updateCell(`S${rowIndex}`, lote.lote || '');
-          updateCell(`U${rowIndex}`, lote.cantidad || 0, 'n');
-          updateCell(`V${rowIndex}`, dateToExcel(lote.vencimiento), 'd');
-
-          rowIndex += 2; // Move to the next item row as per mapping (A13, A15, A17...)
+          worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro);
+          worksheet.getCell(`C${row}`).value = item.item;
+          worksheet.getCell(`F${row}`).value = item.marcaDispositivo;
+          worksheet.getCell(`I${row}`).value = item.serie;
+          worksheet.getCell(`L${row}`).value = item.presentacionComercial;
+          worksheet.getCell(`O${row}`).value = item.registroInvima;
+          worksheet.getCell(`Q${row}`).value = item.claseRiesgo;
+          worksheet.getCell(`R${row}`).value = item.vidaUtil;
+          worksheet.getCell(`S${row}`).value = lote.lote || '';
+          worksheet.getCell(`U${row}`).value = lote.cantidad !== undefined ? Number(lote.cantidad) : null;
+          worksheet.getCell(`V${row}`).value = parseDate(lote.vencimiento);
       });
 
-      // 5. Generate and download the modified workbook
-      XLSX.writeFile(wb, `INVIMA-DISPOSITIVOS-${assignedVehicle.id}-${new Date().toISOString().split('T')[0]}.xlsx`);
+      const buffer = await workbook.xlsx.writeBuffer();
+      const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `INVIMA-DISPOSITIVOS-${assignedVehicle.id}-${new Date().toISOString().split('T')[0]}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      a.remove();
 
       toast({
         title: "Exportación Exitosa",
