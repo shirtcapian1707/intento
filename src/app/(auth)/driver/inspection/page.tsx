@@ -1,13 +1,13 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import * as ExcelJS from 'exceljs';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Download, Upload, Save } from 'lucide-react';
+import { Download, Upload, Save, Loader2 } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
@@ -18,8 +18,7 @@ import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { useFirestore } from '@/firebase';
-import { doc, getDoc, serverTimestamp } from 'firebase/firestore';
-import { setDocumentNonBlocking } from '@/firebase/non-blocking-updates';
+import { doc, getDoc, setDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
 
 
 type Status = 'VIGENTE' | 'NO VIGENTE' | null;
@@ -55,9 +54,21 @@ interface InspectionValues {
   [itemId: string]: InspectionValue | '';
 }
 
-interface Observation {
-  date: string;
-  text: string;
+interface MonthlyInspectionDoc {
+    headerData: HeaderData;
+    driverId: string;
+    vehiclePlate: string;
+    monthId: string;
+    dailyEntries: {
+        [day: number]: {
+            values: InspectionValues,
+            km: string;
+            observation: string;
+            timestamp: Timestamp;
+        }
+    };
+    createdAt?: Timestamp;
+    updatedAt?: Timestamp;
 }
 
 const InspectionRadioGroup = ({ label, value, onChange }: { label: string, value: string, onChange: (value: string) => void }) => {
@@ -112,29 +123,64 @@ export default function InspectionPage() {
 
   const [inspectionValues, setInspectionValues] = useState<InspectionValues>({});
   const [kmInicioTurno, setKmInicioTurno] = useState('');
-  const [observations, setObservations] = useState<Observation[]>([
-    { date: '', text: '' }, { date: '', text: '' }, { date: '', text: '' }, { date: '', text: '' }
-  ]);
+  const [observation, setObservation] = useState('');
 
   const [soatStatus, setSoatStatus] = useState<Status>(null);
   const [tecnomecanicaStatus, setTecnomecanicaStatus] = useState<Status>(null);
+  
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+
+  const today = useMemo(() => new Date(), []);
+  const currentDay = today.getDate();
+  const currentMonthId = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+
+  const getDocId = (plate: string) => plate ? `${plate}_${currentMonthId}` : null;
 
   useEffect(() => {
-    if (userProfile) {
-      const vehicle = { type: userProfile.placa ? 'TAB' : '', plate: userProfile.placa || '' }; 
-      setHeaderData(prev => ({
-        ...prev,
-        nombreConductor: `${userProfile.firstName} ${userProfile.lastName}`,
-        identificacionConductor: `${userProfile.docType || 'C.C.'} ${userProfile.docNumber || ''}`,
-        sds: userProfile.codSds || '',
-        codInt: userProfile.codInt || '',
-        placa: vehicle?.plate || '',
-        tipoAmbulancia: 'TAB',
-        mes: (new Date().getMonth() + 1).toString(),
-        ano: new Date().getFullYear().toString(),
-      }));
+    async function fetchInspectionData() {
+      if (!firestore || !userProfile?.placa) {
+        setIsLoading(false);
+        return;
+      }
+      setIsLoading(true);
+      const docId = getDocId(userProfile.placa);
+      if (!docId) {
+        setIsLoading(false);
+        return
+      };
+
+      const docRef = doc(firestore, 'monthly_driver_inspections', docId);
+      const docSnap = await getDoc(docRef);
+
+      if (docSnap.exists()) {
+        const data = docSnap.data() as MonthlyInspectionDoc;
+        setHeaderData(data.headerData);
+        const todayEntry = data.dailyEntries?.[currentDay];
+        if (todayEntry) {
+          setInspectionValues(todayEntry.values || {});
+          setKmInicioTurno(todayEntry.km || '');
+          setObservation(todayEntry.observation || '');
+        }
+      } else {
+         setHeaderData(prev => ({
+            ...prev,
+            nombreConductor: `${userProfile.firstName} ${userProfile.lastName}`,
+            identificacionConductor: `${userProfile.docType || 'C.C.'} ${userProfile.docNumber || ''}`,
+            sds: userProfile.codSds || '',
+            codInt: userProfile.codInt || '',
+            placa: userProfile.placa || '',
+            tipoAmbulancia: 'TAB', // Default, can be changed
+            mes: String(today.getMonth() + 1),
+            ano: String(today.getFullYear()),
+        }));
+      }
+      setIsLoading(false);
     }
-  }, [userProfile]);
+    fetchInspectionData();
+  }, [firestore, userProfile, currentDay, currentMonthId]);
+
 
   const handleHeaderChange = (field: keyof HeaderData, value: string) => {
     setHeaderData(prev => ({ ...prev, [field]: value }));
@@ -142,12 +188,6 @@ export default function InspectionPage() {
 
   const handleInspectionChange = (itemId: string, value: InspectionValue) => {
     setInspectionValues(prev => ({ ...prev, [itemId]: value }));
-  };
-
-  const handleObservationChange = (index: number, field: 'date' | 'text', value: string) => {
-    const newObservations = [...observations];
-    newObservations[index][field] = value;
-    setObservations(newObservations);
   };
 
   const checkDateStatus = (dateString: string): Status => {
@@ -166,73 +206,84 @@ export default function InspectionPage() {
     setTecnomecanicaStatus(checkDateStatus(headerData.vencimientoTecno));
   }, [headerData.vencimientoTecno]);
 
-  const handleSaveInspection = () => {
+  const handleSaveInspection = async () => {
     if (!userProfile || !firestore || !headerData.placa) {
       toast({
         variant: 'destructive',
         title: 'Error',
-        description: 'Faltan datos de usuario, placa o base de datos para guardar.',
+        description: 'Faltan datos de usuario o placa para guardar.',
       });
       return;
     }
+    setIsSaving(true);
+    const docId = getDocId(headerData.placa);
+    if (!docId) return;
 
-    const inspectionDate = new Date().toISOString().split('T')[0];
-    const docId = `${headerData.placa}_${inspectionDate}`;
+    const docRef = doc(firestore, 'monthly_driver_inspections', docId);
 
-    const inspectionData = {
-      headerData,
-      driverId: userProfile.id,
-      vehiclePlate: headerData.placa,
-      inspectionTimestamp: serverTimestamp(),
-      values: inspectionValues,
-      kmInicioTurno,
-      observations,
-      updatedAt: serverTimestamp(),
-    };
+    try {
+        const docSnap = await getDoc(docRef);
+        const existingData = docSnap.exists() ? docSnap.data() as MonthlyInspectionDoc : null;
 
-    const docRef = doc(firestore, 'daily_vehicle_inspections', docId);
+        const dataToSave: Partial<MonthlyInspectionDoc> = {
+            headerData,
+            driverId: userProfile.id,
+            vehiclePlate: headerData.placa,
+            monthId: currentMonthId,
+            updatedAt: serverTimestamp(),
+            dailyEntries: {
+                ...(existingData?.dailyEntries || {}),
+                [currentDay]: {
+                    values: inspectionValues,
+                    km: kmInicioTurno,
+                    observation: observation,
+                    timestamp: serverTimestamp() as Timestamp
+                }
+            }
+        };
 
-    setDocumentNonBlocking(docRef, inspectionData, { merge: true });
+        if (!existingData) {
+            dataToSave.createdAt = serverTimestamp();
+        }
 
-    toast({
-      title: 'Inspección Guardada',
-      description: 'La inspección ha sido enviada a la base de datos.',
-    });
+        await setDoc(docRef, dataToSave, { merge: true });
+        
+        toast({
+          title: 'Inspección Guardada',
+          description: 'La inspección del día ha sido guardada en la base de datos.',
+        });
+    } catch (error) {
+        console.error("Error saving inspection:", error);
+        toast({ variant: 'destructive', title: 'Error al Guardar', description: 'No se pudo guardar la inspección.' });
+    } finally {
+        setIsSaving(false);
+    }
   };
 
   const handleExport = async () => {
     if (!firestore || !headerData.placa) {
-      toast({
-        variant: 'destructive',
-        title: 'Error',
-        description: 'Faltan datos de placa o base de datos para exportar.',
-      });
+      toast({ variant: 'destructive', title: 'Error', description: 'Faltan datos de placa para exportar.' });
       return;
     }
-
-    const inspectionDate = new Date().toISOString().split('T')[0];
-    const docId = `${headerData.placa}_${inspectionDate}`;
-    const docRef = doc(firestore, 'daily_vehicle_inspections', docId);
+    setIsExporting(true);
+    const docId = getDocId(headerData.placa);
+    if (!docId) return;
+    
+    const docRef = doc(firestore, 'monthly_driver_inspections', docId);
 
     try {
       const docSnap = await getDoc(docRef);
-
       if (!docSnap.exists()) {
         toast({
           variant: 'destructive',
-          title: 'Inspección no encontrada',
-          description: 'Por favor, guarde la inspección antes de exportarla. Haga clic en "Enviar Inspección".',
+          title: 'Reporte Mensual no encontrado',
+          description: 'Aún no se ha guardado ninguna inspección para este vehículo en el mes actual.',
         });
+        setIsExporting(false);
         return;
       }
       
-      const savedData = docSnap.data();
-
-      const dataHeader = savedData.headerData as HeaderData;
-      const dataValues = savedData.values as InspectionValues;
-      const dataKm = savedData.kmInicioTurno as string;
-      const dataObs = savedData.observations as Observation[];
-
+      const monthlyData = docSnap.data() as MonthlyInspectionDoc;
 
       const response = await fetch('/templates/INVENTARIO.CONDUCTORES.xlsx');
       if (!response.ok) throw new Error('Plantilla no encontrada');
@@ -241,58 +292,65 @@ export default function InspectionPage() {
       await workbook.xlsx.load(arrayBuffer);
       const worksheet = workbook.worksheets[0];
 
+      // Fill Header
       Object.entries(headerMapping.static).forEach(([key, cell]) => {
-        worksheet.getCell(cell).value = dataHeader[key as keyof HeaderData];
+        worksheet.getCell(cell).value = monthlyData.headerData[key as keyof HeaderData] || null;
       });
-      if (dataHeader.vencimientoSoat) worksheet.getCell(headerMapping.static.vencimientoSoat).value = new Date(dataHeader.vencimientoSoat);
-      if (dataHeader.vencimientoTecno) worksheet.getCell(headerMapping.static.vencimientoTecno).value = new Date(dataHeader.vencimientoTecno);
-      if (dataHeader.traccion) worksheet.getCell(headerMapping.traccion[dataHeader.traccion]).value = 'X';
-      if (dataHeader.tipoAmbulancia) worksheet.getCell(headerMapping.tipoAmbulancia[dataHeader.tipoAmbulancia]).value = 'X';
+      if (monthlyData.headerData.vencimientoSoat) worksheet.getCell(headerMapping.static.vencimientoSoat).value = new Date(monthlyData.headerData.vencimientoSoat);
+      if (monthlyData.headerData.vencimientoTecno) worksheet.getCell(headerMapping.static.vencimientoTecno).value = new Date(monthlyData.headerData.vencimientoTecno);
+      if (monthlyData.headerData.traccion) worksheet.getCell(headerMapping.traccion[monthlyData.headerData.traccion]).value = 'X';
+      if (monthlyData.headerData.tipoAmbulancia) worksheet.getCell(headerMapping.tipoAmbulancia[monthlyData.headerData.tipoAmbulancia]).value = 'X';
 
-      const day = new Date().getDate();
-      const column = dayColumns[day as keyof typeof dayColumns];
-
-      if (column) {
-        Object.entries(dataValues).forEach(([itemId, value]) => {
-          const row = itemRowMapping[itemId as keyof typeof itemRowMapping];
-          if (row && value) {
-            worksheet.getCell(`${column}${row}`).value = value;
+      // Fill Daily Entries
+      for (const day in monthlyData.dailyEntries) {
+          const column = dayColumns[parseInt(day) as keyof typeof dayColumns];
+          if (column) {
+              const entry = monthlyData.dailyEntries[parseInt(day)];
+              Object.entries(entry.values).forEach(([itemId, value]) => {
+                  const row = itemRowMapping[itemId as keyof typeof itemRowMapping];
+                  if (row && value) {
+                      worksheet.getCell(`${column}${row}`).value = value;
+                  }
+              });
+              const kmRow = itemRowMapping['kilometraje_inicio_turno'];
+              if (kmRow && entry.km) worksheet.getCell(`${column}${kmRow}`).value = Number(entry.km) || null;
           }
-        });
-        const kmRow = itemRowMapping['kilometraje_inicio_turno'];
-        if (kmRow) worksheet.getCell(`${column}${kmRow}`).value = Number(dataKm) || null;
       }
-      
-      dataObs.forEach((obs, index) => {
-        if (obs.text) {
-          worksheet.getCell(observationsMapping[index].fecha).value = obs.date ? new Date(obs.date) : null;
-          worksheet.getCell(observationsMapping[index].texto).value = obs.text;
-        }
-      });
-      
-      const adminName = 'ADMINISTRADOR'; 
-      worksheet.getCell(signaturesMapping.conductor).value = dataHeader.nombreConductor ? `FIRMADO: ${dataHeader.nombreConductor} - ${dataHeader.identificacionConductor}`: '';
-      worksheet.getCell(signaturesMapping.administrador).value = `FIRMADO: ${adminName}`;
 
+      // Fill Observations and Signatures
+      const adminName = 'ADMINISTRADOR'; 
+      worksheet.getCell(signaturesMapping.conductor).value = monthlyData.headerData.nombreConductor ? `FIRMADO: ${monthlyData.headerData.nombreConductor} - ${monthlyData.headerData.identificacionConductor}`: '';
+      worksheet.getCell(signaturesMapping.administrador).value = `FIRMADO: ${adminName}`;
 
       const buffer = await workbook.xlsx.writeBuffer();
       const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `INVENTARIO_CONDUCTOR_${dataHeader.placa}_${new Date().toISOString().split('T')[0]}.xlsx`;
+      a.download = `INVENTARIO_CONDUCTOR_${headerData.placa}_${currentMonthId}.xlsx`;
       document.body.appendChild(a);
       a.click();
       window.URL.revokeObjectURL(url);
       a.remove();
 
-      toast({ title: 'Exportación Exitosa', description: 'El reporte de inspección ha sido generado desde la base de datos.' });
+      toast({ title: 'Exportación Exitosa', description: 'El reporte de inspección mensual ha sido generado.' });
     } catch (error) {
       console.error(error);
       toast({ variant: 'destructive', title: 'Error de Exportación', description: (error as Error).message });
+    } finally {
+        setIsExporting(false);
     }
   };
 
+
+  if (isLoading) {
+    return (
+      <div className="flex h-full w-full items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin" />
+        <p className="ml-4 text-muted-foreground">Cargando datos de inspección...</p>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -301,7 +359,10 @@ export default function InspectionPage() {
           <h1 className="text-2xl font-bold font-headline">Inspección Preoperacional de Vehículo</h1>
           <p className="text-muted-foreground">Complete todos los apartados de la inspección.</p>
         </div>
-        <Button onClick={handleExport}><Download className="mr-2 h-4 w-4" />Exportar Inspección</Button>
+        <Button onClick={handleExport} disabled={isExporting}>
+            {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+            Exportar Inspección
+        </Button>
       </div>
 
 
@@ -328,8 +389,8 @@ export default function InspectionPage() {
               <div className="space-y-2"><Label>NÚMERO DE TARJETA DE PROPIEDAD</Label><Input value={headerData.tarjetaPropiedad} onChange={e => handleHeaderChange('tarjetaPropiedad', e.target.value)} /></div>
               <div className="space-y-2"><Label>NOMBRE CONDUCTOR</Label><Input value={headerData.nombreConductor} readOnly /></div>
               <div className="space-y-2"><Label>TIPO Y NÚMERO DE IDENTIFICACIÓN CONDUCTOR</Label><Input value={headerData.identificacionConductor} readOnly /></div>
-              <div className="space-y-2"><Label>MES</Label><Input value={headerData.mes} onChange={e => handleHeaderChange('mes', e.target.value)} /></div>
-              <div className="space-y-2"><Label>AÑO</Label><Input value={headerData.ano} onChange={e => handleHeaderChange('ano', e.target.value)} /></div>
+              <div className="space-y-2"><Label>MES</Label><Input value={headerData.mes} readOnly /></div>
+              <div className="space-y-2"><Label>AÑO</Label><Input value={headerData.ano} readOnly /></div>
               <div className="space-y-2"><Label>SDS</Label><Input value={headerData.sds} readOnly /></div>
               <div className="space-y-2"><Label>COD INT.</Label><Input value={headerData.codInt} readOnly /></div>
               <div className="space-y-2"><Label>TRACCIÓN DEL VEHÍCULO</Label>
@@ -384,7 +445,7 @@ export default function InspectionPage() {
                 ))}
               </Accordion>
               <div className="mt-6 space-y-2">
-                <Label>KILOMETRAJE DE INCIO DE TURNO</Label>
+                <Label>KILOMETRAJE DE INICIO DE TURNO</Label>
                 <Input type="number" value={kmInicioTurno} onChange={e => setKmInicioTurno(e.target.value)} />
               </div>
             </CardContent>
@@ -396,16 +457,15 @@ export default function InspectionPage() {
             <CardHeader><CardTitle>Observaciones y Evidencia Fotográfica</CardTitle></CardHeader>
             <CardContent className="space-y-6">
               <div>
-                <Label>OBSERVACIONES (MÁXIMO 4)</Label>
-                <div className="space-y-4 mt-2">
-                  {observations.map((obs, index) => (
-                    <div key={index} className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-center">
-                       <Label htmlFor={`obs-date-${index}`} className="sm:text-right">Fecha {index + 1}</Label>
-                       <Input id={`obs-date-${index}`} type="date" value={obs.date} onChange={e => handleObservationChange(index, 'date', e.target.value)} />
-                       <Textarea id={`obs-text-${index}`} placeholder={`Observación ${index + 1}...`} value={obs.text} onChange={e => handleObservationChange(index, 'text', e.target.value)} className="sm:col-span-2 normal-case" rows={1} />
-                    </div>
-                  ))}
-                </div>
+                <Label htmlFor="daily-observation">OBSERVACIONES DEL DÍA</Label>
+                <Textarea 
+                    id="daily-observation"
+                    placeholder="Añada cualquier observación relevante sobre la inspección de hoy..." 
+                    value={observation}
+                    onChange={(e) => setObservation(e.target.value)}
+                    className="mt-2 normal-case"
+                    rows={4} 
+                />
               </div>
               <div>
                 <Label>FOTOS (MÁXIMO 6)</Label>
@@ -418,9 +478,9 @@ export default function InspectionPage() {
         </TabsContent>
       </Tabs>
       <div className="flex justify-end mt-6">
-        <Button type="button" size="lg" onClick={handleSaveInspection}>
-          <Save className="mr-2 h-4 w-4" />
-          Enviar Inspección
+        <Button type="button" size="lg" onClick={handleSaveInspection} disabled={isSaving}>
+            {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
+            Enviar Inspección
         </Button>
       </div>
     </div>

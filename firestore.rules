@@ -394,50 +394,25 @@ service cloud.firestore {
     }
 
     /**
-     * @description Instances of vehicle inspections filled out by Drivers.
-     * @path /daily_vehicle_inspections/{inspectionId}
-     * @allow (create) A Driver can create their own inspection instance.
-     * @allow (get) A Driver can read their own inspection.
-     * @deny (update) A Driver cannot update another user's inspection.
-     * @principle Enforces document ownership for all operations.
+     * @description DEPRECATED. Instances of vehicle inspections filled out by Drivers.
+     * Replaced by monthly_driver_inspections.
      */
     match /daily_vehicle_inspections/{inspectionId} {
-      allow get: if isOwnerOfExisting('driverUserId') || isAdmin();
-      allow list: if isSignedIn();
-      allow create: if isOwnerOfIncoming('driverUserId');
-      allow update: if isExistingDoc() && (isOwnerOfExisting('driverUserId') || isAdmin());
-      allow delete: if isExistingDoc() && (isOwnerOfExisting('driverUserId') || isAdmin());
-
-      /**
-       * @description Answers for a specific daily vehicle inspection.
-       * @path /daily_vehicle_inspections/{inspectionId}/answers/{answerId}
-       * @allow (create) A Driver can add answers to their own inspection.
-       * @deny (create) A Driver cannot add answers to someone else's inspection.
-       * @principle Secures subcollection data by validating ownership of the parent document.
-       */
-      match /answers/{answerId} {
-        allow get: if isOwnerOfParentInspection(inspectionId) || isAdmin();
-        allow list: if isOwnerOfParentInspection(inspectionId) || isAdmin();
-        allow create: if isOwnerOfParentInspection(inspectionId);
-        allow update: if isExistingDoc() && (isOwnerOfParentInspection(inspectionId) || isAdmin());
-        allow delete: if isExistingDoc() && (isOwnerOfParentInspection(inspectionId) || isAdmin());
-      }
-
-      /**
-       * @description Photos for a specific daily vehicle inspection.
-       * @path /daily_vehicle_inspections/{inspectionId}/photos/{photoId}
-       * @allow (create) A Driver can add photos to their own inspection.
-       * @deny (create) A Driver cannot add photos to someone else's inspection.
-       * @principle Secures subcollection data by validating ownership of the parent document.
-       */
-      match /photos/{photoId} {
-        allow get: if isOwnerOfParentInspection(inspectionId) || isAdmin();
-        allow list: if isOwnerOfParentInspection(inspectionId) || isAdmin();
-        allow create: if isOwnerOfParentInspection(inspectionId);
-        allow update: if isExistingDoc() && (isOwnerOfParentInspection(inspectionId) || isAdmin());
-        allow delete: if isExistingDoc() && (isOwnerOfParentInspection(inspectionId) || isAdmin());
-      }
+      allow read, write: if false;
     }
+    
+    /**
+     * @description Monthly aggregated inspection data for a vehicle.
+     * @path /monthly_driver_inspections/{inspectionId}
+     * @allow (read, write) A driver can manage their own monthly inspection record.
+     * @principle Enforces document ownership for all operations on aggregated monthly data.
+     */
+    match /monthly_driver_inspections/{inspectionId} {
+        allow read, write: if isSignedIn() && (
+            (isOwnerOfIncoming('driverId') || isOwnerOfExisting('driverId')) || isAdmin()
+        );
+    }
+
 
     /**
      * @description Stores report templates. Readable by users with applicable roles.
