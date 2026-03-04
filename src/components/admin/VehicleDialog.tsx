@@ -109,6 +109,8 @@ export function VehicleDialog({ isOpen, onOpenChange, vehicleToEdit }: VehicleDi
         
         const vehicleData = {
             ...data,
+            assignedDriverId: data.assignedDriverId === 'unassigned' ? undefined : data.assignedDriverId,
+            assignedAuxiliaryId: data.assignedAuxiliaryId === 'unassigned' ? undefined : data.assignedAuxiliaryId,
             updatedAt: serverTimestamp(),
             ...(isEditing ? {} : { createdAt: serverTimestamp() }),
         };
@@ -157,7 +159,13 @@ export function VehicleDialog({ isOpen, onOpenChange, vehicleToEdit }: VehicleDi
               <FormField control={form.control} name="vehicleType" render={({ field }) => (
                   <FormItem>
                       <FormLabel>Tipo</FormLabel>
-                      <Select onValueChange={field.onChange} defaultValue={field.value}><FormControl><SelectTrigger><SelectValue placeholder="Seleccione..." /></SelectTrigger></FormControl><SelectContent><SelectItem value="TAB">TAB</SelectItem><SelectItem value="TAM">TAM</SelectItem></SelectContent></Select>
+                      <Select onValueChange={field.onChange} value={field.value}>
+                        <FormControl><SelectTrigger><SelectValue placeholder="Seleccione..." /></SelectTrigger></FormControl>
+                        <SelectContent>
+                          <SelectItem value="TAB">TAB</SelectItem>
+                          <SelectItem value="TAM">TAM</SelectItem>
+                        </SelectContent>
+                      </Select>
                       <FormMessage />
                   </FormItem>
               )}/>
@@ -181,10 +189,10 @@ export function VehicleDialog({ isOpen, onOpenChange, vehicleToEdit }: VehicleDi
             <FormField control={form.control} name="assignedDriverId" render={({ field }) => (
                 <FormItem>
                     <FormLabel>Conductor Asignado</FormLabel>
-                    <Select onValueChange={field.onChange} defaultValue={field.value} value={field.value || ''}>
+                    <Select onValueChange={field.onChange} value={field.value || ''}>
                         <FormControl><SelectTrigger><SelectValue placeholder={isLoadingUsers ? "Cargando..." : "Seleccione conductor"} /></SelectTrigger></FormControl>
                         <SelectContent>
-                            <SelectItem value="">Sin Asignar</SelectItem>
+                            <SelectItem value="unassigned">Sin Asignar</SelectItem>
                             {drivers.map(d => <SelectItem key={d.id} value={d.id}>{d.firstName} {d.lastName}</SelectItem>)}
                         </SelectContent>
                     </Select>
@@ -195,10 +203,10 @@ export function VehicleDialog({ isOpen, onOpenChange, vehicleToEdit }: VehicleDi
             <FormField control={form.control} name="assignedAuxiliaryId" render={({ field }) => (
                 <FormItem>
                     <FormLabel>Auxiliar Asignado</FormLabel>
-                    <Select onValueChange={field.onChange} defaultValue={field.value} value={field.value || ''}>
+                    <Select onValueChange={field.onChange} value={field.value || ''}>
                         <FormControl><SelectTrigger><SelectValue placeholder={isLoadingUsers ? "Cargando..." : "Seleccione auxiliar"} /></SelectTrigger></FormControl>
                         <SelectContent>
-                            <SelectItem value="">Sin Asignar</SelectItem>
+                            <SelectItem value="unassigned">Sin Asignar</SelectItem>
                             {auxiliaries.map(a => <SelectItem key={a.id} value={a.id}>{a.firstName} {a.lastName}</SelectItem>)}
                         </SelectContent>
                     </Select>
