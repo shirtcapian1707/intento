@@ -2,7 +2,7 @@
 
 import { useState, useMemo } from 'react';
 import * as ExcelJS from 'exceljs';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
@@ -11,11 +11,28 @@ import { useToast } from '@/hooks/use-toast';
 import { useMockAuth } from '@/contexts/MockAuthContext';
 import { users, vehicles } from '@/lib/mock-data';
 import { Download } from 'lucide-react';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+
+interface OxygenRecord {
+  balaPortatil: string;
+  balaCentral: string;
+  observaciones: string;
+  timestamp: Date;
+  responsable: string;
+}
 
 export default function OxygenPage() {
   const [balaPortatil, setBalaPortatil] = useState('');
   const [balaCentral, setBalaCentral] = useState('');
   const [observaciones, setObservaciones] = useState('');
+  const [savedRecords, setSavedRecords] = useState<OxygenRecord[]>([]);
   const { toast } = useToast();
   const { role } = useMockAuth();
 
@@ -50,9 +67,29 @@ export default function OxygenPage() {
       });
       return;
     }
+
+    if (!currentUser) {
+        toast({
+            variant: "destructive",
+            title: "Error de usuario",
+            description: "No se pudo identificar al usuario actual.",
+        });
+        return;
+    }
+
+    const newRecord: OxygenRecord = {
+        balaPortatil,
+        balaCentral,
+        observaciones,
+        timestamp: new Date(),
+        responsable: currentUser.name
+    };
+
+    setSavedRecords(prev => [...prev, newRecord]);
+
     toast({
       title: "Registro Guardado",
-      description: "El registro de oxígeno ha sido guardado exitosamente.",
+      description: "El registro de oxígeno ha sido añadido a la cola de exportación.",
     });
     clearForm();
   };
@@ -62,17 +99,17 @@ export default function OxygenPage() {
       toast({ variant: "destructive", title: "Error", description: "No se puede cargar la información del usuario o del vehículo." });
       return;
     }
-     if (!balaPortatil || !balaCentral) {
+     if (savedRecords.length === 0) {
         toast({
             variant: "destructive",
-            title: "Datos Faltantes para Exportar",
-            description: "Por favor, complete los valores de presión antes de exportar.",
+            title: "No hay registros para exportar",
+            description: "Por favor, guarde al menos un registro antes de exportar.",
         });
         return;
     }
 
     try {
-      const templateName = 'control_oxigeno.xlsx';
+      const templateName = 'Control.Diario.de.Oxigeno.xlsx';
       const response = await fetch(`/templates/${templateName}`);
       if (!response.ok) throw new Error(`Plantilla no encontrada: ${templateName}. Asegúrese de que el archivo exista en la carpeta 'public/templates'.`);
       
@@ -92,32 +129,34 @@ export default function OxygenPage() {
         nextRow++;
       }
       
-      const now = new Date();
+      savedRecords.forEach((record, index) => {
+          const row = nextRow + index;
+          worksheet.getCell(`A${row}`).value = record.timestamp;
+          worksheet.getCell(`B${row}`).value = record.timestamp;
+          worksheet.getCell(`C${row}`).value = Number(record.balaCentral);
+          worksheet.getCell(`D${row}`).value = Number(record.balaPortatil);
+          worksheet.getCell(`E${row}`).value = record.observaciones;
+          worksheet.getCell(`G${row}`).value = record.responsable;
+          
+          worksheet.getCell(`A${row}`).numFmt = 'dd/mm/yyyy';
+          worksheet.getCell(`B${row}`).numFmt = 'hh:mm AM/PM';
+      });
       
-      // Fill data
-      worksheet.getCell(`A${nextRow}`).value = now;
-      worksheet.getCell(`B${nextRow}`).value = now;
-      worksheet.getCell(`C${nextRow}`).value = Number(balaCentral);
-      worksheet.getCell(`D${nextRow}`).value = Number(balaPortatil);
-      worksheet.getCell(`E${nextRow}`).value = observaciones;
-      worksheet.getCell(`G${nextRow}`).value = currentUser.name;
-      
-      // Formatting for date and time
-      worksheet.getCell(`A${nextRow}`).numFmt = 'dd/mm/yyyy';
-      worksheet.getCell(`B${nextRow}`).numFmt = 'hh:mm AM/PM';
 
       // Download
       const buffer = await workbook.xlsx.writeBuffer();
       const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
+      a.download = `Control_Oxigeno_${assignedVehicle.id}_${new Date().toISOString().split('T')[0]}.xlsx`;
       a.href = url;
-      a.download = `Control_Oxigeno_${assignedVehicle.id}_${now.toISOString().split('T')[0]}.xlsx`;
       document.body.appendChild(a);
       a.click();
       window.URL.revokeObjectURL(url);
       a.remove();
-      toast({ title: "Exportación Exitosa", description: `Se ha generado el reporte de control de oxígeno.` });
+      
+      setSavedRecords([]); // Clear records after export
+      toast({ title: "Exportación Exitosa", description: `${savedRecords.length} registro(s) ha(n) sido exportado(s).` });
 
     } catch (error) {
       console.error("Error exporting oxygen report:", error);
@@ -159,6 +198,39 @@ export default function OxygenPage() {
           </div>
         </CardContent>
       </Card>
+
+      {savedRecords.length > 0 && (
+          <Card>
+              <CardHeader>
+                  <CardTitle>Registros Pendientes de Exportar</CardTitle>
+                  <CardDescription>{`Hay ${savedRecords.length} registro(s) en la cola. Serán añadidos al archivo Excel al exportar.`}</CardDescription>
+              </CardHeader>
+              <CardContent>
+                  <div className="border rounded-lg">
+                      <Table>
+                          <TableHeader>
+                              <TableRow>
+                                  <TableHead>Hora</TableHead>
+                                  <TableHead>Bala Central (PSI)</TableHead>
+                                  <TableHead>Bala Portátil (PSI)</TableHead>
+                                  <TableHead>Observaciones</TableHead>
+                              </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                              {savedRecords.map((record, index) => (
+                                  <TableRow key={index}>
+                                      <TableCell>{record.timestamp.toLocaleTimeString()}</TableCell>
+                                      <TableCell>{record.balaCentral}</TableCell>
+                                      <TableCell>{record.balaPortatil}</TableCell>
+                                      <TableCell className="normal-case">{record.observaciones || '-'}</TableCell>
+                                  </TableRow>
+                              ))}
+                          </TableBody>
+                      </Table>
+                  </div>
+              </CardContent>
+          </Card>
+      )}
       
       <div className="flex justify-end mt-2">
         <Button size="lg" onClick={handleSave}>Guardar Registro</Button>
