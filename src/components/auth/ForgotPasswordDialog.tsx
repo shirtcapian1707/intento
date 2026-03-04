@@ -47,7 +47,7 @@ export function ForgotPasswordDialog({ isOpen, onOpenChange }: ForgotPasswordDia
       await sendPasswordResetEmail(auth, email);
       toast({
         title: 'Enlace enviado',
-        description: 'Se ha enviado un enlace para restablecer la contraseña a su correo electrónico.',
+        description: 'Se ha enviado un enlace a su correo. Si no lo ve, por favor revise su carpeta de spam.',
       });
       onOpenChange(false);
     } catch (error: any) {
