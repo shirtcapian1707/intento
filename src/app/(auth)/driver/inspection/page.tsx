@@ -1,5 +1,6 @@
 'use client';
 
+import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -27,6 +28,7 @@ import {
 } from '@/components/ui/accordion';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { inspectionSections } from '@/lib/driver-inspection-data';
+import { Badge } from '@/components/ui/badge';
 
 const InspectionRadioGroup = ({ label }: { label: string }) => {
   const id = label.toLowerCase().replace(/[^a-z0-9]/g, '-');
@@ -68,6 +70,33 @@ const PhotoUploadSlot = ({ id }: { id: number }) => (
 
 
 export default function InspectionPage() {
+  const [soatDate, setSoatDate] = useState('');
+  const [tecnomecanicaDate, setTecnomecanicaDate] = useState('');
+  
+  type Status = 'VIGENTE' | 'NO VIGENTE' | null;
+
+  const [soatStatus, setSoatStatus] = useState<Status>(null);
+  const [tecnomecanicaStatus, setTecnomecanicaStatus] = useState<Status>(null);
+  
+  const checkDateStatus = (dateString: string): Status => {
+    if (!dateString) return null;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const parts = dateString.split('-').map(Number);
+    const expirationDate = new Date(parts[0], parts[1] - 1, parts[2]);
+
+    return expirationDate >= today ? 'VIGENTE' : 'NO VIGENTE';
+  };
+
+  useEffect(() => {
+    setSoatStatus(checkDateStatus(soatDate));
+  }, [soatDate]);
+
+  useEffect(() => {
+    setTecnomecanicaStatus(checkDateStatus(tecnomecanicaDate));
+  }, [tecnomecanicaDate]);
+
   return (
     <div className="flex flex-col gap-6">
       <div>
@@ -111,11 +140,41 @@ export default function InspectionPage() {
                 <Select><SelectTrigger><SelectValue placeholder="SELECCIONE..." /></SelectTrigger><SelectContent><SelectItem value="TAB">TAB</SelectItem><SelectItem value="TAM">TAM</SelectItem><SelectItem value="TAM-N">TAM-N</SelectItem></SelectContent></Select>
               </div>
               <div className="space-y-2"><Label>KILOMETRAJE INICIAL MES</Label><Input type="number"/></div>
+              
               <div className="space-y-2"><Label>SOAT</Label><Input /></div>
-              <div className="space-y-2"><Label>FECHA DE VENCIMIENTO SOAT</Label><Input type="date"/></div>
+              <div className="space-y-2">
+                <Label>FECHA DE VENCIMIENTO SOAT</Label>
+                <div className="flex items-center gap-2">
+                   <Input 
+                    type="date"
+                    value={soatDate}
+                    onChange={(e) => setSoatDate(e.target.value)}
+                  />
+                  {soatStatus && (
+                    <Badge variant={soatStatus === 'VIGENTE' ? 'success' : 'destructive'}>
+                      {soatStatus}
+                    </Badge>
+                  )}
+                </div>
+              </div>
               <div className="space-y-2"><Label>ASEGURADORA</Label><Input /></div>
+
               <div className="space-y-2"><Label>TECNOMECANICA</Label><Input /></div>
-              <div className="space-y-2"><Label>FECHA DE VENCIMIENTO TECNOMECANICA</Label><Input type="date"/></div>
+              <div className="space-y-2">
+                <Label>FECHA DE VENCIMIENTO TECNOMECANICA</Label>
+                <div className="flex items-center gap-2">
+                  <Input 
+                    type="date" 
+                    value={tecnomecanicaDate}
+                    onChange={(e) => setTecnomecanicaDate(e.target.value)}
+                  />
+                  {tecnomecanicaStatus && (
+                    <Badge variant={tecnomecanicaStatus === 'VIGENTE' ? 'success' : 'destructive'}>
+                      {tecnomecanicaStatus}
+                    </Badge>
+                  )}
+                </div>
+              </div>
               <div className="space-y-2"><Label>CDA</Label><Input /></div>
             </CardContent>
           </Card>
