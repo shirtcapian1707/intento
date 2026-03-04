@@ -8,7 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { useMockAuth }s from '@/contexts/MockAuthContext';
+import { useMockAuth } from '@/contexts/MockAuthContext';
 import { users } from '@/lib/mock-data';
 import { useToast } from '@/hooks/use-toast';
 import { Download } from 'lucide-react';
