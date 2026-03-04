@@ -23,7 +23,6 @@ import { useInventory } from '@/contexts/InventoryContext';
 import { useToast } from '@/hooks/use-toast';
 import { getVencimientoInfo } from '@/lib/status-helper';
 import { useMockAuth } from '@/contexts/MockAuthContext';
-import { tabItemRowMapping, tamItemRowMapping } from '@/lib/daily-inventory-mapping';
 
 const tabsConfig = [
   { value: "dispositivos", label: "Dispositivos Médicos" },
@@ -185,113 +184,6 @@ export default function InvimaPage() {
     }
   };
 
-  const handleExportDailyInventory = async () => {
-    if (!currentUser || !assignedVehicle) {
-      toast({
-        variant: "destructive",
-        title: "Error de Exportación",
-        description: "No se pudieron cargar los datos del usuario o del vehículo.",
-      });
-      return;
-    }
-
-    const isTam = assignedVehicle.type === 'TAM';
-    const templateName = isTam ? 'inventario_diario_medicalizada.xlsx' : 'inventario_diario_basico.xlsx';
-    const itemMapping = isTam ? tamItemRowMapping : tabItemRowMapping;
-    
-    try {
-      const response = await fetch(`/templates/${templateName}`);
-      if (!response.ok) {
-        toast({ variant: "destructive", title: "Plantilla no encontrada", description: `No se encontró el archivo ${templateName}` });
-        return;
-      }
-      const arrayBuffer = await response.arrayBuffer();
-      
-      const workbook = new ExcelJS.Workbook();
-      await workbook.xlsx.load(arrayBuffer);
-      const worksheet = workbook.worksheets[0];
-
-      if (!worksheet) {
-        toast({ variant: "destructive", title: "Hoja no encontrada", description: "El archivo de plantilla no contiene hojas." });
-        return;
-      }
-
-      const now = new Date();
-      const month = now.toLocaleString('es-CO', { month: 'long' }).toUpperCase();
-      const year = now.getFullYear();
-      const day = now.getDate();
-
-      // Header
-      if (isTam) {
-        worksheet.getCell('D4').value = currentUser.name;
-        worksheet.getCell('Z4').value = month;
-        worksheet.getCell('AE4').value = year;
-        worksheet.getCell('D5').value = currentUser.codSds;
-        worksheet.getCell('T5').value = assignedVehicle.plate;
-        worksheet.getCell('AG5').value = currentUser.codInt;
-      } else { // TAB
-        worksheet.getCell('C5').value = currentUser.name;
-        worksheet.getCell('Y5').value = month;
-        worksheet.getCell('AD5').value = year;
-        worksheet.getCell('C6').value = currentUser.codSds;
-        worksheet.getCell('S6').value = assignedVehicle.plate;
-        worksheet.getCell('AF6').value = currentUser.codInt;
-      }
-
-      // Body
-      const tabColumns = ['D','E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z','AA','AB','AC','AD','AE','AF','AG','AH'];
-      const tamColumns = ['E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z','AA','AB','AC','AD','AE','AF','AG','AH','AI'];
-      const columns = isTam ? tamColumns : tabColumns;
-      const column = columns[day - 1];
-
-      if (column) {
-          const normalize = (str: string) => str ? str.toLowerCase().replace(/[^a-z0-9]/g, '') : '';
-          
-          const flatInventory: { name: string, stock: number }[] = [];
-           Object.values(inventory).forEach(category => {
-              category.forEach(item => {
-                flatInventory.push({
-                  name: normalize(item.item),
-                  stock: item.lotes.reduce((sum, l) => sum + l.cantidad, 0)
-                });
-              });
-           });
-          
-          for (const [itemName, row] of Object.entries(itemMapping)) {
-              const normalizedItemName = normalize(itemName);
-              const inventoryItem = flatInventory.find(i => i.name === normalizedItemName);
-              const stock = inventoryItem ? inventoryItem.stock : 0;
-              worksheet.getCell(`${column}${row}`).value = stock;
-          }
-      }
-
-      // Download
-      const buffer = await workbook.xlsx.writeBuffer();
-      const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${templateName.replace('.xlsx', '')}_${assignedVehicle.id}_${now.toISOString().split('T')[0]}.xlsx`;
-      document.body.appendChild(a);
-      a.click();
-      window.URL.revokeObjectURL(url);
-      a.remove();
-
-      toast({
-        title: "Exportación Exitosa",
-        description: "El archivo de inventario diario ha sido generado.",
-      });
-
-    } catch (error) {
-        console.error("Error exporting daily inventory:", error);
-        toast({
-            variant: "destructive",
-            title: "Error de Exportación",
-            description: "No se pudo generar el archivo Excel. Verifique la consola.",
-        });
-    }
-  };
-
   return (
     <div className="flex flex-col gap-6">
       <div>
@@ -314,10 +206,6 @@ export default function InvimaPage() {
                   Exportar INVIMA
                 </Button>
               )}
-               <Button variant="outline" onClick={handleExportDailyInventory}>
-                <Download className="mr-2 h-4 w-4" />
-                Exportar Inventario Diario
-              </Button>
               <Button onClick={() => handleAddClick(tab.value as Category)}>
                 <PlusCircle className="mr-2 h-4 w-4" />
                 Agregar Insumo
