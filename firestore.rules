@@ -412,6 +412,51 @@ service cloud.firestore {
             (isOwnerOfIncoming('driverId') || isOwnerOfExisting('driverId')) || isAdmin()
         );
     }
+    
+    /**
+     * @description Monthly aggregated cleaning reports for a vehicle.
+     */
+    match /monthly_cleaning_reports/{reportId} {
+        allow read, write: if isSignedIn() && (
+            (isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId')) || isAdmin()
+        );
+    }
+    
+    /**
+     * @description Monthly aggregated oxygen reports for a vehicle.
+     */
+    match /monthly_oxygen_reports/{reportId} {
+        allow read, write: if isSignedIn() && (
+            (isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId')) || isAdmin()
+        );
+    }
+    
+    /**
+     * @description Monthly aggregated temperature reports for a vehicle.
+     */
+    match /monthly_temperature_reports/{reportId} {
+        allow read, write: if isSignedIn() && (
+            (isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId')) || isAdmin()
+        );
+    }
+    
+    /**
+     * @description Monthly aggregated waste reports for a vehicle.
+     */
+    match /monthly_waste_reports/{reportId} {
+        allow read, write: if isSignedIn() && (
+            (isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId')) || isAdmin()
+        );
+    }
+    
+    /**
+     * @description Monthly aggregated biomedical reports for a vehicle.
+     */
+    match /monthly_biomedical_reports/{reportId} {
+        allow read, write: if isSignedIn() && (
+            (isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId')) || isAdmin()
+        );
+    }
 
 
     /**

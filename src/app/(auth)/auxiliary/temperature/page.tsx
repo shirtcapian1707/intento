@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import * as ExcelJS from 'exceljs';
 import { es } from 'date-fns/locale';
 import { format } from 'date-fns';
@@ -8,11 +8,14 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter }
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
-import { AlertCircle, Clock, Download } from 'lucide-react';
+import { AlertCircle, Clock, Download, Save, Loader2 } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
+import { useFirestore } from '@/firebase';
+import { doc, getDoc, setDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
+
 
 const TEMP_MIN = 5;
 const TEMP_MAX = 31;
@@ -27,55 +30,90 @@ type Reading = {
   humError: boolean;
 };
 
+interface DailyTemperatureEntry {
+    am: Reading;
+    pm: Reading;
+    observations: string;
+    timestamp: Timestamp;
+}
+
+interface MonthlyTemperatureDoc {
+    id: string;
+    vehiclePlate: string;
+    monthId: string;
+    auxiliaryId: string;
+    headerData: any;
+    dailyEntries: {
+        [day: number]: DailyTemperatureEntry;
+    };
+    createdAt?: Timestamp;
+    updatedAt?: Timestamp;
+}
+
+
 export default function TemperaturePage() {
   const { toast } = useToast();
   const { userProfile } = useAuth();
+  const firestore = useFirestore();
+
   const [observations, setObservations] = useState('');
-  const [amReading, setAmReading] = useState<Reading>({
-    temp: '',
-    hum: '',
-    time: null,
-    tempError: false,
-    humError: false,
-  });
+  const [amReading, setAmReading] = useState<Reading>({ temp: '', hum: '', time: null, tempError: false, humError: false });
+  const [pmReading, setPmReading] = useState<Reading>({ temp: '', hum: '', time: null, tempError: false, humError: false });
 
-  const [pmReading, setPmReading] = useState<Reading>({
-    temp: '',
-    hum: '',
-    time: null,
-    tempError: false,
-    humError: false,
-  });
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+  
+  const today = useMemo(() => new Date(), []);
+  const currentDay = today.getDate();
+  const currentMonthId = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+  
+  const getDocId = (plate: string) => plate ? `${plate}_${currentMonthId}` : null;
+  
+  const assignedVehicle = useMemo(() => ({
+      id: userProfile?.placa || ''
+  }), [userProfile]);
 
-  const currentUser = userProfile;
-  // TODO: Fetch assigned vehicle from Firestore
-  const assignedVehicle = { type: 'TAB', plate: 'SGH-456', id: 'TAB-1' }; // Hardcoded for now
+  useEffect(() => {
+    async function fetchDailyData() {
+        if (!firestore || !assignedVehicle.id) {
+            setIsLoading(false);
+            return;
+        }
+        setIsLoading(true);
+        const docId = getDocId(assignedVehicle.id);
+        if (!docId) {
+            setIsLoading(false);
+            return;
+        }
+
+        const docRef = doc(firestore, 'monthly_temperature_reports', docId);
+        const docSnap = await getDoc(docRef);
+
+        if (docSnap.exists()) {
+            const data = docSnap.data() as MonthlyTemperatureDoc;
+            const todayEntry = data.dailyEntries?.[currentDay];
+            if (todayEntry) {
+                setAmReading(todayEntry.am);
+                setPmReading(todayEntry.pm);
+                setObservations(todayEntry.observations);
+            }
+        }
+        setIsLoading(false);
+    }
+    fetchDailyData();
+  }, [firestore, assignedVehicle.id, currentDay, currentMonthId]);
 
 
-  const handleInputChange = (
-    period: 'am' | 'pm',
-    field: 'temp' | 'hum',
-    value: string
-  ) => {
+  const handleInputChange = (period: 'am' | 'pm', field: 'temp' | 'hum', value: string) => {
     const numericValue = parseFloat(value);
     const updater = period === 'am' ? setAmReading : setPmReading;
 
     updater((prev) => {
-      let tempError = prev.tempError;
-      let humError = prev.humError;
-
-      if (field === 'temp') {
-        tempError = !isNaN(numericValue) && (numericValue < TEMP_MIN || numericValue > TEMP_MAX);
-      } else {
-        humError = !isNaN(numericValue) && (numericValue < HUM_MIN || numericValue > HUM_MAX);
-      }
+      let tempError = field === 'temp' ? (!isNaN(numericValue) && (numericValue < TEMP_MIN || numericValue > TEMP_MAX)) : prev.tempError;
+      let humError = field === 'hum' ? (!isNaN(numericValue) && (numericValue < HUM_MIN || numericValue > HUM_MAX)) : prev.humError;
       
-      return {
-        ...prev,
-        [field]: value,
-        tempError,
-        humError
-      };
+      return { ...prev, [field]: value, tempError, humError };
     });
   };
 
@@ -86,14 +124,82 @@ export default function TemperaturePage() {
       time: new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', hour12: true }),
     }));
   };
+  
+  const handleSave = async () => {
+    if (!firestore || !userProfile || !assignedVehicle.id) {
+      toast({ variant: 'destructive', title: 'Error', description: 'Faltan datos de usuario o vehículo.' });
+      return;
+    }
+    setIsSaving(true);
+    const docId = getDocId(assignedVehicle.id);
+    if (!docId) {
+        setIsSaving(false);
+        return;
+    };
+    
+    const docRef = doc(firestore, 'monthly_temperature_reports', docId);
+    
+    try {
+        const docSnap = await getDoc(docRef);
+        const existingData = docSnap.exists() ? docSnap.data() as MonthlyTemperatureDoc : null;
+
+        const dailyEntry: DailyTemperatureEntry = { am: amReading, pm: pmReading, observations, timestamp: serverTimestamp() as Timestamp };
+
+        const dataToSave: Partial<MonthlyTemperatureDoc> = {
+            id: docId,
+            vehiclePlate: assignedVehicle.id,
+            monthId: currentMonthId,
+            auxiliaryId: userProfile.id,
+            updatedAt: serverTimestamp(),
+            dailyEntries: {
+                ...(existingData?.dailyEntries || {}),
+                [currentDay]: dailyEntry
+            }
+        };
+
+        if (!existingData) {
+            dataToSave.createdAt = serverTimestamp();
+            dataToSave.headerData = {
+                responsableName: `${userProfile.firstName} ${userProfile.lastName}`,
+                responsableDocType: userProfile.docType,
+                responsableDocNumber: userProfile.docNumber,
+                responsableRole: userProfile.role,
+                vehicleId: assignedVehicle.id,
+            };
+        }
+
+        await setDoc(docRef, dataToSave, { merge: true });
+        toast({ title: 'Datos Guardados', description: 'Los registros de temperatura y humedad del día han sido guardados.' });
+    } catch (error) {
+        console.error("Error saving temperature data:", error);
+        toast({ variant: 'destructive', title: 'Error al Guardar' });
+    } finally {
+        setIsSaving(false);
+    }
+  };
+
 
   const handleExport = async () => {
-    if (!currentUser || !assignedVehicle) {
+    if (!firestore || !userProfile || !assignedVehicle.id) {
         toast({ variant: "destructive", title: "Error", description: "No se pueden cargar los datos del usuario o del vehículo." });
         return;
     }
+    setIsExporting(true);
 
     try {
+        const docId = getDocId(assignedVehicle.id);
+        if(!docId) throw new Error("No se pudo generar el ID del documento");
+
+        const docRef = doc(firestore, 'monthly_temperature_reports', docId);
+        const docSnap = await getDoc(docRef);
+        if (!docSnap.exists()) {
+            toast({ variant: "destructive", title: "No hay datos", description: "Guarde al menos un registro este mes para poder exportar." });
+            setIsExporting(false);
+            return;
+        }
+
+        const monthlyData = docSnap.data() as MonthlyTemperatureDoc;
+
         const response = await fetch(`/templates/temperatura_y_humedad.xlsx`);
         if (!response.ok) throw new Error(`Plantilla no encontrada: temperatura_y_humedad.xlsx`);
         
@@ -105,18 +211,16 @@ export default function TemperaturePage() {
         const now = new Date();
         const monthName = format(now, 'MMMM', { locale: es }).toUpperCase();
         const year = now.getFullYear();
-        const dayOfMonth = now.getDate();
 
-        // 1. Fill Header
-        worksheet.getCell('G4').value = assignedVehicle.id;
+        // Header
+        worksheet.getCell('G4').value = monthlyData.headerData?.vehicleId || assignedVehicle.id;
         worksheet.getCell('F5').value = monthName;
         worksheet.getCell('U5').value = year;
-        worksheet.getCell('AQ5').value = `${currentUser.firstName} ${currentUser.lastName}`;
-        worksheet.getCell('L6').value = currentUser.docType;
-        worksheet.getCell('AT6').value = currentUser.docNumber;
-        worksheet.getCell('F7').value = currentUser.role;
+        worksheet.getCell('AQ5').value = monthlyData.headerData?.responsableName || `${userProfile.firstName} ${userProfile.lastName}`;
+        worksheet.getCell('L6').value = monthlyData.headerData?.responsableDocType || userProfile.docType;
+        worksheet.getCell('AT6').value = monthlyData.headerData?.responsableDocNumber || userProfile.docNumber;
+        worksheet.getCell('F7').value = monthlyData.headerData?.responsableRole || userProfile.role;
 
-        // 2. Data processing
         const dayColumns = [
             'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S',
             'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'AA', 'AB', 'AC', 'AD', 'AE',
@@ -124,79 +228,78 @@ export default function TemperaturePage() {
             'AQ', 'AR', 'AS', 'AT', 'AU', 'AV', 'AW', 'AX', 'AY', 'AZ', 'BA',
             'BB', 'BC', 'BD', 'BE', 'BF', 'BG', 'BH', 'BI', 'BJ', 'BK', 'BL', 'BM', 'BN'
         ];
+        
+        let allObservations = '';
 
-        if (dayOfMonth >= 1) {
-            const amColIndex = (dayOfMonth - 1) * 2;
-            const pmColIndex = amColIndex + 1;
+        for(const day in monthlyData.dailyEntries) {
+            const dayOfMonth = parseInt(day);
+            const entry = monthlyData.dailyEntries[dayOfMonth];
 
-            if (amColIndex < dayColumns.length && pmColIndex < dayColumns.length) {
-                const amCol = dayColumns[amColIndex];
-                const pmCol = dayColumns[pmColIndex];
+            if (dayOfMonth >= 1) {
+                const amColIndex = (dayOfMonth - 1) * 2;
+                const pmColIndex = amColIndex + 1;
 
-                // Temperature
-                if (amReading.temp) {
-                    const tempValue = Math.round(parseFloat(amReading.temp));
-                    if (tempValue >= TEMP_MIN && tempValue <= TEMP_MAX) {
-                        const tempRow = 10 + (TEMP_MAX - tempValue);
-                        worksheet.getCell(`${amCol}${tempRow}`).value = 'X';
-                    }
-                }
-                if (pmReading.temp) {
-                    const tempValue = Math.round(parseFloat(pmReading.temp));
-                     if (tempValue >= TEMP_MIN && tempValue <= TEMP_MAX) {
-                        const tempRow = 10 + (TEMP_MAX - tempValue);
-                        worksheet.getCell(`${pmCol}${tempRow}`).value = 'X';
-                    }
-                }
+                if (amColIndex < dayColumns.length && pmColIndex < dayColumns.length) {
+                    const amCol = dayColumns[amColIndex];
+                    const pmCol = dayColumns[pmColIndex];
 
-                // Humidity
-                if (amReading.hum) {
-                    const humValue = Math.round(parseFloat(amReading.hum));
-                     if (humValue >= HUM_MIN && humValue <= HUM_MAX) {
-                        const humRow = 40 + (HUM_MAX - humValue);
-                        worksheet.getCell(`${amCol}${humRow}`).value = 'X';
+                    // AM
+                    if (entry.am.temp) {
+                        const tempValue = Math.round(parseFloat(entry.am.temp));
+                        if (tempValue >= TEMP_MIN && tempValue <= TEMP_MAX) worksheet.getCell(`${amCol}${10 + (TEMP_MAX - tempValue)}`).value = 'X';
                     }
-                }
-                 if (pmReading.hum) {
-                    const humValue = Math.round(parseFloat(pmReading.hum));
-                     if (humValue >= HUM_MIN && humValue <= HUM_MAX) {
-                        const humRow = 40 + (HUM_MAX - humValue);
-                        worksheet.getCell(`${pmCol}${humRow}`).value = 'X';
+                    if (entry.am.hum) {
+                        const humValue = Math.round(parseFloat(entry.am.hum));
+                        if (humValue >= HUM_MIN && humValue <= HUM_MAX) worksheet.getCell(`${amCol}${40 + (HUM_MAX - humValue)}`).value = 'X';
                     }
-                }
-                
-                // Time
-                if (amReading.time) {
-                    worksheet.getCell(`${amCol}66`).value = amReading.time;
-                }
-                if (pmReading.time) {
-                    worksheet.getCell(`${pmCol}66`).value = pmReading.time;
+                    if (entry.am.time) worksheet.getCell(`${amCol}66`).value = entry.am.time;
+
+                    // PM
+                    if (entry.pm.temp) {
+                        const tempValue = Math.round(parseFloat(entry.pm.temp));
+                        if (tempValue >= TEMP_MIN && tempValue <= TEMP_MAX) worksheet.getCell(`${pmCol}${10 + (TEMP_MAX - tempValue)}`).value = 'X';
+                    }
+                    if (entry.pm.hum) {
+                        const humValue = Math.round(parseFloat(entry.pm.hum));
+                        if (humValue >= HUM_MIN && humValue <= HUM_MAX) worksheet.getCell(`${pmCol}${40 + (HUM_MAX - humValue)}`).value = 'X';
+                    }
+                    if (entry.pm.time) worksheet.getCell(`${pmCol}66`).value = entry.pm.time;
                 }
             }
+            if(entry.observations) allObservations += `Día ${day}: ${entry.observations}\n`;
         }
         
-        // 3. Footer
-        worksheet.getCell('B67').value = `${currentUser.firstName} ${currentUser.lastName}`;
-        worksheet.getCell('N67').value = observations;
+        worksheet.getCell('B67').value = `${userProfile.firstName} ${userProfile.lastName}`;
+        worksheet.getCell('N67').value = allObservations;
 
-        // 4. Download
         const buffer = await workbook.xlsx.writeBuffer();
         const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
         const url = window.URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `temperatura_y_humedad_${assignedVehicle.id}_${now.toISOString().split('T')[0]}.xlsx`;
+        a.download = `temperatura_y_humedad_${assignedVehicle.id}_${currentMonthId}.xlsx`;
         document.body.appendChild(a);
         a.click();
         window.URL.revokeObjectURL(url);
         a.remove();
-        toast({ title: "Exportación Exitosa", description: `Se ha generado el reporte de temperatura y humedad.` });
+        toast({ title: "Exportación Exitosa", description: `Se ha generado el reporte mensual.` });
 
     } catch (error) {
         console.error("Error exporting temperature/humidity:", error);
         toast({ variant: "destructive", title: "Error de Exportación", description: `No se pudo generar el archivo Excel. ${error instanceof Error ? error.message : ''}` });
+    } finally {
+        setIsExporting(false);
     }
   };
+
+  if (isLoading) {
+    return (
+      <div className="flex h-full w-full items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin" />
+        <p className="ml-4 text-muted-foreground">Cargando datos de temperatura...</p>
+      </div>
+    );
+  }
 
   const renderReadingCard = (
     title: string,
@@ -212,47 +315,17 @@ export default function TemperaturePage() {
         <CardContent className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor={`${period}-temp`}>Temperatura (°C)</Label>
-            <Input
-              id={`${period}-temp`}
-              type="number"
-              placeholder={`Ej: ${TEMP_MIN} - ${TEMP_MAX}`}
-              value={reading.temp}
-              onChange={(e) => handleInputChange(period, 'temp', e.target.value)}
-              className={reading.tempError ? 'border-destructive focus-visible:ring-destructive' : ''}
-            />
-            {reading.tempError && (
-               <Alert variant="destructive" className="mt-2">
-                <AlertCircle className="h-4 w-4" />
-                <AlertTitle>Alerta de Temperatura</AlertTitle>
-                <AlertDescription>
-                  El valor debe estar entre {TEMP_MIN}°C y {TEMP_MAX}°C.
-                </AlertDescription>
-              </Alert>
-            )}
+            <Input id={`${period}-temp`} type="number" placeholder={`Ej: ${TEMP_MIN} - ${TEMP_MAX}`} value={reading.temp} onChange={(e) => handleInputChange(period, 'temp', e.target.value)} className={reading.tempError ? 'border-destructive focus-visible:ring-destructive' : ''} />
+            {reading.tempError && ( <Alert variant="destructive" className="mt-2"><AlertCircle className="h-4 w-4" /><AlertTitle>Alerta de Temperatura</AlertTitle><AlertDescription>El valor debe estar entre {TEMP_MIN}°C y {TEMP_MAX}°C.</AlertDescription></Alert>)}
           </div>
           <div className="space-y-2">
             <Label htmlFor={`${period}-hum`}>Humedad (%)</Label>
-            <Input
-              id={`${period}-hum`}
-              type="number"
-              placeholder={`Ej: ${HUM_MIN} - ${HUM_MAX}`}
-              value={reading.hum}
-              onChange={(e) => handleInputChange(period, 'hum', e.target.value)}
-               className={reading.humError ? 'border-destructive focus-visible:ring-destructive' : ''}
-            />
-             {reading.humError && (
-               <Alert variant="destructive" className="mt-2">
-                <AlertCircle className="h-4 w-4" />
-                <AlertTitle>Alerta de Humedad</AlertTitle>
-                <AlertDescription>
-                   El valor debe estar entre {HUM_MIN}% y {HUM_MAX}%.
-                </AlertDescription>
-              </Alert>
-            )}
+            <Input id={`${period}-hum`} type="number" placeholder={`Ej: ${HUM_MIN} - ${HUM_MAX}`} value={reading.hum} onChange={(e) => handleInputChange(period, 'hum', e.target.value)} className={reading.humError ? 'border-destructive focus-visible:ring-destructive' : ''} />
+             {reading.humError && ( <Alert variant="destructive" className="mt-2"><AlertCircle className="h-4 w-4" /><AlertTitle>Alerta de Humedad</AlertTitle><AlertDescription>El valor debe estar entre {HUM_MIN}% y {HUM_MAX}%.</AlertDescription></Alert>)}
           </div>
         </CardContent>
         <CardFooter className="flex justify-between items-center">
-          <Button onClick={() => handleRegister(period)} disabled={!reading.temp || !reading.hum}>
+          <Button onClick={() => handleRegister(period)} disabled={!reading.temp || !reading.hum || !!reading.time}>
             Registrar {period.toUpperCase()}
           </Button>
           {reading.time && (
@@ -281,26 +354,23 @@ export default function TemperaturePage() {
 
        <Card>
         <CardHeader>
-          <CardTitle>Observaciones</CardTitle>
+          <CardTitle>Observaciones del Día</CardTitle>
           <CardDescription>Añada cualquier observación o evento relevante ocurrido durante el turno.</CardDescription>
         </CardHeader>
         <CardContent>
-          <Textarea 
-            placeholder="Ej: Se realizó limpieza del sensor de temperatura a las 10:00 AM..." 
-            rows={4} 
-            className="normal-case"
-            value={observations}
-            onChange={(e) => setObservations(e.target.value)}
-          />
+          <Textarea placeholder="Ej: Se realizó limpieza del sensor de temperatura a las 10:00 AM..." rows={4} className="normal-case" value={observations} onChange={(e) => setObservations(e.target.value)} />
         </CardContent>
       </Card>
 
       <div className="flex justify-end mt-4 gap-4">
-        <Button size="lg" variant="outline" onClick={handleExport}>
-          <Download className="mr-2" />
-          Exportar Reporte
+        <Button size="lg" variant="outline" onClick={handleExport} disabled={isExporting}>
+            {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+            Exportar Reporte Mensual
         </Button>
-        <Button size="lg">Guardar Controles del Día</Button>
+        <Button size="lg" onClick={handleSave} disabled={isSaving}>
+            {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
+            Guardar Controles del Día
+        </Button>
       </div>
     </div>
   );

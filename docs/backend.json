@@ -760,151 +760,97 @@
         "createdAt"
       ]
     },
-    "DailyVehicleInspection": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "title": "DailyVehicleInspection",
+    "MonthlyDriverInspection": {
+      "title": "Monthly Driver Inspection",
       "type": "object",
-      "description": "An instance of a completed or in-progress vehicle inspection performed by a Driver for a specific vehicle on a given date.",
+      "description": "An instance of a completed or in-progress vehicle inspection performed by a Driver for a specific vehicle on a given date, aggregated monthly.",
       "properties": {
-        "id": {
-          "type": "string",
-          "description": "Unique identifier for the DailyVehicleInspection entity."
-        },
-        "inspectionTypeId": {
-          "type": "string",
-          "description": "Reference to the InspectionType this instance is based on. (Relationship: InspectionType 1:N DailyVehicleInspection)"
-        },
-        "vehicleId": {
-          "type": "string",
-          "description": "Reference to the vehicle that was inspected. (Relationship: Vehicle 1:N DailyVehicleInspection)"
-        },
-        "driverUserId": {
-          "type": "string",
-          "description": "Reference to the Driver user who performed this inspection. (Relationship: User 1:N DailyVehicleInspection)"
-        },
-        "inspectionDate": {
-          "type": "string",
-          "description": "The date on which the vehicle inspection was performed.",
-          "format": "date"
-        },
-        "odometerReading": {
-          "type": "number",
-          "description": "The odometer reading of the vehicle at the time of inspection."
-        },
-        "fuelLevel": {
-          "type": "number",
-          "description": "The fuel level of the vehicle at the time of inspection (e.g., as a percentage or in liters)."
-        },
-        "isCompleted": {
-          "type": "boolean",
-          "description": "Indicates if the vehicle inspection has been fully completed and submitted."
-        },
-        "overallObservations": {
-          "type": "string",
-          "description": "General observations or free-text notes for the entire vehicle inspection, serving as input for AI summaries."
-        },
-        "createdAt": {
-          "type": "string",
-          "description": "Timestamp when the daily vehicle inspection record was created.",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "description": "Timestamp when the daily vehicle inspection record was last updated.",
-          "format": "date-time"
-        }
+        "id": { "type": "string", "description": "Composite key: {plate}_{YYYY-MM}" },
+        "driverId": { "type": "string" },
+        "vehiclePlate": { "type": "string" },
+        "monthId": { "type": "string" },
+        "headerData": { "type": "object", "description": "Static data for the month's report header." },
+        "dailyEntries": { "type": "object", "description": "Map of daily inspection data, keyed by day of the month." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "id",
-        "inspectionTypeId",
-        "vehicleId",
-        "driverUserId",
-        "inspectionDate",
-        "isCompleted",
-        "createdAt"
-      ]
+      "required": ["id", "driverId", "vehiclePlate", "monthId", "headerData", "dailyEntries"]
     },
-    "InspectionAnswer": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "title": "InspectionAnswer",
+    "MonthlyCleaningReport": {
+      "title": "Monthly Cleaning Report",
       "type": "object",
-      "description": "Records the specific answer given by a Driver to an InspectionQuestion within a DailyVehicleInspection instance.",
+      "description": "Aggregates daily cleaning records for a specific vehicle over a month.",
       "properties": {
-        "id": {
-          "type": "string",
-          "description": "Unique identifier for the InspectionAnswer entity."
-        },
-        "dailyVehicleInspectionId": {
-          "type": "string",
-          "description": "Reference to the DailyVehicleInspection instance this answer belongs to. (Relationship: DailyVehicleInspection 1:N InspectionAnswer)"
-        },
-        "inspectionQuestionId": {
-          "type": "string",
-          "description": "Reference to the InspectionQuestion for which this answer was provided. (Relationship: InspectionQuestion 1:N InspectionAnswer)"
-        },
-        "answerValue": {
-          "type": "string",
-          "description": "The value of the answer provided (e.g., 'true' for functioning, 'false' for not, or 'OK'). Stored as a string to accommodate various answer types."
-        },
-        "observations": {
-          "type": "string",
-          "description": "Specific free-text observations or additional details related to this particular answer or item."
-        },
-        "createdAt": {
-          "type": "string",
-          "description": "Timestamp when the inspection answer record was created.",
-          "format": "date-time"
+        "id": { "type": "string", "description": "Document ID, typically {vehiclePlate}_{YYYY-MM}." },
+        "vehiclePlate": { "type": "string", "description": "The license plate of the vehicle." },
+        "monthId": { "type": "string", "description": "The month identifier in YYYY-MM format." },
+        "auxiliaryId": { "type": "string", "description": "The ID of the auxiliary user responsible." },
+        "dailyEntries": {
+          "type": "object",
+          "description": "A map of daily cleaning entries, keyed by day of the month (1-31)."
         }
       },
-      "required": [
-        "id",
-        "dailyVehicleInspectionId",
-        "inspectionQuestionId",
-        "answerValue",
-        "createdAt"
-      ]
+      "required": ["id", "vehiclePlate", "monthId", "auxiliaryId"]
     },
-    "InspectionPhoto": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "title": "InspectionPhoto",
+    "MonthlyOxygenReport": {
+      "title": "Monthly Oxygen Report",
       "type": "object",
-      "description": "Stores references to photos uploaded by drivers as supporting documentation for a daily vehicle inspection.",
+      "description": "Aggregates daily oxygen level records for a specific vehicle over a month.",
       "properties": {
-        "id": {
-          "type": "string",
-          "description": "Unique identifier for the InspectionPhoto entity."
-        },
-        "dailyVehicleInspectionId": {
-          "type": "string",
-          "description": "Reference to the DailyVehicleInspection this photo is associated with. (Relationship: DailyVehicleInspection 1:N InspectionPhoto)"
-        },
-        "photoUrl": {
-          "type": "string",
-          "description": "The URL or path to the stored photo file.",
-          "format": "uri"
-        },
-        "description": {
-          "type": "string",
-          "description": "A description or caption for the photo, explaining its context within the inspection."
-        },
-        "uploadedAt": {
-          "type": "string",
-          "description": "Timestamp when the photo was uploaded.",
-          "format": "date-time"
-        },
-        "createdAt": {
-          "type": "string",
-          "description": "Timestamp when the inspection photo record was created.",
-          "format": "date-time"
+        "id": { "type": "string" },
+        "vehiclePlate": { "type": "string" },
+        "monthId": { "type": "string" },
+        "auxiliaryId": { "type": "string" },
+        "headerData": { "type": "object" },
+        "dailyEntries": {
+          "type": "object",
+          "description": "A map where keys are the day of the month and values are arrays of oxygen readings for that day."
         }
       },
-      "required": [
-        "id",
-        "dailyVehicleInspectionId",
-        "photoUrl",
-        "uploadedAt",
-        "createdAt"
-      ]
+      "required": ["id", "vehiclePlate", "monthId", "auxiliaryId"]
+    },
+    "MonthlyTemperatureReport": {
+      "title": "Monthly Temperature Report",
+      "type": "object",
+      "description": "Aggregates daily temperature and humidity records for a specific vehicle over a month.",
+      "properties": {
+        "id": { "type": "string" },
+        "vehiclePlate": { "type": "string" },
+        "monthId": { "type": "string" },
+        "auxiliaryId": { "type": "string" },
+        "headerData": { "type": "object" },
+        "dailyEntries": { "type": "object" }
+      },
+      "required": ["id", "vehiclePlate", "monthId", "auxiliaryId"]
+    },
+    "MonthlyWasteReport": {
+      "title": "Monthly Waste Report",
+      "type": "object",
+      "description": "Aggregates daily waste records for a specific vehicle over a month.",
+      "properties": {
+        "id": { "type": "string" },
+        "vehiclePlate": { "type": "string" },
+        "monthId": { "type": "string" },
+        "auxiliaryId": { "type": "string" },
+        "headerData": { "type": "object" },
+        "dailyEntries": { "type": "object" }
+      },
+      "required": ["id", "vehiclePlate", "monthId", "auxiliaryId"]
+    },
+    "MonthlyBiomedicalReport": {
+      "title": "Monthly Biomedical Report",
+      "type": "object",
+      "description": "Aggregates daily biomedical checklist records for a specific vehicle over a month.",
+      "properties": {
+        "id": { "type": "string" },
+        "vehiclePlate": { "type": "string" },
+        "monthId": { "type": "string" },
+        "auxiliaryId": { "type": "string" },
+        "headerData": { "type": "object" },
+        "equipmentDetails": { "type": "object" },
+        "dailyEntries": { "type": "object" }
+      },
+      "required": ["id", "vehiclePlate", "monthId", "auxiliaryId"]
     },
     "ReportTemplate": {
       "$schema": "http://json-schema.org/draft-07/schema#",
@@ -1243,59 +1189,64 @@
         }
       },
       {
-        "path": "/daily_vehicle_inspections/{inspectionId}",
+        "path": "/monthly_driver_inspections/{inspectionId}",
         "definition": {
-          "entityName": "DailyVehicleInspection",
+          "entityName": "MonthlyDriverInspection",
           "schema": {
-            "$ref": "#/backend/entities/DailyVehicleInspection"
+            "$ref": "#/backend/entities/MonthlyDriverInspection"
           },
-          "description": "Instances of completed or in-progress vehicle inspections performed by Drivers. Includes `driverUserId` and `vehicleId` fields directly on the document, enabling authorization independence. Drivers can create and read their own inspections, and system administrators can CRUD all.",
+          "description": "Aggregated monthly inspection data for a vehicle, managed by the driver.",
           "params": [
             {
               "name": "inspectionId",
-              "description": "The unique identifier for the daily vehicle inspection instance."
+              "description": "The unique identifier for the monthly inspection instance."
             }
           ]
         }
       },
-      {
-        "path": "/daily_vehicle_inspections/{inspectionId}/answers/{answerId}",
+       {
+        "path": "/monthly_cleaning_reports/{reportId}",
         "definition": {
-          "entityName": "InspectionAnswer",
-          "schema": {
-            "$ref": "#/backend/entities/InspectionAnswer"
-          },
-          "description": "Records the specific answers given to InspectionQuestions within a DailyVehicleInspection instance. Includes denormalized `driverUserId` and `vehicleId` from the parent `DailyVehicleInspection` document for authorization independence. Drivers can create and read their own answers, and system administrators can CRUD all.",
-          "params": [
-            {
-              "name": "inspectionId",
-              "description": "The unique identifier of the parent daily vehicle inspection instance."
-            },
-            {
-              "name": "answerId",
-              "description": "The unique identifier for the inspection answer."
-            }
-          ]
+          "entityName": "MonthlyCleaningReport",
+          "schema": { "$ref": "#/backend/entities/MonthlyCleaningReport" },
+          "description": "Stores aggregated monthly cleaning reports for a vehicle. Auxiliaries can manage reports for their assigned vehicle.",
+          "params": [{ "name": "reportId", "description": "Unique ID, usually {vehiclePlate}_{YYYY-MM}" }]
         }
       },
       {
-        "path": "/daily_vehicle_inspections/{inspectionId}/photos/{photoId}",
+        "path": "/monthly_oxygen_reports/{reportId}",
         "definition": {
-          "entityName": "InspectionPhoto",
-          "schema": {
-            "$ref": "#/backend/entities/InspectionPhoto"
-          },
-          "description": "Stores references to photos uploaded by drivers as supporting documentation for a daily vehicle inspection. Includes denormalized `driverUserId` and `vehicleId` from the parent `DailyVehicleInspection` document for authorization independence. Drivers can create and read their own photos, and system administrators can CRUD all.",
-          "params": [
-            {
-              "name": "inspectionId",
-              "description": "The unique identifier of the parent daily vehicle inspection instance."
-            },
-            {
-              "name": "photoId",
-              "description": "The unique identifier for the inspection photo."
-            }
-          ]
+          "entityName": "MonthlyOxygenReport",
+          "schema": { "$ref": "#/backend/entities/MonthlyOxygenReport" },
+          "description": "Stores aggregated monthly oxygen level reports for a vehicle.",
+          "params": [{ "name": "reportId", "description": "Unique ID, usually {vehiclePlate}_{YYYY-MM}" }]
+        }
+      },
+      {
+        "path": "/monthly_temperature_reports/{reportId}",
+        "definition": {
+          "entityName": "MonthlyTemperatureReport",
+          "schema": { "$ref": "#/backend/entities/MonthlyTemperatureReport" },
+          "description": "Stores aggregated monthly temperature and humidity reports for a vehicle.",
+          "params": [{ "name": "reportId", "description": "Unique ID, usually {vehiclePlate}_{YYYY-MM}" }]
+        }
+      },
+      {
+        "path": "/monthly_waste_reports/{reportId}",
+        "definition": {
+          "entityName": "MonthlyWasteReport",
+          "schema": { "$ref": "#/backend/entities/MonthlyWasteReport" },
+          "description": "Stores aggregated monthly waste records for a vehicle.",
+          "params": [{ "name": "reportId", "description": "Unique ID, usually {vehiclePlate}_{YYYY-MM}" }]
+        }
+      },
+      {
+        "path": "/monthly_biomedical_reports/{reportId}",
+        "definition": {
+          "entityName": "MonthlyBiomedicalReport",
+          "schema": { "$ref": "#/backend/entities/MonthlyBiomedicalReport" },
+          "description": "Stores aggregated monthly biomedical checklist records for a vehicle.",
+          "params": [{ "name": "reportId", "description": "Unique ID, usually {vehiclePlate}_{YYYY-MM}" }]
         }
       },
       {
