@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { InventoryItem } from '@/lib/mock-data';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { useToast } from '@/hooks/use-toast';
@@ -21,21 +21,42 @@ type DailyControlDialogProps = {
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
   item: InventoryItem | null;
+  onConfirm: (itemId: string, loteId: string, quantity: number) => void;
 };
 
-export function DailyControlDialog({ isOpen, onOpenChange, item }: DailyControlDialogProps) {
+export function DailyControlDialog({ isOpen, onOpenChange, item, onConfirm }: DailyControlDialogProps) {
   const [reason, setReason] = useState<'gasto' | 'vencimiento'>('gasto');
   const [selectedLote, setSelectedLote] = useState<string>('');
+  const [quantity, setQuantity] = useState<number | string>(1);
   const { toast } = useToast();
+
+  useEffect(() => {
+    if (isOpen) {
+      setReason('gasto');
+      setSelectedLote('');
+      setQuantity(1);
+    }
+  }, [isOpen]);
 
   if (!item) return null;
 
   const handleConfirm = () => {
-    // Here would be the logic to update inventory and create a warehouse request.
-    // For now, we just show a toast.
+    const numQuantity = Number(quantity);
+    if (!selectedLote) {
+      toast({ variant: "destructive", title: "Error", description: "Por favor, seleccione un lote." });
+      return;
+    }
+    const currentLoteData = item.lotes.find(l => l.lote === selectedLote);
+    if (!currentLoteData || isNaN(numQuantity) || numQuantity <= 0 || numQuantity > currentLoteData.cantidad) {
+       toast({ variant: "destructive", title: "Error", description: "La cantidad a retirar es inválida o excede el stock del lote." });
+      return;
+    }
+
+    onConfirm(item.id, selectedLote, numQuantity);
+
     toast({
-      title: "Solicitud Generada",
-      description: `Se ha enviado una solicitud de reposición para ${item.item} a almacén.`,
+      title: "Stock actualizado y solicitud generada",
+      description: `Se han retirado ${numQuantity} unidad(es) de ${item.item}. Se ha enviado una solicitud de reposición a almacén.`,
     });
     onOpenChange(false);
   }
@@ -48,7 +69,7 @@ export function DailyControlDialog({ isOpen, onOpenChange, item }: DailyControlD
         <DialogHeader>
           <DialogTitle>Registrar Faltante: {item.item}</DialogTitle>
           <DialogDescription>
-            Seleccione el lote y el motivo de la baja del insumo.
+            Seleccione el lote y el motivo de la baja del insumo. El stock se actualizará automáticamente.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 py-4">
@@ -60,7 +81,7 @@ export function DailyControlDialog({ isOpen, onOpenChange, item }: DailyControlD
               </SelectTrigger>
               <SelectContent>
                 {item.lotes.map(lote => (
-                  <SelectItem key={lote.lote} value={lote.lote}>
+                  <SelectItem key={lote.lote} value={lote.lote} disabled={lote.cantidad <= 0}>
                     {lote.lote} (Cant: {lote.cantidad}, Vence: {lote.vencimiento})
                   </SelectItem>
                 ))}
@@ -72,7 +93,7 @@ export function DailyControlDialog({ isOpen, onOpenChange, item }: DailyControlD
             <>
               <div className="space-y-2">
                 <Label>Motivo de la baja</Label>
-                <RadioGroup defaultValue="gasto" onValueChange={(value) => setReason(value as 'gasto' | 'vencimiento')}>
+                <RadioGroup value={reason} onValueChange={(value) => setReason(value as 'gasto' | 'vencimiento')}>
                   <div className="flex items-center space-x-2">
                     <RadioGroupItem value="gasto" id="r1" />
                     <Label htmlFor="r1">Gasto en Paciente</Label>
@@ -92,7 +113,15 @@ export function DailyControlDialog({ isOpen, onOpenChange, item }: DailyControlD
               )}
               <div className="space-y-2">
                   <Label htmlFor="quantity">Cantidad a retirar</Label>
-                  <Input id="quantity" type="number" placeholder="Ej: 5" max={currentLote?.cantidad} />
+                  <Input 
+                    id="quantity" 
+                    type="number" 
+                    placeholder="Ej: 5"
+                    value={quantity}
+                    onChange={(e) => setQuantity(e.target.value)}
+                    max={currentLote?.cantidad}
+                    min={1}
+                  />
                   <p className="text-xs text-muted-foreground">Stock actual del lote: {currentLote?.cantidad}</p>
               </div>
             </>

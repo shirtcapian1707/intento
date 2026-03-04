@@ -14,7 +14,9 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PlusCircle } from "lucide-react";
 import { InvimaItemDialog, Category } from '@/components/auxiliary/InvimaItemDialog';
-import { inventoryData, InventoryItem } from '@/lib/mock-data';
+import { InventoryItem } from '@/lib/mock-data';
+import { useInventory } from '@/contexts/InventoryContext';
+import { useToast } from '@/hooks/use-toast';
 
 const tabsConfig = [
   { value: "dispositivos", label: "Dispositivos Médicos" },
@@ -24,9 +26,11 @@ const tabsConfig = [
 ];
 
 export default function InvimaPage() {
+  const { inventory, addOrUpdateItem } = useInventory();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [currentCategory, setCurrentCategory] = useState<Category | null>(null);
   const [editingItem, setEditingItem] = useState<any | null>(null);
+  const { toast } = useToast();
 
   const handleAddClick = (category: Category) => {
     setCurrentCategory(category);
@@ -39,17 +43,26 @@ export default function InvimaPage() {
     // Aplanamos el item para que el dialogo de edición (que espera una estructura simple) funcione
     const flatItem = {
       ...item,
-      ...(item.lotes[0] || {}), // Pasamos las propiedades del primer lote
+      // Pasamos las propiedades del primer lote para edición simple
+      ...(item.lotes[0] || { lote: '', cantidad: 0, vencimiento: '' }),
     };
     setEditingItem(flatItem);
     setIsDialogOpen(true);
+  };
+
+  const handleSaveItem = (itemData: any, category: Category, isEditing: boolean) => {
+    addOrUpdateItem(category, itemData, isEditing);
+    toast({
+      title: `Insumo ${isEditing ? 'actualizado' : 'agregado'}`,
+      description: `El stock de "${itemData.item || itemData.descripcionDispositivo}" ha sido guardado exitosamente.`,
+    });
   };
 
   return (
     <div className="flex flex-col gap-6">
       <div>
         <h1 className="text-2xl font-bold font-headline">Gestión de Insumos (INVIMA)</h1>
-        <p className="text-muted-foreground">Administre el inventario de dispositivos, medicamentos y otros insumos.</p>
+        <p className="text-muted-foreground">Administre el inventario de dispositivos, medicamentos y otros insumos. El stock se actualiza en tiempo real.</p>
       </div>
 
       <Tabs defaultValue="dispositivos">
@@ -79,22 +92,26 @@ export default function InvimaPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {inventoryData[tab.value as keyof typeof inventoryData].map((supply) => (
-                    <TableRow key={supply.id}>
-                      <TableCell className="font-medium">{supply.item}</TableCell>
-                      <TableCell>{supply.lotes.map(l => l.lote).join(', ')}</TableCell>
-                      <TableCell>{supply.lotes.map(l => l.vencimiento).join(', ')}</TableCell>
-                      <TableCell>{supply.lotes.reduce((sum, l) => sum + l.cantidad, 0)}</TableCell>
-                      <TableCell>
-                        <Badge variant={supply.status === "OK" ? "secondary" : "destructive"}>
-                          {supply.status}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button variant="ghost" size="sm" onClick={() => handleEditClick(supply, tab.value as Category)}>Editar</Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
+                  {inventory[tab.value as keyof typeof inventory].map((supply) => {
+                    const totalStock = supply.lotes.reduce((sum, l) => sum + l.cantidad, 0);
+                    const status = totalStock > 0 ? "OK" : "FALTANTE";
+                    return (
+                      <TableRow key={supply.id}>
+                        <TableCell className="font-medium">{supply.item}</TableCell>
+                        <TableCell>{supply.lotes.map(l => l.lote).join(', ')}</TableCell>
+                        <TableCell>{supply.lotes.map(l => l.vencimiento).join(', ')}</TableCell>
+                        <TableCell>{totalStock}</TableCell>
+                        <TableCell>
+                          <Badge variant={status === "OK" ? "secondary" : "destructive"}>
+                            {status}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Button variant="ghost" size="sm" onClick={() => handleEditClick(supply, tab.value as Category)}>Editar</Button>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
                 </TableBody>
               </Table>
             </div>
@@ -111,6 +128,7 @@ export default function InvimaPage() {
         }} 
         category={currentCategory} 
         itemToEdit={editingItem}
+        onSave={handleSaveItem}
       />
     </div>
   );
