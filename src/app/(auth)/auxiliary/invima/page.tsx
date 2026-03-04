@@ -45,9 +45,17 @@ const tabsConfig = [
 export default function InvimaPage() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [currentCategory, setCurrentCategory] = useState<Category | null>(null);
+  const [editingItem, setEditingItem] = useState<any | null>(null);
 
   const handleAddClick = (category: Category) => {
     setCurrentCategory(category);
+    setEditingItem(null);
+    setIsDialogOpen(true);
+  };
+
+  const handleEditClick = (item: any, category: Category) => {
+    setCurrentCategory(category);
+    setEditingItem(item);
     setIsDialogOpen(true);
   };
 
@@ -97,7 +105,7 @@ export default function InvimaPage() {
                         </Badge>
                       </TableCell>
                       <TableCell className="text-right">
-                        <Button variant="ghost" size="sm">Editar</Button>
+                        <Button variant="ghost" size="sm" onClick={() => handleEditClick(supply, tab.value as Category)}>Editar</Button>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -107,7 +115,17 @@ export default function InvimaPage() {
           </TabsContent>
         ))}
       </Tabs>
-      <InvimaItemDialog isOpen={isDialogOpen} onOpenChange={setIsDialogOpen} category={currentCategory} />
+      <InvimaItemDialog 
+        isOpen={isDialogOpen} 
+        onOpenChange={(isOpen) => {
+          setIsDialogOpen(isOpen);
+          if (!isOpen) {
+            setEditingItem(null);
+          }
+        }} 
+        category={currentCategory} 
+        itemToEdit={editingItem}
+      />
     </div>
   );
 }
