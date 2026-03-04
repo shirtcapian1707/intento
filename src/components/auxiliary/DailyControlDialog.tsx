@@ -1,0 +1,108 @@
+'use client';
+
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { useState } from 'react';
+import { InventoryItem } from '@/lib/mock-data';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
+import { useToast } from '@/hooks/use-toast';
+
+type DailyControlDialogProps = {
+  isOpen: boolean;
+  onOpenChange: (isOpen: boolean) => void;
+  item: InventoryItem | null;
+};
+
+export function DailyControlDialog({ isOpen, onOpenChange, item }: DailyControlDialogProps) {
+  const [reason, setReason] = useState<'gasto' | 'vencimiento'>('gasto');
+  const [selectedLote, setSelectedLote] = useState<string>('');
+  const { toast } = useToast();
+
+  if (!item) return null;
+
+  const handleConfirm = () => {
+    // Here would be the logic to update inventory and create a warehouse request.
+    // For now, we just show a toast.
+    toast({
+      title: "Solicitud Generada",
+      description: `Se ha enviado una solicitud de reposición para ${item.item} a almacén.`,
+    });
+    onOpenChange(false);
+  }
+
+  const currentLote = item.lotes.find(l => l.lote === selectedLote);
+
+  return (
+    <Dialog open={isOpen} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Registrar Faltante: {item.item}</DialogTitle>
+          <DialogDescription>
+            Seleccione el lote y el motivo de la baja del insumo.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-4 py-4">
+          <div className="space-y-2">
+            <Label htmlFor="lote">Lote a dar de baja</Label>
+            <Select onValueChange={setSelectedLote} value={selectedLote}>
+              <SelectTrigger id="lote">
+                <SelectValue placeholder="Seleccione un lote" />
+              </SelectTrigger>
+              <SelectContent>
+                {item.lotes.map(lote => (
+                  <SelectItem key={lote.lote} value={lote.lote}>
+                    {lote.lote} (Cant: {lote.cantidad}, Vence: {lote.vencimiento})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          {selectedLote && (
+            <>
+              <div className="space-y-2">
+                <Label>Motivo de la baja</Label>
+                <RadioGroup defaultValue="gasto" onValueChange={(value) => setReason(value as 'gasto' | 'vencimiento')}>
+                  <div className="flex items-center space-x-2">
+                    <RadioGroupItem value="gasto" id="r1" />
+                    <Label htmlFor="r1">Gasto en Paciente</Label>
+                  </div>
+                  <div className="flex items-center space-x-2">
+                    <RadioGroupItem value="vencimiento" id="r2" />
+                    <Label htmlFor="r2">Por Vencimiento</Label>
+                  </div>
+                </RadioGroup>
+              </div>
+
+              {reason === 'gasto' && (
+                <div className="space-y-2">
+                  <Label htmlFor="history-number">Número de Historia Clínica</Label>
+                  <Input id="history-number" placeholder="Ej: 123456789" />
+                </div>
+              )}
+              <div className="space-y-2">
+                  <Label htmlFor="quantity">Cantidad a retirar</Label>
+                  <Input id="quantity" type="number" placeholder="Ej: 5" max={currentLote?.cantidad} />
+                  <p className="text-xs text-muted-foreground">Stock actual del lote: {currentLote?.cantidad}</p>
+              </div>
+            </>
+          )}
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
+          <Button type="submit" onClick={handleConfirm} disabled={!selectedLote}>Confirmar Baja</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

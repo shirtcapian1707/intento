@@ -18,21 +18,12 @@ import {
 } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '../ui/label';
+import { vehicles } from '@/lib/mock-data';
 
 type ReportDialogProps = {
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
 };
-
-// Mock data
-const vehicles = [
-  { id: "TAB-1", plate: "SGH-456" },
-  { id: "TAM-2", plate: "DFF-123" },
-  { id: "TAB-3", plate: "AAS-789" },
-  { id: "TAB-4", plate: "JKL-101" },
-  { id: "TAM-5", plate: "QWE-202" },
-  { id: "TAB-6", plate: "ZXC-303" },
-];
 
 const formats = [
     { id: "inspection", name: "Inspección Preoperacional" },

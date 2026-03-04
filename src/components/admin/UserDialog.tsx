@@ -19,21 +19,12 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { useState } from 'react';
+import { vehicles } from '@/lib/mock-data';
 
 type UserDialogProps = {
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
 };
-
-// Mock data, in a real app this would come from a data source/API
-const vehicles = [
-  { id: "TAB-1", plate: "SGH-456" },
-  { id: "TAM-2", plate: "DFF-123" },
-  { id: "TAB-3", plate: "AAS-789" },
-  { id: "TAB-4", plate: "JKL-101" },
-  { id: "TAM-5", plate: "QWE-202" },
-  { id: "TAB-6", plate: "ZXC-303" },
-];
 
 export function UserDialog({ isOpen, onOpenChange }: UserDialogProps) {
   const [role, setRole] = useState('');

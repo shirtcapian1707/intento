@@ -11,10 +11,10 @@ const quickAccess = [
     href: "/auxiliary/invima",
   },
   {
-    title: "Rellenar Checklists",
-    description: "Complete las revisiones diarias de equipos y procedimientos.",
+    title: "Control Diario",
+    description: "Verifique insumos y registre faltantes.",
     icon: ClipboardPenLine,
-    href: "/auxiliary/checklists",
+    href: "/auxiliary/daily-control",
   },
 ];
 

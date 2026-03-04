@@ -14,14 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { PlusCircle, Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { UserDialog } from '@/components/admin/UserDialog';
-
-const users = [
-  { name: "Juan Perez", role: "Conductor", status: "Activo", email: "juan.perez@example.com", docType: "C.C.", docNumber: "1029384756" },
-  { name: "Maria Rojas", role: "Auxiliar", status: "Activo", email: "maria.rojas@example.com", docType: "C.C.", docNumber: "52839405" },
-  { name: "Carlos Diaz", role: "Administrador", status: "Activo", email: "carlos.diaz@example.com", docType: "C.C.", docNumber: "1029382635" },
-  { name: "Luisa Gomez", role: "Almacén", status: "Inactivo", email: "luisa.gomez@example.com", docType: "C.E.", docNumber: "987654" },
-  { name: "Fernando Solano", role: "Conductor", status: "Activo", email: "fernando.solano@example.com", docType: "C.C.", docNumber: "1029387465" },
-];
+import { users } from '@/lib/mock-data';
 
 export default function UsersPage() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);

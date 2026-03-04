@@ -8,15 +8,7 @@ import { PlusCircle, Search, FileDown } from "lucide-react";
 import { useState } from "react";
 import { VehicleDialog } from "@/components/admin/VehicleDialog";
 import { ReportDialog } from "@/components/admin/ReportDialog";
-
-const vehicles = [
-  { id: "TAB-1", type: "TAB", plate: "SGH-456", personnel: "J. PEREZ, L. GOMEZ", status: "Operativo" },
-  { id: "TAM-2", type: "TAM", plate: "DFF-123", personnel: "M. ROJAS, C. DIAZ", status: "Operativo" },
-  { id: "TAB-3", type: "TAB", plate: "AAS-789", personnel: "R. QUINTERO, F. SOLANO", status: "En Mantenimiento" },
-  { id: "TAB-4", type: "TAB", plate: "JKL-101", personnel: "P. RAMIREZ, A. CASTRO", status: "Operativo" },
-  { id: "TAM-5", type: "TAM", plate: "QWE-202", personnel: "S. VEGA, V. LUNA", status: "Fuera de Servicio" },
-  { id: "TAB-6", type: "TAB", plate: "ZXC-303", personnel: "N. MORALES, I. PEÑA", status: "Operativo" },
-];
+import { vehicles } from "@/lib/mock-data";
 
 export default function VehiclesPage() {
   const [isVehicleDialogOpen, setIsVehicleDialogOpen] = useState(false);

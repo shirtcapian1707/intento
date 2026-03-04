@@ -1,0 +1,47 @@
+
+export const inventoryData = {
+  dispositivos: [
+    { id: "disp-1", item: "GUANTES DE MANEJO", lotes: [{lote: "L-123", vencimiento: "2025-12-31", cantidad: 50}], status: "OK" },
+    { id: "disp-2", item: "JERINGAS 5CC", lotes: [{lote: "L-456", vencimiento: "2026-05-31", cantidad: 100}, {lote: "L-457", vencimiento: "2026-06-30", cantidad: 100}], status: "OK" },
+    { id: "disp-3", item: "MASCARILLA N95", lotes: [{lote: "L-789", vencimiento: "2024-10-31", cantidad: 5}], status: "FALTANTE" },
+  ],
+  medicamentos: [
+    { id: "med-1", item: "ADRENALINA", lotes: [{lote: "M-AD-01", vencimiento: "2025-08-01", cantidad: 10}], status: "OK" },
+    { id: "med-2", item: "AGUA DESTILADA", lotes: [{lote: "M-AD-02", vencimiento: "2024-09-15", cantidad: 2}], status: "FALTANTE" },
+    { id: "med-3", item: "DIPIRONA", lotes: [{lote: "M-DP-03", vencimiento: "2026-01-01", cantidad: 20}], status: "OK" },
+  ],
+  varios: [
+    { id: "var-1", item: "BOLSA ROJA", lotes: [{lote: "V-BR-01", vencimiento: "N/A", cantidad: 30}], status: "OK" },
+    { id: "var-2", item: "GUARDIAN", lotes: [{lote: "V-G-02", vencimiento: "N/A", cantidad: 4}], status: "OK" },
+  ],
+  reactivos: [
+    { id: "rea-1", item: "PRUEBA COVID-19", lotes: [{lote: "R-CV-01", vencimiento: "2025-02-28", cantidad: 15}], status: "OK" },
+  ],
+};
+export type InventoryItem = typeof inventoryData.dispositivos[0];
+export type InventoryCategory = keyof typeof inventoryData;
+
+
+export const users = [
+    { name: "Juan Perez", role: "Conductor", status: "Activo", email: "juan.perez@example.com", docType: "C.C.", docNumber: "1029384756" },
+    { name: "Maria Rojas", role: "Auxiliar", status: "Activo", email: "maria.rojas@example.com", docType: "C.C.", docNumber: "52839405" },
+    { name: "Carlos Diaz", role: "Administrador", status: "Activo", email: "carlos.diaz@example.com", docType: "C.C.", docNumber: "1029382635" },
+    { name: "Luisa Gomez", role: "Almacén", status: "Inactivo", email: "luisa.gomez@example.com", docType: "C.E.", docNumber: "987654" },
+    { name: "Fernando Solano", role: "Conductor", status: "Activo", email: "fernando.solano@example.com", docType: "C.C.", docNumber: "1029387465" },
+];
+
+export const vehicles = [
+    { id: "TAB-1", type: "TAB", plate: "SGH-456", personnel: "J. PEREZ, L. GOMEZ", status: "Operativo" },
+    { id: "TAM-2", type: "TAM", plate: "DFF-123", personnel: "M. ROJAS, C. DIAZ", status: "Operativo" },
+    { id: "TAB-3", type: "TAB", plate: "AAS-789", personnel: "R. QUINTERO, F. SOLANO", status: "En Mantenimiento" },
+    { id: "TAB-4", type: "TAB", plate: "JKL-101", personnel: "P. RAMIREZ, A. CASTRO", status: "Operativo" },
+    { id: "TAM-5", type: "TAM", plate: "QWE-202", personnel: "S. VEGA, V. LUNA", status: "Fuera de Servicio" },
+    { id: "TAB-6", type: "TAB", plate: "ZXC-303", personnel: "N. MORALES, I. PEÑA", status: "Operativo" },
+];
+
+export const requests = [
+    { unit: "TAB-3", item: "MASCARILLA N95", quantity: 50, date: "2024-05-20", status: "Pendiente" },
+    { unit: "TAM-2", item: "AGUA DESTILADA", quantity: 10, date: "2024-05-20", status: "Pendiente" },
+    { unit: "TAB-1", item: "JERINGAS 5CC", quantity: 200, date: "2024-05-19", status: "Listo" },
+    { unit: "TAB-6", item: "GUANTES DE MANEJO", quantity: 100, date: "2024-05-18", status: "Entregado" },
+];

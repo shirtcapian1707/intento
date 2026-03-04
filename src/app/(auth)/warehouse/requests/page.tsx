@@ -1,3 +1,4 @@
+'use client';
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -10,13 +11,8 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { requests } from "@/lib/mock-data";
 
-const requests = [
-  { unit: "TAB-3", item: "MASCARILLA N95", quantity: 50, date: "2024-05-20", status: "Pendiente" },
-  { unit: "TAM-2", item: "AGUA DESTILADA", quantity: 10, date: "2024-05-20", status: "Pendiente" },
-  { unit: "TAB-1", item: "JERINGAS 5CC", quantity: 200, date: "2024-05-19", status: "Listo" },
-  { unit: "TAB-6", item: "GUANTES DE MANEJO", quantity: 100, date: "2024-05-18", status: "Entregado" },
-];
 
 export default function RequestsPage() {
   return (
