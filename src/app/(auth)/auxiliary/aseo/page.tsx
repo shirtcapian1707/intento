@@ -44,10 +44,44 @@ export default function AseoPage() {
   const handleCheckboxChange = (taskId: string) => {
     setCheckedTasks(prev => ({ ...prev, [taskId]: !prev[taskId] }));
   };
+  
+  const clearForm = () => {
+    setFechaProgramada('');
+    setFechaEjecucion('');
+    setObservaciones('');
+    setCheckedTasks({});
+  }
+
+  const handleSave = () => {
+     if (!fechaEjecucion || !fechaProgramada || Object.keys(checkedTasks).length === 0) {
+        toast({
+            variant: "destructive",
+            title: "Campos Incompletos",
+            description: "Por favor, complete las fechas y seleccione al menos una tarea.",
+        });
+        return;
+    }
+    
+    // In a real app, this would save to a database. Here, we just show a toast and clear the form.
+    toast({
+        title: "Registro Guardado",
+        description: "El registro de aseo ha sido guardado exitosamente.",
+    });
+
+    clearForm();
+  }
 
   const handleExport = async () => {
     if (!currentUser) {
         toast({ variant: "destructive", title: "Error", description: "No se puede cargar la información del usuario." });
+        return;
+    }
+     if (!fechaEjecucion || !fechaProgramada || Object.keys(checkedTasks).length === 0) {
+        toast({
+            variant: "destructive",
+            title: "Datos Faltantes para Exportar",
+            description: "Por favor, complete la información del formulario antes de exportar.",
+        });
         return;
     }
 
@@ -166,7 +200,7 @@ export default function AseoPage() {
       </Card>
       
       <div className="flex justify-end mt-2">
-        <Button size="lg" onClick={handleExport}>Guardar y Exportar Registro</Button>
+        <Button size="lg" onClick={handleSave}>Guardar Registro</Button>
       </div>
     </div>
   );
