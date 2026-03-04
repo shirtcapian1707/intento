@@ -24,6 +24,7 @@ import {
   Thermometer,
   Trash2,
   SprayCan,
+  FlaskConical,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -45,6 +46,7 @@ const auxiliaryNav = [
   { href: '/auxiliary/temperature', label: 'Temp. y Humedad', icon: Thermometer },
   { href: '/auxiliary/waste', label: 'Residuos', icon: Trash2 },
   { href: '/auxiliary/aseo', label: 'Aseo', icon: SprayCan },
+  { href: '/auxiliary/oxygen', label: 'Oxígeno', icon: FlaskConical },
 ];
 
 const driverNav = [
