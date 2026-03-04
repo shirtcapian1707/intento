@@ -45,11 +45,10 @@ service cloud.firestore {
     }
 
     /**
-     * Checks if the requesting user is a system administrator by checking for
-     * the existence of a document in the sentinel admin collection.
+     * Checks if the requesting user is a system administrator.
      */
     function isAdmin() {
-      return exists(/databases/$(database)/documents/system_roles_admin/$(request.auth.uid));
+      return getUserRole() == 'admin';
     }
 
     /**
@@ -189,7 +188,7 @@ service cloud.firestore {
      */
     match /users/{userId} {
       allow get: if isOwner(userId) || isAdmin();
-      allow list: if isAdmin() || (isSignedIn() && request.query.limit <= 1);
+      allow list: if isAdmin();
       allow create: if isOwner(userId) || isAdmin();
       allow update: if isExistingDoc() && (isOwner(userId) || isAdmin());
       allow delete: if isExistingDoc() && isAdmin();
