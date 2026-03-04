@@ -98,7 +98,7 @@ export default function DailyControlPage() {
       // Body
       const tabColumns = ['D','E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z','AA','AB','AC','AD','AE','AF','AG','AH'];
       const tamColumns = ['E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z','AA','AB','AC','AD','AE','AF','AG','AH','AI'];
-      const columns = isTam ? tamColumns : tamColumns;
+      const columns = isTam ? tamColumns : tabColumns;
       const column = columns[day - 1];
 
       if (column) {
