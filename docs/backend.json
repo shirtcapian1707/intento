@@ -1,0 +1,1320 @@
+{
+  "entities": {
+    "Role": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Role",
+      "type": "object",
+      "description": "Defines the different access roles within the SISTEMA DE GESTION VOM application, such as Administrator, Auxiliary, Driver, and Warehouse personnel.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the Role entity."
+        },
+        "name": {
+          "type": "string",
+          "description": "The name of the role (e.g., 'Administrator', 'Auxiliary', 'Driver', 'Warehouse')."
+        },
+        "description": {
+          "type": "string",
+          "description": "A detailed description of the role's responsibilities and permissions."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description"
+      ]
+    },
+    "User": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "User",
+      "type": "object",
+      "description": "Represents a user of the SISTEMA DE GESTION VOM system with their assigned role and personal information. Authentication is handled by an external system, therefore no password information is stored here.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the User entity."
+        },
+        "username": {
+          "type": "string",
+          "description": "A unique identifier for the user used for system access."
+        },
+        "email": {
+          "type": "string",
+          "description": "The user's email address.",
+          "format": "email"
+        },
+        "firstName": {
+          "type": "string",
+          "description": "The user's first name."
+        },
+        "lastName": {
+          "type": "string",
+          "description": "The user's last name."
+        },
+        "roleId": {
+          "type": "string",
+          "description": "Reference to the Role assigned to this user. (Relationship: Role 1:N User)"
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Indicates if the user account is currently active and can access the system."
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Timestamp when the user account was created.",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Timestamp when the user account was last updated.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "username",
+        "email",
+        "firstName",
+        "lastName",
+        "roleId",
+        "isActive",
+        "createdAt"
+      ]
+    },
+    "Vehicle": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Vehicle",
+      "type": "object",
+      "description": "Represents a vehicle managed by the system, including its type, unique card identifier, license plate, and assigned personnel.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the Vehicle entity."
+        },
+        "cardIdentifier": {
+          "type": "string",
+          "description": "A unique identifier for the vehicle card (e.g., 'TAB-1', 'TAM-2') used for quick identification."
+        },
+        "vehicleType": {
+          "type": "string",
+          "description": "The classification of the vehicle (e.g., 'TAB', 'TAM')."
+        },
+        "licensePlate": {
+          "type": "string",
+          "description": "The vehicle's official license plate number."
+        },
+        "assignedDriverId": {
+          "type": "string",
+          "description": "Reference to the User (Driver) currently assigned to operate this vehicle, if any. (Relationship: User 1:N Vehicle)"
+        },
+        "assignedAuxiliaryId": {
+          "type": "string",
+          "description": "Reference to the User (Auxiliary) currently assigned to this vehicle for operational tasks, if any. (Relationship: User 1:N Vehicle)"
+        },
+        "description": {
+          "type": "string",
+          "description": "A general description or additional notes about the vehicle."
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Indicates if the vehicle is currently active and in service."
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Timestamp when the vehicle record was created.",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Timestamp when the vehicle record was last updated.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "cardIdentifier",
+        "vehicleType",
+        "licensePlate",
+        "isActive",
+        "createdAt"
+      ]
+    },
+    "SupplyCategory": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "SupplyCategory",
+      "type": "object",
+      "description": "Categorizes different types of supplies used in the system, enabling organized inventory management (e.g., 'Dispositivos Medicos', 'Medicamentos', 'Varios', 'Reactivos').",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the SupplyCategory entity."
+        },
+        "name": {
+          "type": "string",
+          "description": "The name of the supply category."
+        },
+        "description": {
+          "type": "string",
+          "description": "A description of the types of items found within this category."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description"
+      ]
+    },
+    "SupplyItem": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "SupplyItem",
+      "type": "object",
+      "description": "Represents a specific type of supply item, detailing its characteristics independent of any particular lot or quantity.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the SupplyItem entity."
+        },
+        "name": {
+          "type": "string",
+          "description": "The common name of the supply item (e.g., 'Bandage', 'Pain Reliever')."
+        },
+        "description": {
+          "type": "string",
+          "description": "A detailed description of the supply item, including specifications or usage."
+        },
+        "supplyCategoryId": {
+          "type": "string",
+          "description": "Reference to the category this supply item belongs to. (Relationship: SupplyCategory 1:N SupplyItem)"
+        },
+        "unitOfMeasure": {
+          "type": "string",
+          "description": "The unit in which this item is typically measured (e.g., 'units', 'ml', 'grams', 'boxes')."
+        },
+        "reorderLevel": {
+          "type": "number",
+          "description": "The quantity level at which a reorder for this item should be triggered to maintain adequate stock."
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Timestamp when the supply item record was created.",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Timestamp when the supply item record was last updated.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "supplyCategoryId",
+        "unitOfMeasure",
+        "createdAt"
+      ]
+    },
+    "InventoryLot": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "InventoryLot",
+      "type": "object",
+      "description": "Represents a specific batch or lot of a supply item, tracking its initial and current quantity, expiration date, and status.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the InventoryLot entity."
+        },
+        "supplyItemId": {
+          "type": "string",
+          "description": "Reference to the specific supply item this lot belongs to. (Relationship: SupplyItem 1:N InventoryLot)"
+        },
+        "lotNumber": {
+          "type": "string",
+          "description": "The manufacturer's or internal lot number for this batch of supply items."
+        },
+        "expirationDate": {
+          "type": "string",
+          "description": "The expiration date of the supply items in this lot.",
+          "format": "date"
+        },
+        "initialQuantity": {
+          "type": "number",
+          "description": "The original quantity of items in this lot upon receipt or creation."
+        },
+        "currentQuantity": {
+          "type": "number",
+          "description": "The current remaining quantity of items in this lot."
+        },
+        "status": {
+          "type": "string",
+          "description": "The current status of the lot (e.g., 'In Stock', 'Expired', 'Removed')."
+        },
+        "warehouseLocation": {
+          "type": "string",
+          "description": "Specific location within the warehouse or storage area where this lot is stored."
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Timestamp when the inventory lot record was created.",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Timestamp when the inventory lot record was last updated.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "supplyItemId",
+        "lotNumber",
+        "expirationDate",
+        "initialQuantity",
+        "currentQuantity",
+        "status",
+        "createdAt"
+      ]
+    },
+    "DailySupplyUsage": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "DailySupplyUsage",
+      "type": "object",
+      "description": "Records the daily consumption, status checks ('OK'/'FALTANTE'), or removal of supply items by Auxiliary personnel, often linked to a specific vehicle.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the DailySupplyUsage entity."
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "description": "Reference to the specific inventory lot from which items were used, removed, or checked. (Relationship: InventoryLot 1:N DailySupplyUsage)"
+        },
+        "quantityUsed": {
+          "type": "number",
+          "description": "The quantity of items used or removed from this lot on this date. Can be 0 if only a status check was performed."
+        },
+        "usageDate": {
+          "type": "string",
+          "description": "The date on which the supply items were used, removed, or their status was recorded.",
+          "format": "date"
+        },
+        "auxiliaryUserId": {
+          "type": "string",
+          "description": "Reference to the Auxiliary user who recorded this usage or status. (Relationship: User 1:N DailySupplyUsage)"
+        },
+        "vehicleId": {
+          "type": "string",
+          "description": "Reference to the vehicle associated with this supply usage or check. (Relationship: Vehicle 1:N DailySupplyUsage)"
+        },
+        "statusIndicator": {
+          "type": "string",
+          "description": "Indicates the status of the item during the check ('OK', 'FALTANTE', 'EXPIRED', 'REMOVED')."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Any additional notes or observations regarding the supply usage or status."
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Timestamp when the daily supply usage record was created.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "inventoryLotId",
+        "quantityUsed",
+        "usageDate",
+        "auxiliaryUserId",
+        "vehicleId",
+        "statusIndicator",
+        "createdAt"
+      ]
+    },
+    "ChecklistType": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "ChecklistType",
+      "type": "object",
+      "description": "Defines a template for various operational or biomedical checklists performed by Auxiliary personnel (e.g., daily equipment checks, temperature monitoring).",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the ChecklistType entity."
+        },
+        "name": {
+          "type": "string",
+          "description": "The name of the checklist type (e.g., 'Biomedical Equipment Check', 'Temperature Monitoring')."
+        },
+        "description": {
+          "type": "string",
+          "description": "A description of the purpose and scope of this checklist."
+        },
+        "appliesToVehicleTypes": {
+          "type": "array",
+          "description": "An array of vehicle types (e.g., 'TAB', 'TAM', 'ALL') to which this checklist applies.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "appliesToUserRoleIds": {
+          "type": "array",
+          "description": "An array of Role IDs indicating which user roles are permitted or responsible for completing this checklist. (Relationship: Role N:N ChecklistType)",
+          "items": {
+            "type": "string"
+          }
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Timestamp when the checklist type record was created.",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Timestamp when the checklist type record was last updated.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "appliesToVehicleTypes",
+        "appliesToUserRoleIds",
+        "createdAt"
+      ]
+    },
+    "ChecklistQuestion": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "ChecklistQuestion",
+      "type": "object",
+      "description": "Defines an individual question or item within a ChecklistType, including its expected answer format and alert conditions.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the ChecklistQuestion entity."
+        },
+        "checklistTypeId": {
+          "type": "string",
+          "description": "Reference to the ChecklistType this question belongs to. (Relationship: ChecklistType 1:N ChecklistQuestion)"
+        },
+        "questionText": {
+          "type": "string",
+          "description": "The actual text of the checklist question or item to be checked."
+        },
+        "answerType": {
+          "type": "string",
+          "description": "The expected data type of the answer (e.g., 'boolean', 'number', 'text', 'selection')."
+        },
+        "possibleAnswers": {
+          "type": "array",
+          "description": "An array of predefined possible answers for 'selection' type questions.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "minValue": {
+          "type": "number",
+          "description": "The minimum acceptable numeric value for 'number' type answers, if applicable (e.g., for temperature ranges)."
+        },
+        "maxValue": {
+          "type": "number",
+          "description": "The maximum acceptable numeric value for 'number' type answers, if applicable."
+        },
+        "alertConditionDescription": {
+          "type": "string",
+          "description": "A description of the condition that would trigger an alert for this question (e.g., 'Temperature > 25C', 'Oxygen Level < 50%')."
+        },
+        "order": {
+          "type": "number",
+          "description": "The display order of this question within its checklist type."
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Timestamp when the checklist question record was created.",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Timestamp when the checklist question record was last updated.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "checklistTypeId",
+        "questionText",
+        "answerType",
+        "order",
+        "createdAt"
+      ]
+    },
+    "DailyChecklist": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "DailyChecklist",
+      "type": "object",
+      "description": "An instance of a completed or in-progress checklist for a specific vehicle, performed by an Auxiliary user on a given date.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the DailyChecklist entity."
+        },
+        "checklistTypeId": {
+          "type": "string",
+          "description": "Reference to the ChecklistType this instance is based on. (Relationship: ChecklistType 1:N DailyChecklist)"
+        },
+        "vehicleId": {
+          "type": "string",
+          "description": "Reference to the vehicle for which this checklist was performed. (Relationship: Vehicle 1:N DailyChecklist)"
+        },
+        "auxiliaryUserId": {
+          "type": "string",
+          "description": "Reference to the Auxiliary user who performed this checklist. (Relationship: User 1:N DailyChecklist)"
+        },
+        "datePerformed": {
+          "type": "string",
+          "description": "The date on which the checklist was performed.",
+          "format": "date"
+        },
+        "isCompleted": {
+          "type": "boolean",
+          "description": "Indicates if the checklist has been fully completed and submitted."
+        },
+        "overallObservations": {
+          "type": "string",
+          "description": "General observations or free-text notes for the entire checklist, which can be used as input for AI summaries."
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Timestamp when the daily checklist record was created.",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Timestamp when the daily checklist record was last updated.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "checklistTypeId",
+        "vehicleId",
+        "auxiliaryUserId",
+        "datePerformed",
+        "isCompleted",
+        "createdAt"
+      ]
+    },
+    "ChecklistAnswer": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "ChecklistAnswer",
+      "type": "object",
+      "description": "Records the specific answer given by an Auxiliary user to a ChecklistQuestion within a DailyChecklist instance.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the ChecklistAnswer entity."
+        },
+        "dailyChecklistId": {
+          "type": "string",
+          "description": "Reference to the DailyChecklist instance this answer belongs to. (Relationship: DailyChecklist 1:N ChecklistAnswer)"
+        },
+        "checklistQuestionId": {
+          "type": "string",
+          "description": "Reference to the ChecklistQuestion for which this answer was provided. (Relationship: ChecklistQuestion 1:N ChecklistAnswer)"
+        },
+        "answerValue": {
+          "type": "string",
+          "description": "The value of the answer provided (e.g., 'true', 'false', '22.5', 'Clean'). Stored as a string to accommodate various answer types."
+        },
+        "observations": {
+          "type": "string",
+          "description": "Specific free-text observations or additional details related to this particular answer or item."
+        },
+        "isAlertConditionTriggered": {
+          "type": "boolean",
+          "description": "Indicates if the provided answer triggered an alert condition based on the question's predefined criteria."
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Timestamp when the checklist answer record was created.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "dailyChecklistId",
+        "checklistQuestionId",
+        "answerValue",
+        "isAlertConditionTriggered",
+        "createdAt"
+      ]
+    },
+    "SupplyRequest": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "SupplyRequest",
+      "type": "object",
+      "description": "Records a request for supplies, typically initiated by Auxiliary personnel and managed by Warehouse personnel.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the SupplyRequest entity."
+        },
+        "requestedByUserId": {
+          "type": "string",
+          "description": "Reference to the Auxiliary user who initiated this supply request. (Relationship: User 1:N SupplyRequest)"
+        },
+        "processedByUserId": {
+          "type": "string",
+          "description": "Reference to the Warehouse user who processed this supply request, if it has been processed. (Relationship: User 1:N SupplyRequest)"
+        },
+        "vehicleId": {
+          "type": "string",
+          "description": "Reference to the vehicle for which the supplies are requested. (Relationship: Vehicle 1:N SupplyRequest)"
+        },
+        "requestDate": {
+          "type": "string",
+          "description": "The date and time when the supply request was submitted.",
+          "format": "date-time"
+        },
+        "processDate": {
+          "type": "string",
+          "description": "The date and time when the supply request was processed by warehouse personnel, if applicable.",
+          "format": "date-time"
+        },
+        "status": {
+          "type": "string",
+          "description": "The current status of the request (e.g., 'Pending', 'Ready', 'Fulfilled', 'Rejected')."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Any additional notes or instructions for the supply request."
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Timestamp when the supply request record was created.",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Timestamp when the supply request record was last updated.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "requestedByUserId",
+        "vehicleId",
+        "requestDate",
+        "status",
+        "createdAt"
+      ]
+    },
+    "SupplyRequestItem": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "SupplyRequestItem",
+      "type": "object",
+      "description": "Details a specific supply item and its requested/fulfilled quantity within a larger supply request.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the SupplyRequestItem entity."
+        },
+        "supplyRequestId": {
+          "type": "string",
+          "description": "Reference to the parent SupplyRequest this item belongs to. (Relationship: SupplyRequest 1:N SupplyRequestItem)"
+        },
+        "supplyItemId": {
+          "type": "string",
+          "description": "Reference to the specific supply item being requested. (Relationship: SupplyItem 1:N SupplyRequestItem)"
+        },
+        "requestedQuantity": {
+          "type": "number",
+          "description": "The quantity of the item requested by the Auxiliary user."
+        },
+        "fulfilledQuantity": {
+          "type": "number",
+          "description": "The actual quantity of the item provided by the warehouse, which may differ from the requested quantity."
+        },
+        "itemStatus": {
+          "type": "string",
+          "description": "The status of this specific item in the request (e.g., 'Requested', 'Fulfilled', 'Partially Fulfilled', 'Unavailable')."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Any notes specific to this requested item, such as alternatives provided or reasons for unavailability."
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Timestamp when the supply request item record was created.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "supplyRequestId",
+        "supplyItemId",
+        "requestedQuantity",
+        "createdAt"
+      ]
+    },
+    "InspectionType": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "InspectionType",
+      "type": "object",
+      "description": "Defines a template for various types of vehicle inspections, such as daily driver inspections, including what vehicles and roles it applies to.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the InspectionType entity."
+        },
+        "name": {
+          "type": "string",
+          "description": "The name of the inspection type (e.g., 'Daily Vehicle Inspection')."
+        },
+        "description": {
+          "type": "string",
+          "description": "A description of the purpose and scope of this inspection type."
+        },
+        "appliesToVehicleTypes": {
+          "type": "array",
+          "description": "An array of vehicle types (e.g., 'TAB', 'TAM', 'ALL') to which this inspection applies.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "appliesToUserRoleIds": {
+          "type": "array",
+          "description": "An array of Role IDs indicating which user roles are permitted or responsible for completing this inspection. (Relationship: Role N:N InspectionType)",
+          "items": {
+            "type": "string"
+          }
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Timestamp when the inspection type record was created.",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Timestamp when the inspection type record was last updated.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "appliesToVehicleTypes",
+        "appliesToUserRoleIds",
+        "createdAt"
+      ]
+    },
+    "InspectionQuestion": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "InspectionQuestion",
+      "type": "object",
+      "description": "Defines an individual question or item within an InspectionType, categorized for comprehensive checks.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the InspectionQuestion entity."
+        },
+        "inspectionTypeId": {
+          "type": "string",
+          "description": "Reference to the InspectionType this question belongs to. (Relationship: InspectionType 1:N InspectionQuestion)"
+        },
+        "questionText": {
+          "type": "string",
+          "description": "The actual text of the inspection question or item to be checked (e.g., 'Headlights functioning?')."
+        },
+        "answerType": {
+          "type": "string",
+          "description": "The expected data type of the answer (e.g., 'boolean' for pass/fail, 'text' for observations, 'number' for readings)."
+        },
+        "category": {
+          "type": "string",
+          "description": "The category of the inspection item (e.g., 'Lights', 'Cabin', 'Fluids', 'Engine', 'Tires', 'Safety Equipment')."
+        },
+        "order": {
+          "type": "number",
+          "description": "The display order of this question within its inspection type."
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Timestamp when the inspection question record was created.",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Timestamp when the inspection question record was last updated.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "inspectionTypeId",
+        "questionText",
+        "answerType",
+        "category",
+        "order",
+        "createdAt"
+      ]
+    },
+    "DailyVehicleInspection": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "DailyVehicleInspection",
+      "type": "object",
+      "description": "An instance of a completed or in-progress vehicle inspection performed by a Driver for a specific vehicle on a given date.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the DailyVehicleInspection entity."
+        },
+        "inspectionTypeId": {
+          "type": "string",
+          "description": "Reference to the InspectionType this instance is based on. (Relationship: InspectionType 1:N DailyVehicleInspection)"
+        },
+        "vehicleId": {
+          "type": "string",
+          "description": "Reference to the vehicle that was inspected. (Relationship: Vehicle 1:N DailyVehicleInspection)"
+        },
+        "driverUserId": {
+          "type": "string",
+          "description": "Reference to the Driver user who performed this inspection. (Relationship: User 1:N DailyVehicleInspection)"
+        },
+        "inspectionDate": {
+          "type": "string",
+          "description": "The date on which the vehicle inspection was performed.",
+          "format": "date"
+        },
+        "odometerReading": {
+          "type": "number",
+          "description": "The odometer reading of the vehicle at the time of inspection."
+        },
+        "fuelLevel": {
+          "type": "number",
+          "description": "The fuel level of the vehicle at the time of inspection (e.g., as a percentage or in liters)."
+        },
+        "isCompleted": {
+          "type": "boolean",
+          "description": "Indicates if the vehicle inspection has been fully completed and submitted."
+        },
+        "overallObservations": {
+          "type": "string",
+          "description": "General observations or free-text notes for the entire vehicle inspection, serving as input for AI summaries."
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Timestamp when the daily vehicle inspection record was created.",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Timestamp when the daily vehicle inspection record was last updated.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "inspectionTypeId",
+        "vehicleId",
+        "driverUserId",
+        "inspectionDate",
+        "isCompleted",
+        "createdAt"
+      ]
+    },
+    "InspectionAnswer": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "InspectionAnswer",
+      "type": "object",
+      "description": "Records the specific answer given by a Driver to an InspectionQuestion within a DailyVehicleInspection instance.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the InspectionAnswer entity."
+        },
+        "dailyVehicleInspectionId": {
+          "type": "string",
+          "description": "Reference to the DailyVehicleInspection instance this answer belongs to. (Relationship: DailyVehicleInspection 1:N InspectionAnswer)"
+        },
+        "inspectionQuestionId": {
+          "type": "string",
+          "description": "Reference to the InspectionQuestion for which this answer was provided. (Relationship: InspectionQuestion 1:N InspectionAnswer)"
+        },
+        "answerValue": {
+          "type": "string",
+          "description": "The value of the answer provided (e.g., 'true' for functioning, 'false' for not, or 'OK'). Stored as a string to accommodate various answer types."
+        },
+        "observations": {
+          "type": "string",
+          "description": "Specific free-text observations or additional details related to this particular answer or item."
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Timestamp when the inspection answer record was created.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "dailyVehicleInspectionId",
+        "inspectionQuestionId",
+        "answerValue",
+        "createdAt"
+      ]
+    },
+    "InspectionPhoto": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "InspectionPhoto",
+      "type": "object",
+      "description": "Stores references to photos uploaded by drivers as supporting documentation for a daily vehicle inspection.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the InspectionPhoto entity."
+        },
+        "dailyVehicleInspectionId": {
+          "type": "string",
+          "description": "Reference to the DailyVehicleInspection this photo is associated with. (Relationship: DailyVehicleInspection 1:N InspectionPhoto)"
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "The URL or path to the stored photo file.",
+          "format": "uri"
+        },
+        "description": {
+          "type": "string",
+          "description": "A description or caption for the photo, explaining its context within the inspection."
+        },
+        "uploadedAt": {
+          "type": "string",
+          "description": "Timestamp when the photo was uploaded.",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Timestamp when the inspection photo record was created.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "dailyVehicleInspectionId",
+        "photoUrl",
+        "uploadedAt",
+        "createdAt"
+      ]
+    },
+    "ReportTemplate": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "ReportTemplate",
+      "type": "object",
+      "description": "Stores information about pre-configured Excel report templates used for dynamic data export from the application.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the ReportTemplate entity."
+        },
+        "name": {
+          "type": "string",
+          "description": "The name of the report template (e.g., 'Daily Inventory Summary', 'Driver Inspection Log')."
+        },
+        "description": {
+          "type": "string",
+          "description": "A description of what data this report template covers and its purpose."
+        },
+        "templateStoragePath": {
+          "type": "string",
+          "description": "The URI or identifier for the actual template file (e.g., Excel .xlsx) stored in the application's file system or cloud storage.",
+          "format": "uri"
+        },
+        "reportType": {
+          "type": "string",
+          "description": "The category or type of data this template is designed to report on (e.g., 'InventoryDailySummary', 'BiomedicalChecksReport', 'DriverInspectionReport')."
+        },
+        "applicableUserRoleIds": {
+          "type": "array",
+          "description": "An array of Role IDs indicating which user roles are permitted to generate reports using this template. (Relationship: Role N:N ReportTemplate)",
+          "items": {
+            "type": "string"
+          }
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Timestamp when the report template record was created.",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Timestamp when the report template record was last updated.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "templateStoragePath",
+        "reportType",
+        "applicableUserRoleIds",
+        "createdAt"
+      ]
+    }
+  },
+  "auth": {
+    "providers": [
+      "password",
+      "anonymous"
+    ]
+  },
+  "firestore": {
+    "structure": [
+      {
+        "path": "/system_roles_admin/{adminUserId}",
+        "definition": {
+          "entityName": "User",
+          "schema": {
+            "$ref": "#/backend/entities/User"
+          },
+          "description": "A sentinel collection to identify system administrators. The existence of a document at `/system_roles_admin/{adminUserId}` grants administrative privileges to the user with `adminUserId`. This provides a simple, direct DBAC mechanism for administrative authorization checks in security rules.",
+          "params": [
+            {
+              "name": "adminUserId",
+              "description": "The unique identifier of the user who is a system administrator."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/roles/{roleId}",
+        "definition": {
+          "entityName": "Role",
+          "schema": {
+            "$ref": "#/backend/entities/Role"
+          },
+          "description": "Stores definitions of different roles within the system. These are global reference documents. Readable by all authenticated users, writable only by system administrators.",
+          "params": [
+            {
+              "name": "roleId",
+              "description": "The unique identifier of the role."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/users/{userId}",
+        "definition": {
+          "entityName": "User",
+          "schema": {
+            "$ref": "#/backend/entities/User"
+          },
+          "description": "Stores individual user profiles and their assigned roles. Users can read and update their own profile. Writable by system administrators. The `roleId` field on this document is crucial for role-based access checks.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique identifier of the user, corresponding to `request.auth.uid`."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/vehicles/{vehicleId}",
+        "definition": {
+          "entityName": "Vehicle",
+          "schema": {
+            "$ref": "#/backend/entities/Vehicle"
+          },
+          "description": "Stores information about vehicles. Readable by all authenticated users for lookup, writable only by system administrators. `assignedDriverId` and `assignedAuxiliaryId` are stored directly on the document for easy reference.",
+          "params": [
+            {
+              "name": "vehicleId",
+              "description": "The unique identifier of the vehicle."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/supply_categories/{categoryId}",
+        "definition": {
+          "entityName": "SupplyCategory",
+          "schema": {
+            "$ref": "#/backend/entities/SupplyCategory"
+          },
+          "description": "Reference data for organizing supply items into categories. Readable by all authenticated users, writable only by system administrators.",
+          "params": [
+            {
+              "name": "categoryId",
+              "description": "The unique identifier for the supply category."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/supply_items/{itemId}",
+        "definition": {
+          "entityName": "SupplyItem",
+          "schema": {
+            "$ref": "#/backend/entities/SupplyItem"
+          },
+          "description": "Reference data for specific types of supply items. Readable by all authenticated users, writable only by system administrators.",
+          "params": [
+            {
+              "name": "itemId",
+              "description": "The unique identifier for the supply item."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/inventory_lots/{lotId}",
+        "definition": {
+          "entityName": "InventoryLot",
+          "schema": {
+            "$ref": "#/backend/entities/InventoryLot"
+          },
+          "description": "Tracks specific batches or lots of supply items. Readable by Auxiliary and Warehouse roles, writable only by Warehouse personnel. The `currentQuantity` and `status` fields are key for inventory management.",
+          "params": [
+            {
+              "name": "lotId",
+              "description": "The unique identifier for the inventory lot."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/daily_supply_usage/{usageId}",
+        "definition": {
+          "entityName": "DailySupplyUsage",
+          "schema": {
+            "$ref": "#/backend/entities/DailySupplyUsage"
+          },
+          "description": "Records daily consumption or status checks of supply items by Auxiliary personnel. Includes `auxiliaryUserId` and `vehicleId` fields directly on the document, enabling authorization independence. Auxiliary users can create and read their own records, Warehouse personnel can read all, and system administrators can CRUD all.",
+          "params": [
+            {
+              "name": "usageId",
+              "description": "The unique identifier for the daily supply usage record."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/checklist_types/{checklistTypeId}",
+        "definition": {
+          "entityName": "ChecklistType",
+          "schema": {
+            "$ref": "#/backend/entities/ChecklistType"
+          },
+          "description": "Templates defining various biomedical and operational checklists. Readable by Auxiliary users and system administrators, writable only by system administrators.",
+          "params": [
+            {
+              "name": "checklistTypeId",
+              "description": "The unique identifier for the checklist type."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/checklist_types/{checklistTypeId}/questions/{questionId}",
+        "definition": {
+          "entityName": "ChecklistQuestion",
+          "schema": {
+            "$ref": "#/backend/entities/ChecklistQuestion"
+          },
+          "description": "Defines individual questions or items within a specific ChecklistType. Readable by Auxiliary users and system administrators, writable only by system administrators.",
+          "params": [
+            {
+              "name": "checklistTypeId",
+              "description": "The unique identifier of the parent checklist type."
+            },
+            {
+              "name": "questionId",
+              "description": "The unique identifier for the checklist question."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/daily_checklists/{dailyChecklistId}",
+        "definition": {
+          "entityName": "DailyChecklist",
+          "schema": {
+            "$ref": "#/backend/entities/DailyChecklist"
+          },
+          "description": "Instances of completed or in-progress checklists performed by Auxiliary personnel. Includes `auxiliaryUserId` and `vehicleId` fields directly on the document, enabling authorization independence. Auxiliary users can create and read their own checklists, and system administrators can CRUD all.",
+          "params": [
+            {
+              "name": "dailyChecklistId",
+              "description": "The unique identifier for the daily checklist instance."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/daily_checklists/{dailyChecklistId}/answers/{answerId}",
+        "definition": {
+          "entityName": "ChecklistAnswer",
+          "schema": {
+            "$ref": "#/backend/entities/ChecklistAnswer"
+          },
+          "description": "Records the specific answers given to ChecklistQuestions within a DailyChecklist instance. Includes denormalized `auxiliaryUserId` and `vehicleId` from the parent `DailyChecklist` document for authorization independence. Auxiliary users can create and read their own answers, and system administrators can CRUD all.",
+          "params": [
+            {
+              "name": "dailyChecklistId",
+              "description": "The unique identifier of the parent daily checklist instance."
+            },
+            {
+              "name": "answerId",
+              "description": "The unique identifier for the checklist answer."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/supply_requests/{requestId}",
+        "definition": {
+          "entityName": "SupplyRequest",
+          "schema": {
+            "$ref": "#/backend/entities/SupplyRequest"
+          },
+          "description": "Records requests for supplies initiated by Auxiliary personnel. Includes `requestedByUserId` and `vehicleId` fields directly on the document, enabling authorization independence. Auxiliary users can create and read their own requests, Warehouse personnel can read and update all requests, and system administrators can CRUD all.",
+          "params": [
+            {
+              "name": "requestId",
+              "description": "The unique identifier for the supply request."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/supply_requests/{requestId}/items/{itemId}",
+        "definition": {
+          "entityName": "SupplyRequestItem",
+          "schema": {
+            "$ref": "#/backend/entities/SupplyRequestItem"
+          },
+          "description": "Details individual supply items within a SupplyRequest. Includes denormalized `requestedByUserId` and `vehicleId` from the parent `SupplyRequest` document for authorization independence. Auxiliary users can create and read their own requested items, Warehouse personnel can read and update all requested items, and system administrators can CRUD all.",
+          "params": [
+            {
+              "name": "requestId",
+              "description": "The unique identifier of the parent supply request."
+            },
+            {
+              "name": "itemId",
+              "description": "The unique identifier for the supply request item."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/inspection_types/{inspectionTypeId}",
+        "definition": {
+          "entityName": "InspectionType",
+          "schema": {
+            "$ref": "#/backend/entities/InspectionType"
+          },
+          "description": "Templates defining various vehicle inspection checklists. Readable by Driver users and system administrators, writable only by system administrators.",
+          "params": [
+            {
+              "name": "inspectionTypeId",
+              "description": "The unique identifier for the inspection type."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/inspection_types/{inspectionTypeId}/questions/{questionId}",
+        "definition": {
+          "entityName": "InspectionQuestion",
+          "schema": {
+            "$ref": "#/backend/entities/InspectionQuestion"
+          },
+          "description": "Defines individual questions or items within a specific InspectionType. Readable by Driver users and system administrators, writable only by system administrators.",
+          "params": [
+            {
+              "name": "inspectionTypeId",
+              "description": "The unique identifier of the parent inspection type."
+            },
+            {
+              "name": "questionId",
+              "description": "The unique identifier for the inspection question."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/daily_vehicle_inspections/{inspectionId}",
+        "definition": {
+          "entityName": "DailyVehicleInspection",
+          "schema": {
+            "$ref": "#/backend/entities/DailyVehicleInspection"
+          },
+          "description": "Instances of completed or in-progress vehicle inspections performed by Drivers. Includes `driverUserId` and `vehicleId` fields directly on the document, enabling authorization independence. Drivers can create and read their own inspections, and system administrators can CRUD all.",
+          "params": [
+            {
+              "name": "inspectionId",
+              "description": "The unique identifier for the daily vehicle inspection instance."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/daily_vehicle_inspections/{inspectionId}/answers/{answerId}",
+        "definition": {
+          "entityName": "InspectionAnswer",
+          "schema": {
+            "$ref": "#/backend/entities/InspectionAnswer"
+          },
+          "description": "Records the specific answers given to InspectionQuestions within a DailyVehicleInspection instance. Includes denormalized `driverUserId` and `vehicleId` from the parent `DailyVehicleInspection` document for authorization independence. Drivers can create and read their own answers, and system administrators can CRUD all.",
+          "params": [
+            {
+              "name": "inspectionId",
+              "description": "The unique identifier of the parent daily vehicle inspection instance."
+            },
+            {
+              "name": "answerId",
+              "description": "The unique identifier for the inspection answer."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/daily_vehicle_inspections/{inspectionId}/photos/{photoId}",
+        "definition": {
+          "entityName": "InspectionPhoto",
+          "schema": {
+            "$ref": "#/backend/entities/InspectionPhoto"
+          },
+          "description": "Stores references to photos uploaded by drivers as supporting documentation for a daily vehicle inspection. Includes denormalized `driverUserId` and `vehicleId` from the parent `DailyVehicleInspection` document for authorization independence. Drivers can create and read their own photos, and system administrators can CRUD all.",
+          "params": [
+            {
+              "name": "inspectionId",
+              "description": "The unique identifier of the parent daily vehicle inspection instance."
+            },
+            {
+              "name": "photoId",
+              "description": "The unique identifier for the inspection photo."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/report_templates/{templateId}",
+        "definition": {
+          "entityName": "ReportTemplate",
+          "schema": {
+            "$ref": "#/backend/entities/ReportTemplate"
+          },
+          "description": "Stores information about pre-configured Excel report templates. These are global reference documents. Readable by users whose role is listed in `applicableUserRoleIds` (which can be checked by querying the `User`'s role), writable only by system administrators.",
+          "params": [
+            {
+              "name": "templateId",
+              "description": "The unique identifier for the report template."
+            }
+          ]
+        }
+      }
+    ],
+    "reasoning": "The Firestore structure is designed to adhere strictly to the CORE DESIGN PRINCIPLES and DESIGN STRATEGY MANDATES, prioritizing Authorization Independence, Structural Segregation, and robust DBAC (Database Access Control). To achieve this, a combination of top-level collections for core entities and hierarchical subcollections for related, owned data is employed.\n\n**Authorization Independence via Denormalization (Mandate A):**\nThis is a critical aspect of the design. For subcollections where access permission inherently depends on attributes of their parent document, the relevant authorization context from the parent is explicitly denormalized into each child document. This eliminates the need for `get()` calls in security rules to check parent data, preventing breaks in atomic operations (transactions/batches) and simplifying rule debugging. Specific examples of this denormalization include:\n*   **ChecklistAnswer:** Each answer document will contain `auxiliaryUserId` and `vehicleId` directly copied from its parent `DailyChecklist` document. This allows rules to verify that `request.auth.uid` matches `auxiliaryUserId` without performing a `get()` on the parent `DailyChecklist` document.\n*   **SupplyRequestItem:** Each item document will contain `requestedByUserId` and `vehicleId` copied from its parent `SupplyRequest` document, enabling direct authorization checks for Auxiliary and Warehouse personnel.\n*   **InspectionAnswer:** Each answer document will contain `driverUserId` and `vehicleId` copied from its parent `DailyVehicleInspection` document, securing access for drivers.\n*   **InspectionPhoto:** Each photo document will contain `driverUserId` and `vehicleId` copied from its parent `DailyVehicleInspection` document, securing access for drivers.\n\n**Structural Segregation for Homogeneous Security Posture (Mandate B):**\nCollections are designed such that all documents within them share a similar security posture. For instance, reference data like `roles`, `supply_categories`, `supply_items`, `checklist_types`, and `inspection_types` are in top-level collections, generally readable by relevant authenticated users and writable only by system administrators. User-specific operational data (e.g., `daily_supply_usage`, `daily_checklists`, `daily_vehicle_inspections`) are also top-level but include `ownerId` (`auxiliaryUserId` or `driverUserId`) to clearly delineate ownership. This avoids mixing data with disparate access needs in the same collection, simplifying rule logic significantly.\n\n**DBAC and QAPs (Query-Authorized-Paths) (Mandates C & D):**\n*   **Global Roles (DBAC):** System administrator roles are managed using an 'existence over content' approach in a dedicated collection: `/system_roles_admin/{userId}`. The presence of a document at this path for a given `userId` grants administrative privileges. This allows for simple, efficient, and atomic checks for administrative access in security rules without complex lookups.\n*   **Path-Based Ownership:** For user-owned operational data, documents consistently embed the `userId` of the owner (e.g., `auxiliaryUserId`, `driverUserId`). This directly supports secure `list` operations (QAPs). Security rules can easily enforce `allow read, write: if request.auth.uid == resource.data.auxiliaryUserId;`, ensuring users can only access their own records while allowing broader access for authorized roles (like Warehouse or Admin) via checks against the `/system_roles_admin` collection. This prevents rules from acting as filters, as the structure inherently dictates which data a user is authorized to query.\n*   **Consistency and Clarity:** All wildcards are descriptive (e.g., `{userId}`, `{vehicleId}`), and authorization fields are named consistently (e.g., `auxiliaryUserId`, `driverUserId`, `requestedByUserId`). State is explicitly modeled with `status` fields where applicable. This radical consistency enhances debuggability and predictability of data access patterns."
+  }
+}

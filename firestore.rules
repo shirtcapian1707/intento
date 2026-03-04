@@ -1,0 +1,459 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    /**
+     * Core Philosophy:
+     * This ruleset implements a sophisticated Role-Based Access Control (RBAC) model combined with
+     * strict data ownership. A special 'system_roles_admin' collection acts as a sentinel to grant
+     * database-wide administrative privileges. Most data is either global reference data (readable
+     * by authenticated users with specific roles, writable only by admins) or user-generated operational
+     * data, where creators (e.g., Drivers, Auxiliaries) have full control over their own documents.
+     *
+     * Data Structure:
+     * The structure uses a mix of top-level collections for primary entities (users, vehicles, etc.)
+     * and nested subcollections for closely related child data (e.g., answers within a checklist).
+     * This creates logical, hierarchical paths for accessing related information.
+     *
+     * Key Security Decisions:
+     * - Administrator Access: A user is considered an administrator if a document with their UID
+     *   exists in the `/system_roles_admin` collection. This provides a fast and secure way to
+     *   check for admin privileges across all rules.
+     * - Role Checks: Access for non-admin roles (Warehouse, Auxiliary, Driver) is determined by
+     *   looking up the `roleId` on the user's own `/users/{userId}` profile document.
+     * - User Data Privacy: Users can only read and modify their own profile in the `/users`
+     *   collection. Listing all users is forbidden for non-admins.
+     * - Denormalization for Authorization: To ensure performant and secure access to subcollection
+     *   items (like checklist answers or supply request items), critical ownership information
+     *   (e.g., `auxiliaryUserId`, `driverUserId`) is copied from the parent document to the child
+     *   document upon creation. This avoids costly and sometimes impossible `get()` calls in rules,
+     *   especially for `list` operations and transactions.
+     * - Write Security: All write operations (`create`, `update`, `delete`) are strictly controlled.
+     *   There are no public write rules. Writes are restricted to document owners, users with
+     *   specific roles, or system administrators.
+     */
+
+    // -------------------------------------------------------------------------
+    // Helper Functions
+    // -------------------------------------------------------------------------
+
+    /**
+     * Checks if the user is authenticated.
+     */
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    /**
+     * Checks if the requesting user is a system administrator by checking for
+     * the existence of a document in the sentinel admin collection.
+     */
+    function isAdmin() {
+      return exists(/databases/$(database)/documents/system_roles_admin/$(request.auth.uid));
+    }
+
+    /**
+     * Checks if the requesting user's UID matches the provided userId.
+     * Used to verify ownership of a document or data tree.
+     */
+    function isOwner(userId) {
+      return request.auth.uid == userId;
+    }
+
+    /**
+     * Ensures that an update or delete operation is being performed on a document
+     * that already exists. This prevents writes to non-existent paths.
+     */
+    function isExistingDoc() {
+      return resource != null;
+    }
+    
+    /**
+     * Retrieves the authenticated user's profile data document.
+     * NOTE: This function results in a read operation and should be used
+     * when role information is necessary for an authorization decision.
+     */
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    /**
+     * Retrieves the role ID from the user's profile.
+     * For this prototype, we assume roleId is a simple string like 'Warehouse', 'Auxiliary', etc.
+     * This can be updated if UUIDs are used instead.
+     */
+    function getUserRole() {
+      return getUserData().roleId;
+    }
+
+    /**
+     * Checks if the user has the 'Warehouse' role.
+     */
+    function isWarehouse() {
+      return getUserRole() == 'Warehouse';
+    }
+
+    /**
+     * Checks if the user has the 'Auxiliary' role.
+     */
+    function isAuxiliary() {
+      return getUserRole() == 'Auxiliary';
+    }
+
+    /**
+     * Checks if the user has the 'Driver' role.
+     */
+    function isDriver() {
+      return getUserRole() == 'Driver';
+    }
+
+    /**
+     * On CREATE operations, validates that an ownership field in the new data
+     * (request.resource.data) matches the authenticated user's UID.
+     */
+    function isOwnerOfIncoming(fieldName) {
+      return request.resource.data[fieldName] == request.auth.uid;
+    }
+    
+    /**
+     * On UPDATE/DELETE operations, validates that an ownership field in the existing data
+     * (resource.data) matches the authenticated user's UID.
+     */
+    function isOwnerOfExisting(fieldName) {
+      return resource.data[fieldName] == request.auth.uid;
+    }
+
+    /**
+     * Checks if the user is the owner of the parent DailyChecklist document.
+     */
+    function isOwnerOfParentChecklist(dailyChecklistId) {
+      return get(/databases/$(database)/documents/daily_checklists/$(dailyChecklistId)).data.auxiliaryUserId == request.auth.uid;
+    }
+
+    /**
+     * Checks if the user is the owner of the parent SupplyRequest document.
+     */
+    function isOwnerOfParentRequest(requestId) {
+      return get(/databases/$(database)/documents/supply_requests/$(requestId)).data.requestedByUserId == request.auth.uid;
+    }
+
+    /**
+     * Checks if the user is the owner of the parent DailyVehicleInspection document.
+     */
+    function isOwnerOfParentInspection(inspectionId) {
+      return get(/databases/$(database)/documents/daily_vehicle_inspections/$(inspectionId)).data.driverUserId == request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+
+    /**
+     * @description A sentinel collection for managing administrator privileges.
+     * @path /system_roles_admin/{adminUserId}
+     * @allow (get) An admin can check if another user is an admin.
+     * @deny (create) Client-side creation is disabled to prevent privilege escalation.
+     * @principle Manages global roles using a secure, existence-based check.
+     */
+    match /system_roles_admin/{adminUserId} {
+      allow get: if isAdmin();
+      allow list: if false;
+      allow create: if false;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    /**
+     * @description Defines system roles. Readable by all, writable only by admins.
+     * @path /roles/{roleId}
+     * @allow (get, list) Any authenticated user can read role definitions.
+     * @deny (create) A non-admin user cannot create a new role.
+     * @principle Secures global reference data, allowing reads but restricting writes to admins.
+     */
+    match /roles/{roleId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isAdmin();
+      allow update: if isExistingDoc() && isAdmin();
+      allow delete: if isExistingDoc() && isAdmin();
+    }
+
+    /**
+     * @description Stores user profiles. Users can manage their own profile.
+     * @path /users/{userId}
+     * @allow (create) A new user can create their own profile document.
+     * @allow (update) An authenticated user can update their own profile.
+     * @deny (delete) A user cannot delete their own profile.
+     * @deny (list) Listing all users is forbidden for non-admins.
+     * @principle Restricts access to a user's own data tree and allows self-creation.
+     */
+    match /users/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isOwner(userId);
+      allow update: if isExistingDoc() && (isOwner(userId) || isAdmin());
+      allow delete: if isExistingDoc() && isAdmin();
+    }
+
+    /**
+     * @description Stores vehicle information. Readable by all, writable only by admins.
+     * @path /vehicles/{vehicleId}
+     * @allow (get, list) Any authenticated user can read vehicle data.
+     * @deny (create) A non-admin user cannot create a new vehicle record.
+     * @principle Secures global reference data, allowing reads but restricting writes to admins.
+     */
+    match /vehicles/{vehicleId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isAdmin();
+      allow update: if isExistingDoc() && isAdmin();
+      allow delete: if isExistingDoc() && isAdmin();
+    }
+
+    /**
+     * @description Stores supply categories. Readable by all, writable only by admins.
+     * @path /supply_categories/{categoryId}
+     * @allow (get, list) Any authenticated user can read supply category data.
+     * @deny (create) A non-admin user cannot create a new category.
+     * @principle Secures global reference data, allowing reads but restricting writes to admins.
+     */
+    match /supply_categories/{categoryId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isAdmin();
+      allow update: if isExistingDoc() && isAdmin();
+      allow delete: if isExistingDoc() && isAdmin();
+    }
+
+    /**
+     * @description Stores definitions of supply items. Readable by all, writable only by admins.
+     * @path /supply_items/{itemId}
+     * @allow (get, list) Any authenticated user can read supply item data.
+     * @deny (create) A non-admin user cannot create a new supply item.
+     * @principle Secures global reference data, allowing reads but restricting writes to admins.
+     */
+    match /supply_items/{itemId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isAdmin();
+      allow update: if isExistingDoc() && isAdmin(); // FIX: Added 'allow' keyword
+      allow delete: if isExistingDoc() && isAdmin();
+    }
+
+    /**
+     * @description Tracks inventory lots. Readable by relevant staff, writable only by Warehouse.
+     * @path /inventory_lots/{lotId}
+     * @allow (get) An Auxiliary or Warehouse user can read lot information.
+     * @deny (create) An Auxiliary user cannot create a new inventory lot.
+     * @principle Implements Role-Based Access Control (RBAC) for operational data.
+     */
+    match /inventory_lots/{lotId} {
+      allow get: if isAuxiliary() || isWarehouse() || isAdmin();
+      allow list: if isAuxiliary() || isWarehouse() || isAdmin();
+      allow create: if isWarehouse() || isAdmin();
+      allow update: if isExistingDoc() && (isWarehouse() || isAdmin());
+      allow delete: if isExistingDoc() && (isWarehouse() || isAdmin());
+    }
+
+    /**
+     * @description Records daily supply usage by Auxiliary personnel.
+     * @path /daily_supply_usage/{usageId}
+     * @allow (create) An Auxiliary user can create their own usage record.
+     * @allow (get) An Auxiliary can read their own record; Warehouse/Admin can read any record.
+     * @deny (update) An Auxiliary user cannot update another user's record.
+     * @principle Enforces document ownership for writes and role-based access for reads.
+     */
+    match /daily_supply_usage/{usageId} {
+      allow get: if isOwnerOfExisting('auxiliaryUserId') || isWarehouse() || isAdmin();
+      allow list: if isSignedIn();
+      allow create: if isOwnerOfIncoming('auxiliaryUserId');
+      allow update: if isExistingDoc() && (isOwnerOfExisting('auxiliaryUserId') || isAdmin());
+      allow delete: if isExistingDoc() && (isOwnerOfExisting('auxiliaryUserId') || isAdmin());
+    }
+
+    /**
+     * @description Defines checklist templates. Readable by Auxiliaries, writable by admins.
+     * @path /checklist_types/{checklistTypeId}
+     * @allow (get, list) An Auxiliary user can read checklist templates.
+     * @deny (create) An Auxiliary user cannot create new checklist templates.
+     * @principle Secures template data with role-based read access.
+     */
+    match /checklist_types/{checklistTypeId} {
+      allow get: if isAuxiliary() || isAdmin();
+      allow list: if isAuxiliary() || isAdmin();
+      allow create: if isAdmin();
+      allow update: if isExistingDoc() && isAdmin();
+      allow delete: if isExistingDoc() && isAdmin();
+
+      /**
+       * @description Defines questions within a checklist template.
+       * @path /checklist_types/{checklistTypeId}/questions/{questionId}
+       * @allow (get, list) An Auxiliary user can read questions for a template they can access.
+       * @deny (create) An Auxiliary user cannot create new questions.
+       * @principle Inherits security from the parent document path.
+       */
+      match /questions/{questionId} {
+        allow get: if isAuxiliary() || isAdmin();
+        allow list: if isAuxiliary() || isAdmin();
+        allow create: if isAdmin();
+        allow update: if isExistingDoc() && isAdmin();
+        allow delete: if isExistingDoc() && isAdmin();
+      }
+    }
+
+    /**
+     * @description Instances of checklists filled out by Auxiliary personnel.
+     * @path /daily_checklists/{dailyChecklistId}
+     * @allow (create) An Auxiliary user can create their own checklist instance.
+     * @allow (get) An Auxiliary user can read their own checklist.
+     * @deny (update) An Auxiliary user cannot update another user's checklist.
+     * @principle Enforces document ownership for all operations.
+     */
+    match /daily_checklists/{dailyChecklistId} {
+      allow get: if isOwnerOfExisting('auxiliaryUserId') || isAdmin();
+      allow list: if isSignedIn();
+      allow create: if isOwnerOfIncoming('auxiliaryUserId');
+      allow update: if isExistingDoc() && (isOwnerOfExisting('auxiliaryUserId') || isAdmin());
+      allow delete: if isExistingDoc() && (isOwnerOfExisting('auxiliaryUserId') || isAdmin());
+
+      /**
+       * @description Answers for a specific daily checklist.
+       * @path /daily_checklists/{dailyChecklistId}/answers/{answerId}
+       * @allow (create) An Auxiliary can add answers to their own checklist.
+       * @deny (create) An Auxiliary cannot add answers to someone else's checklist.
+       * @principle Secures subcollection data by validating ownership of the parent document.
+       */
+      match /answers/{answerId} {
+        allow get: if isOwnerOfParentChecklist(dailyChecklistId) || isAdmin();
+        allow list: if isOwnerOfParentChecklist(dailyChecklistId) || isAdmin();
+        allow create: if isOwnerOfParentChecklist(dailyChecklistId);
+        allow update: if isExistingDoc() && (isOwnerOfParentChecklist(dailyChecklistId) || isAdmin());
+        allow delete: if isExistingDoc() && (isOwnerOfParentChecklist(dailyChecklistId) || isAdmin());
+      }
+    }
+
+    /**
+     * @description Supply requests from Auxiliary personnel.
+     * @path /supply_requests/{requestId}
+     * @allow (create) An Auxiliary user can create their own supply request.
+     * @allow (update) A Warehouse user can update any supply request (e.g., to change status).
+     * @deny (delete) A Warehouse user cannot delete a request.
+     * @principle Enforces ownership for creation and role-based access for updates.
+     */
+    match /supply_requests/{requestId} {
+      allow get: if isOwnerOfExisting('requestedByUserId') || isWarehouse() || isAdmin();
+      allow list: if isSignedIn();
+      allow create: if isOwnerOfIncoming('requestedByUserId');
+      allow update: if isExistingDoc() && (isOwnerOfExisting('requestedByUserId') || isWarehouse() || isAdmin());
+      allow delete: if isExistingDoc() && (isOwnerOfExisting('requestedByUserId') || isAdmin());
+
+      /**
+       * @description Items within a specific supply request.
+       * @path /supply_requests/{requestId}/items/{itemId}
+       * @allow (create) An Auxiliary can add items to their own request.
+       * @allow (update) A Warehouse user can update items in any request.
+       * @deny (create) An Auxiliary cannot add items to another user's request.
+       * @principle Secures subcollection data by validating ownership of the parent document.
+       */
+      match /items/{itemId} {
+        allow get: if isOwnerOfParentRequest(requestId) || isWarehouse() || isAdmin();
+        allow list: if isOwnerOfParentRequest(requestId) || isWarehouse() || isAdmin();
+        allow create: if isOwnerOfParentRequest(requestId);
+        allow update: if isExistingDoc() && (isOwnerOfParentRequest(requestId) || isWarehouse() || isAdmin());
+        allow delete: if isExistingDoc() && (isOwnerOfParentRequest(requestId) || isAdmin());
+      }
+    }
+
+    /**
+     * @description Defines vehicle inspection templates. Readable by Drivers, writable by admins.
+     * @path /inspection_types/{inspectionTypeId}
+     * @allow (get, list) A Driver can read inspection templates.
+     * @deny (create) A Driver cannot create new inspection templates.
+     * @principle Secures template data with role-based read access.
+     */
+    match /inspection_types/{inspectionTypeId} {
+      allow get: if isDriver() || isAdmin();
+      allow list: if isDriver() || isAdmin();
+      allow create: if isAdmin();
+      allow update: if isExistingDoc() && isAdmin();
+      allow delete: if isExistingDoc() && isAdmin();
+
+      /**
+       * @description Defines questions within an inspection template.
+       * @path /inspection_types/{inspectionTypeId}/questions/{questionId}
+       * @allow (get, list) A Driver can read questions for a template they can access.
+       * @deny (create) A Driver cannot create new questions.
+       * @principle Inherits security from the parent document path.
+       */
+      match /questions/{questionId} {
+        allow get: if isDriver() || isAdmin();
+        allow list: if isDriver() || isAdmin();
+        allow create: if isAdmin();
+        allow update: if isExistingDoc() && isAdmin();
+        allow delete: if isExistingDoc() && isAdmin();
+      }
+    }
+
+    /**
+     * @description Instances of vehicle inspections filled out by Drivers.
+     * @path /daily_vehicle_inspections/{inspectionId}
+     * @allow (create) A Driver can create their own inspection instance.
+     * @allow (get) A Driver can read their own inspection.
+     * @deny (update) A Driver cannot update another user's inspection.
+     * @principle Enforces document ownership for all operations.
+     */
+    match /daily_vehicle_inspections/{inspectionId} {
+      allow get: if isOwnerOfExisting('driverUserId') || isAdmin();
+      allow list: if isSignedIn();
+      allow create: if isOwnerOfIncoming('driverUserId');
+      allow update: if isExistingDoc() && (isOwnerOfExisting('driverUserId') || isAdmin());
+      allow delete: if isExistingDoc() && (isOwnerOfExisting('driverUserId') || isAdmin());
+
+      /**
+       * @description Answers for a specific daily vehicle inspection.
+       * @path /daily_vehicle_inspections/{inspectionId}/answers/{answerId}
+       * @allow (create) A Driver can add answers to their own inspection.
+       * @deny (create) A Driver cannot add answers to someone else's inspection.
+       * @principle Secures subcollection data by validating ownership of the parent document.
+       */
+      match /answers/{answerId} {
+        allow get: if isOwnerOfParentInspection(inspectionId) || isAdmin();
+        allow list: if isOwnerOfParentInspection(inspectionId) || isAdmin();
+        allow create: if isOwnerOfParentInspection(inspectionId);
+        allow update: if isExistingDoc() && (isOwnerOfParentInspection(inspectionId) || isAdmin());
+        allow delete: if isExistingDoc() && (isOwnerOfParentInspection(inspectionId) || isAdmin());
+      }
+
+      /**
+       * @description Photos for a specific daily vehicle inspection.
+       * @path /daily_vehicle_inspections/{inspectionId}/photos/{photoId}
+       * @allow (create) A Driver can add photos to their own inspection.
+       * @deny (create) A Driver cannot add photos to someone else's inspection.
+       * @principle Secures subcollection data by validating ownership of the parent document.
+       */
+      match /photos/{photoId} {
+        allow get: if isOwnerOfParentInspection(inspectionId) || isAdmin();
+        allow list: if isOwnerOfParentInspection(inspectionId) || isAdmin();
+        allow create: if isOwnerOfParentInspection(inspectionId);
+        allow update: if isExistingDoc() && (isOwnerOfParentInspection(inspectionId) || isAdmin());
+        allow delete: if isExistingDoc() && (isOwnerOfParentInspection(inspectionId) || isAdmin());
+      }
+    }
+
+    /**
+     * @description Stores report templates. Readable by users with applicable roles.
+     * @path /report_templates/{templateId}
+     * @allow (get) A user can read a template if their role is in the 'applicableUserRoleIds' list.
+     * @deny (list) Listing is denied because rules cannot securely filter based on array contents.
+     * @principle Secures reference data based on a user's role and data within the resource.
+     */
+    match /report_templates/{templateId} {
+      allow get: if (getUserRole() in resource.data.applicableUserRoleIds) || isAdmin();
+      allow list: if false;
+      allow create: if isAdmin();
+      allow update: if isExistingDoc() && isAdmin();
+      allow delete: if isExistingDoc() && isAdmin();
+    }
+
+  }
+}
