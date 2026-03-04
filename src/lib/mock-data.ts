@@ -40,8 +40,9 @@ export const vehicles = [
 ];
 
 export const requests = [
-    { unit: "TAB-3", item: "MASCARILLA N95", quantity: 50, date: "2024-05-20", status: "Pendiente" },
-    { unit: "TAM-2", item: "AGUA DESTILADA", quantity: 10, date: "2024-05-20", status: "Pendiente" },
-    { unit: "TAB-1", item: "JERINGAS 5CC", quantity: 200, date: "2024-05-19", status: "Listo" },
-    { unit: "TAB-6", item: "GUANTES DE MANEJO", quantity: 100, date: "2024-05-18", status: "Entregado" },
+    { id: 'req-1', unit: "TAB-3", item: "MASCARILLA N95", category: "Dispositivo Médico", quantity: 10, date: "2024-05-20", status: "Pendiente", reason: "Consumo", lote: "L-789", invima: "INV-2021-12345", history: "HC-12345"},
+    { id: 'req-2', unit: "TAM-2", item: "AGUA DESTILADA", category: "Medicamento", quantity: 5, date: "2024-05-20", status: "Pendiente", reason: "Vencimiento", lote: "M-AD-02", invima: "INV-2022-54321", history: null },
+    { id: 'req-3', unit: "TAB-1", item: "JERINGAS 5CC", category: "Dispositivo Médico", quantity: 50, date: "2024-05-19", status: "Listo", reason: "Consumo", lote: "L-456", invima: "INV-2023-67890", history: "HC-67890" },
+    { id: 'req-4', unit: "TAB-6", item: "GUANTES DE MANEJO", category: "Dispositivo Médico", quantity: 20, date: "2024-05-18", status: "Entregado", reason: "Consumo", lote: "L-123", invima: "INV-2020-13579", history: "HC-11223" },
+    { id: 'req-5', unit: "TAM-2", item: "DIPIRONA", category: "Medicamento", quantity: 5, date: "2024-05-21", status: "Pendiente", reason: "Consumo", lote: "M-DP-03", invima: "INV-2024-24680", history: "HC-33445"},
 ];
