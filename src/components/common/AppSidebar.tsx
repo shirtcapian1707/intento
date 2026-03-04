@@ -21,6 +21,7 @@ import {
   Package,
   Truck,
   FileText,
+  Thermometer,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -39,6 +40,7 @@ const auxiliaryNav = [
   { href: '/auxiliary/invima', label: 'Invima', icon: Package },
   { href: '/auxiliary/daily-control', label: 'Control Diario', icon: ClipboardPenLine },
   { href: '/auxiliary/biomedical', label: 'Biomédicos', icon: HeartPulse },
+  { href: '/auxiliary/temperature', label: 'Temp. y Humedad', icon: Thermometer },
 ];
 
 const driverNav = [
