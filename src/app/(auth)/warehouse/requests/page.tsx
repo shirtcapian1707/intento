@@ -1,5 +1,5 @@
 'use client';
-import { useMemo, useState, useEffect } from "react";
+import { useMemo, useState } from "react";
 import * as ExcelJS from 'exceljs';
 import { format } from 'date-fns';
 import { Button } from "@/components/ui/button";
@@ -23,18 +23,12 @@ import { useInventory } from "@/contexts/InventoryContext";
 
 type Status = "Pendiente" | "Listo" | "Entregado" | "Desabastecido";
 
-type Request = {
-  id: string;
-  unit: string;
-  item: string;
-  category: string;
-  quantity: number;
-  date: string;
+// Base request type from context
+type BaseRequest = ReturnType<typeof useInventory>['requests'][0];
+
+// Extended request type for UI state
+type Request = BaseRequest & {
   status: Status;
-  reason: string;
-  lote: string;
-  invima: string;
-  history: string | null;
   loteEntregado?: string;
   invimaEntregado?: string;
   vencimientoEntregado?: string;
@@ -42,28 +36,63 @@ type Request = {
   desabastecido?: boolean;
 };
 
-
 export default function RequestsPage() {
   const { requests: contextRequests } = useInventory();
-  const [requests, setRequests] = useState<Request[]>([]);
   const [filterUnit, setFilterUnit] = useState<string>("all");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const { toast } = useToast();
 
-  useEffect(() => {
-    const mappedRequests = contextRequests.map(req => ({
-      ...req,
-      status: req.status as Status,
-      loteEntregado: '',
-      invimaEntregado: '',
-      vencimientoEntregado: '',
-      cantidadEntregada: req.quantity,
-      desabastecido: false,
-    }));
-    setRequests(mappedRequests);
-  }, [contextRequests]);
+  // This state will only hold the fields that the user can edit on this page.
+  const [editableState, setEditableState] = useState<Record<string, Partial<Request>>>({});
 
+  const handleInputChange = (id: string, field: keyof Omit<Request, 'id' | 'item' | 'category' | 'quantity' | 'date' | 'reason' | 'lote' | 'invima' | 'history'>, value: any) => {
+    setEditableState(prev => {
+      const currentEdits = prev[id] || {};
+      const newEdits = { ...currentEdits, [field]: value };
+      
+      if (field === 'desabastecido') {
+        const originalRequest = contextRequests.find(r => r.id === id);
+        if (value === true) {
+          newEdits.status = 'Desabastecido';
+        } else {
+          // Revert to original status if it was Desabastecido
+          newEdits.status = originalRequest?.status as Status || 'Pendiente';
+        }
+      }
+      return { ...prev, [id]: newEdits };
+    });
+  };
 
+  const handleUpdateStatus = (id: string) => {
+    setEditableState(prev => {
+      const currentEdits = prev[id] || {};
+      const newStatus = currentEdits.desabastecido ? 'Desabastecido' : 'Entregado';
+      return {
+          ...prev,
+          [id]: {
+              ...currentEdits,
+              status: newStatus
+          }
+      };
+    });
+  };
+
+  // Combine the source of truth from context with the local edits
+  const requests: Request[] = useMemo(() => {
+    return contextRequests.map(req => {
+      const edits = editableState[req.id] || {};
+      return {
+        ...req,
+        status: edits.status || req.status as Status,
+        loteEntregado: edits.loteEntregado ?? '',
+        invimaEntregado: edits.invimaEntregado ?? '',
+        vencimientoEntregado: edits.vencimientoEntregado ?? '',
+        cantidadEntregada: edits.cantidadEntregada ?? req.quantity,
+        desabastecido: edits.desabastecido ?? false,
+      };
+    });
+  }, [contextRequests, editableState]);
+  
   const filteredRequests = useMemo(() => {
     if (filterUnit === "all") {
       return requests;
@@ -94,34 +123,6 @@ export default function RequestsPage() {
   const isAllSelected = filteredRequests.length > 0 && selectedIds.size === filteredRequests.length;
 
 
-  const handleInputChange = (id: string, field: keyof Request, value: any) => {
-    setRequests(prev => prev.map(req => {
-      if (req.id === id) {
-        const updatedReq = { ...req, [field]: value };
-        if (field === 'desabastecido' && value === true) {
-          updatedReq.status = 'Desabastecido';
-        } else if (field === 'desabastecido' && value === false) {
-            // Revert status if it was Desabastecido
-            updatedReq.status = 'Pendiente';
-        }
-        return updatedReq;
-      }
-      return req;
-    }));
-  };
-
-  const handleUpdateStatus = (id: string) => {
-    setRequests(prev => prev.map(req => {
-      if (req.id === id) {
-        if (req.desabastecido) {
-          return { ...req, status: "Desabastecido" as Status };
-        }
-        return { ...req, status: "Entregado" as Status };
-      }
-      return req;
-    }));
-  };
-  
   const handleExport = async () => {
     if (selectedIds.size === 0) {
         toast({ variant: "destructive", title: "No hay solicitudes seleccionadas." });
@@ -383,7 +384,7 @@ export default function RequestsPage() {
                     />
                   </TableCell>
                   <TableCell className="text-right">
-                    {req.status === 'Pendiente' || req.status === 'Listo' || req.status === 'Desabastecido' ? (
+                    {req.status !== 'Entregado' ? (
                       <Button
                         variant="secondary"
                         size="sm"
