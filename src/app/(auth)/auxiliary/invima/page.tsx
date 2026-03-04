@@ -1,4 +1,3 @@
-
 'use client';
 
 import { useState, useMemo } from 'react';
@@ -115,25 +114,28 @@ export default function InvimaPage() {
       }
       const arrayBuffer = await response.arrayBuffer();
       
-      // 2. Read the workbook, ensuring styles are parsed
+      // 2. Read the workbook, ensuring styles are parsed. This is key to preserving formatting.
       const wb = XLSX.read(arrayBuffer, { type: 'array', cellStyles: true });
       const ws = wb.Sheets[wb.SheetNames[0]];
 
-      // Helper function to update a cell's value without destroying its style
+      // Helper function to update a cell's value without destroying its style.
+      // This function finds an existing cell and updates its value (`v`) and type (`t`).
+      // If the cell doesn't exist, it creates a new one. This preserves existing styles.
       const updateCell = (address: string, value: any, type: 's' | 'n' | 'd' = 's') => {
           if (value === null || value === undefined) return;
 
-          const cell = ws[address] || {}; // Read the cell object
-          cell.v = value; // Update the value
-          cell.t = type;  // Update the type
+          const cell = ws[address] || {}; // Read the cell object if it exists.
+          cell.v = value; // Update the value.
+          cell.t = type;  // Update the type ('s' for string, 'n' for number, 'd' for date).
 
-          if (type === 'd' && !cell.z) { // If cell has no format, apply one for dates
-              cell.z = 'yyyy-mm-dd';
+          // If it's a date and doesn't have a number format, apply one.
+          if (type === 'd' && !cell.z) { 
+              cell.z = 'dd-mm-yyyy'; // Or 'yyyy-mm-dd' or any other format.
           }
-          ws[address] = cell; // Write the cell object back
+          ws[address] = cell; // Write the cell object back to the worksheet.
       };
 
-      // 3. Populate header data in specific cells
+      // 3. Populate header data into specific cells
       updateCell('B7', format(new Date(), 'MMMM', { locale: es }).toUpperCase());
       updateCell('E7', new Date().getFullYear(), 'n');
       updateCell('H7', assignedVehicle.id);
@@ -169,11 +171,11 @@ export default function InvimaPage() {
           updateCell(`U${rowIndex}`, lote.cantidad || 0, 'n');
           updateCell(`V${rowIndex}`, dateToExcel(lote.vencimiento), 'd');
 
-          rowIndex += 2;
+          rowIndex += 2; // Move to the next item row as per mapping (A13, A15, A17...)
       });
 
       // 5. Generate and download the modified workbook
-      XLSX.writeFile(wb, "INVIMA.DISPOSITIVOS.MEDICOS.xlsx");
+      XLSX.writeFile(wb, `INVIMA-DISPOSITIVOS-${assignedVehicle.id}-${new Date().toISOString().split('T')[0]}.xlsx`);
 
       toast({
         title: "Exportación Exitosa",
@@ -272,5 +274,3 @@ export default function InvimaPage() {
     </div>
   );
 }
-
-    
