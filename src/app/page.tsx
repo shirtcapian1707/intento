@@ -22,21 +22,23 @@ import { placeholderImages } from '@/lib/placeholder-images.json';
 import { useToast } from '@/hooks/use-toast';
 import { Loader2 } from 'lucide-react';
 import { useFirebase } from '@/firebase';
+import { ForgotPasswordDialog } from '@/components/auth/ForgotPasswordDialog';
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const { isLoading: isAuthLoading, role } = useAuth();
+  const { isLoading: isAuthLoading, role, user } = useAuth();
   const { auth, isUserLoading } = useFirebase();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const router = useRouter();
   const { toast } = useToast();
+  const [isResetDialogOpen, setIsResetDialogOpen] = useState(false);
 
   useEffect(() => {
-    if (!isAuthLoading && role) {
+    if (!isAuthLoading && user && role) {
       router.replace(`/${role}`);
     }
-  }, [isAuthLoading, role, router]);
+  }, [isAuthLoading, user, role, router]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -52,10 +54,17 @@ export default function LoginPage() {
     try {
       if (!auth) throw new Error("Firebase Auth not available");
       await signInWithEmailAndPassword(auth, email, password);
+      // The useEffect hook will handle redirection upon successful login
     } catch (error: any) {
-      console.error(error);
-      let description = 'Credenciales incorrectas. Verifique su usuario y contraseña.';
-      if (error.code === 'auth/invalid-email') {
+      console.error('Login Error:', error.code);
+      let description = 'Ocurrió un error inesperado. Intente de nuevo.';
+      if (
+        error.code === 'auth/user-not-found' ||
+        error.code === 'auth/wrong-password' ||
+        error.code === 'auth/invalid-credential'
+      ) {
+        description = 'Credenciales incorrectas. Verifique su usuario y contraseña.';
+      } else if (error.code === 'auth/invalid-email') {
         description = 'El formato del correo electrónico no es válido.';
       }
       toast({
@@ -71,67 +80,91 @@ export default function LoginPage() {
   
   const isLoading = isAuthLoading || isUserLoading || isSubmitting;
 
-  if (!isAuthLoading && role) {
-    return <div className="flex h-screen w-full items-center justify-center"><Loader2 className="animate-spin" /></div>;
+  if (!isAuthLoading && user && role) {
+    return (
+      <div className="flex h-screen w-full flex-col items-center justify-center gap-4">
+        <Loader2 className="h-8 w-8 animate-spin" />
+        <p className="text-muted-foreground">Iniciando sesión, redirigiendo...</p>
+      </div>
+    );
   }
 
   return (
-    <div className="relative min-h-screen w-full">
-      {bgImage && (
-        <Image
-          src={bgImage.imageUrl}
-          alt={bgImage.description}
-          fill
-          className="object-cover"
-          data-ai-hint={bgImage.imageHint}
-        />
-      )}
-      <div className="absolute inset-0 bg-background/80 backdrop-blur-sm" />
-      <div className="relative z-10 flex min-h-screen flex-col items-center justify-center p-4">
-        <Card className="w-full max-w-md shadow-2xl">
-          <form onSubmit={handleLogin}>
-            <CardHeader className="text-center">
-              <div className="mx-auto mb-4">
-                <AppLogo />
-              </div>
-              <CardTitle className="font-headline text-2xl">
-                Bienvenido de Vuelta
-              </CardTitle>
-              <CardDescription>
-                Ingrese sus credenciales para acceder a su panel.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="email">Usuario (Email)</Label>
-                <Input
-                  id="email"
-                  type="email"
-                  placeholder="nombre.apellido@correo.com"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="password">Contraseña</Label>
-                <Input 
-                  id="password" 
-                  type="password" 
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-              </div>
-            </CardContent>
-            <CardFooter>
-              <Button type="submit" className="w-full" disabled={isLoading}>
-                {isLoading ? <Loader2 className="animate-spin" /> : 'Iniciar Sesión'}
-              </Button>
-            </CardFooter>
-          </form>
-        </Card>
+    <>
+      <div className="relative min-h-screen w-full">
+        {bgImage && (
+          <Image
+            src={bgImage.imageUrl}
+            alt={bgImage.description}
+            fill
+            className="object-cover"
+            data-ai-hint={bgImage.imageHint}
+          />
+        )}
+        <div className="absolute inset-0 bg-background/80 backdrop-blur-sm" />
+        <div className="relative z-10 flex min-h-screen flex-col items-center justify-center p-4">
+          <Card className="w-full max-w-md shadow-2xl">
+            <form onSubmit={handleLogin}>
+              <CardHeader className="text-center">
+                <div className="mx-auto mb-4">
+                  <AppLogo />
+                </div>
+                <CardTitle className="font-headline text-2xl">
+                  Bienvenido de Vuelta
+                </CardTitle>
+                <CardDescription>
+                  Ingrese sus credenciales para acceder a su panel.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="email">Usuario (Email)</Label>
+                  <Input
+                    id="email"
+                    type="email"
+                    placeholder="nombre.apellido@correo.com"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    disabled={isLoading}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="password">Contraseña</Label>
+                    <Button
+                      type="button"
+                      variant="link"
+                      className="h-auto p-0 text-xs"
+                      onClick={() => setIsResetDialogOpen(true)}
+                      disabled={isLoading}
+                    >
+                      Olvidé mi contraseña
+                    </Button>
+                  </div>
+                  <Input
+                    id="password"
+                    type="password"
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    disabled={isLoading}
+                  />
+                </div>
+              </CardContent>
+              <CardFooter>
+                <Button type="submit" className="w-full" disabled={isLoading}>
+                  {isLoading ? <Loader2 className="animate-spin" /> : 'Iniciar Sesión'}
+                </Button>
+              </CardFooter>
+            </form>
+          </Card>
+        </div>
       </div>
-    </div>
+      <ForgotPasswordDialog
+        isOpen={isResetDialogOpen}
+        onOpenChange={setIsResetDialogOpen}
+      />
+    </>
   );
 }
