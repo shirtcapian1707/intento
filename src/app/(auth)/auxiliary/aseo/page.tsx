@@ -24,7 +24,6 @@ export default function AseoPage() {
   const [fechaProgramada, setFechaProgramada] = useState('');
   const [fechaEjecucion, setFechaEjecucion] = useState('');
   const [observaciones, setObservaciones] = useState('');
-  const [quienSupervisa, setQuienSupervisa] = useState('');
   const [checkedTasks, setCheckedTasks] = useState<Record<string, boolean>>({});
   const { role } = useMockAuth();
   const { toast } = useToast();
@@ -52,6 +51,9 @@ export default function AseoPage() {
         return;
     }
 
+    const adminUser = users.find(u => u.role === 'Administrador');
+    const supervisaName = adminUser ? adminUser.name : 'N/A';
+
     try {
       const response = await fetch(`/templates/Limpieza.y.desinfeccion.xlsx`);
       if (!response.ok) throw new Error(`Plantilla no encontrada: Limpieza.y.desinfeccion.xlsx`);
@@ -78,7 +80,7 @@ export default function AseoPage() {
 
       worksheet.getCell(`G${nextRow}`).value = observaciones;
       worksheet.getCell(`H${nextRow}`).value = currentUser.name;
-      worksheet.getCell(`I${nextRow}`).value = quienSupervisa;
+      worksheet.getCell(`I${nextRow}`).value = supervisaName;
 
       // Download
       const buffer = await workbook.xlsx.writeBuffer();
@@ -158,22 +160,6 @@ export default function AseoPage() {
                   value={observaciones}
                   onChange={(e) => setObservaciones(e.target.value)}
                 />
-            </div>
-            
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div className="space-y-2">
-                    <Label htmlFor="quien-realiza">Nombre de Quien Realiza la Actividad</Label>
-                    <Input id="quien-realiza" value={currentUser?.name || ''} disabled />
-                </div>
-                <div className="space-y-2">
-                    <Label htmlFor="quien-supervisa">Nombre de Quien Supervisa</Label>
-                    <Input 
-                      id="quien-supervisa" 
-                      placeholder="Ingrese el nombre del supervisor" 
-                      value={quienSupervisa}
-                      onChange={(e) => setQuienSupervisa(e.target.value)}
-                    />
-                </div>
             </div>
 
         </CardContent>
