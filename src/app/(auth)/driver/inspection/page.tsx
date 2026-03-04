@@ -141,7 +141,7 @@ export default function InspectionPage() {
               </div>
               <div className="space-y-2"><Label>KILOMETRAJE INICIAL MES</Label><Input type="number"/></div>
               
-              <div className="space-y-2"><Label>SOAT</Label><Input /></div>
+              <div className="space-y-2"><Label>ASEGURADORA</Label><Input /></div>
               <div className="space-y-2">
                 <Label>FECHA DE VENCIMIENTO SOAT</Label>
                 <div className="flex items-center gap-2">
@@ -157,9 +157,7 @@ export default function InspectionPage() {
                   )}
                 </div>
               </div>
-              <div className="space-y-2"><Label>ASEGURADORA</Label><Input /></div>
 
-              <div className="space-y-2"><Label>TECNOMECANICA</Label><Input /></div>
               <div className="space-y-2">
                 <Label>FECHA DE VENCIMIENTO TECNOMECANICA</Label>
                 <div className="flex items-center gap-2">
@@ -175,7 +173,6 @@ export default function InspectionPage() {
                   )}
                 </div>
               </div>
-              <div className="space-y-2"><Label>CDA</Label><Input /></div>
             </CardContent>
           </Card>
         </TabsContent>
