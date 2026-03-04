@@ -31,12 +31,12 @@ const adminNav = [
   { href: '/admin', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/admin/vehicles', label: 'Vehículos', icon: Car },
   { href: '/admin/users', label: 'Usuarios', icon: Users },
-  { href: '/admin/reports', label: 'Reportes', icon: FileText, isDisabled: true },
+  { href: '/admin/reports', label: 'Reportes', icon: FileText, isDisabled: false },
 ];
 
 const auxiliaryNav = [
   { href: '/auxiliary', label: 'Dashboard', icon: LayoutDashboard },
-  { href: '/auxiliary/inventory', label: 'Inventario', icon: Package },
+  { href: '/auxiliary/invima', label: 'Invima', icon: Package },
   { href: '/auxiliary/checklists', label: 'Checklists', icon: ClipboardPenLine },
 ];
 

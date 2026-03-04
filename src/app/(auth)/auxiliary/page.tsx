@@ -1,13 +1,14 @@
+'use client';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Package, ClipboardPenLine, ArrowRight } from "lucide-react";
 import Link from "next/link";
 
 const quickAccess = [
   {
-    title: "Gestionar Inventario",
-    description: "Controle los suministros y genere solicitudes.",
+    title: "Gestión Invima",
+    description: "Controle los suministros médicos, medicamentos y más.",
     icon: Package,
-    href: "/auxiliary/inventory",
+    href: "/auxiliary/invima",
   },
   {
     title: "Rellenar Checklists",
