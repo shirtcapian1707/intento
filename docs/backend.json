@@ -33,7 +33,7 @@
       "properties": {
         "id": {
           "type": "string",
-          "description": "Unique identifier for the User entity."
+          "description": "Unique identifier for the User entity, matches Firebase Auth UID."
         },
         "username": {
           "type": "string",
@@ -52,9 +52,35 @@
           "type": "string",
           "description": "The user's last name."
         },
-        "roleId": {
+        "docType": {
           "type": "string",
-          "description": "Reference to the Role assigned to this user. (Relationship: Role 1:N User)"
+          "description": "The user's document type (e.g., 'C.C.', 'C.E.')."
+        },
+        "docNumber": {
+          "type": "string",
+          "description": "The user's document number."
+        },
+        "role": {
+          "type": "string",
+          "description": "The role assigned to the user.",
+          "enum": [
+            "admin",
+            "auxiliary",
+            "driver",
+            "warehouse"
+          ]
+        },
+        "placa": {
+          "type": "string",
+          "description": "The license plate of the vehicle assigned to the user (for Drivers and Auxiliaries)."
+        },
+        "codSds": {
+          "type": "string",
+          "description": "SDS code for the user (for Drivers and Auxiliaries)."
+        },
+        "codInt": {
+          "type": "string",
+          "description": "Internal code for the user (for Drivers and Auxiliaries)."
         },
         "isActive": {
           "type": "boolean",
@@ -77,7 +103,9 @@
         "email",
         "firstName",
         "lastName",
-        "roleId",
+        "docType",
+        "docNumber",
+        "role",
         "isActive",
         "createdAt"
       ]
@@ -955,7 +983,7 @@
           "schema": {
             "$ref": "#/backend/entities/User"
           },
-          "description": "Stores individual user profiles and their assigned roles. Users can read and update their own profile. Writable by system administrators. The `roleId` field on this document is crucial for role-based access checks.",
+          "description": "Stores individual user profiles and their assigned roles. Users can read and update their own profile. Writable by system administrators. The `role` field on this document is crucial for role-based access checks.",
           "params": [
             {
               "name": "userId",

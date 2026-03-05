@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -33,7 +33,7 @@ import { Loader2, Eye, EyeOff } from 'lucide-react';
 import type { Vehicle } from '@/lib/types';
 
 const userCreationSchema = z.object({
-  username: z.string().min(3, "El nombre de usuario es requerido y debe tener al menos 3 caracteres."),
+  username: z.string().min(1, "El nombre de usuario es requerido."),
   firstName: z.string().min(2, "El nombre es requerido."),
   lastName: z.string().min(2, "El apellido es requerido."),
   password: z.string().min(6, "La contraseña debe tener al menos 6 caracteres."),
@@ -119,10 +119,9 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
 
     try {
         let userId = userToEdit?.id;
-        const email = `${data.username}@vom.app`; // Auto-generate email
+        const email = `${data.username}@vom.app`;
 
         if (isEditing) {
-            // Update existing user profile in Firestore
             const userDocRef = doc(firestore, 'users', userId!);
             const profileData: Partial<UserProfile> = {
                 ...data,
@@ -131,17 +130,15 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
             };
             setDocumentNonBlocking(userDocRef, profileData, { merge: true });
         } else {
-            // Create new user in Firebase Auth
             const userCredential = await createUserWithEmailAndPassword(auth, email, data.password);
             userId = userCredential.user.uid;
 
-            // Create new user profile in Firestore
             const userDocRef = doc(firestore, 'users', userId);
-            const { password, ...profileData } = data; // Exclude password from Firestore document
+            const { password, ...profileData } = data; 
             const newProfileData = {
                 ...profileData,
                 id: userId,
-                email: email, // Save the generated email
+                email: email,
                 placa: data.placa === 'unassigned' ? undefined : data.placa,
                 createdAt: serverTimestamp(),
                 updatedAt: serverTimestamp(),
@@ -272,7 +269,7 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Tipo Doc.</FormLabel>
-                    <Select onValueChange={field.onChange} defaultValue={field.value}>
+                    <Select onValueChange={field.onChange} value={field.value} defaultValue={field.value}>
                        <FormControl><SelectTrigger><SelectValue placeholder="Seleccione..." /></SelectTrigger></FormControl>
                        <SelectContent>
                           <SelectItem value="C.C.">C.C.</SelectItem>
@@ -304,7 +301,7 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>Rol</FormLabel>
-                  <Select onValueChange={field.onChange} defaultValue={field.value}>
+                  <Select onValueChange={field.onChange} value={field.value} defaultValue={field.value}>
                     <FormControl><SelectTrigger><SelectValue placeholder="Seleccione un rol" /></SelectTrigger></FormControl>
                     <SelectContent>
                       <SelectItem value="admin">Administrador</SelectItem>
