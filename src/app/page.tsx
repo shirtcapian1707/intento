@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { signInWithEmailAndPassword } from 'firebase/auth';
-import { collection, query, where, getDocs } from 'firebase/firestore';
+import { collection, query, where, getDocs, getCountFromServer } from 'firebase/firestore';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -28,25 +28,49 @@ import { useAuth } from '@/contexts/AuthContext';
 import { AppLogo } from '@/components/icons/logo';
 import { placeholderImages } from '@/lib/placeholder-images.json';
 import { useToast } from '@/hooks/use-toast';
-import { Loader2, AlertCircle } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { useFirebase, useCollection, useMemoFirebase } from '@/firebase';
 import { ForgotPasswordDialog } from '@/components/auth/ForgotPasswordDialog';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import type { Vehicle } from '@/lib/types';
 import type { Role } from '@/contexts/AuthContext';
+import { FirstAdminSetupGuide } from '@/components/auth/FirstAdminSetupGuide';
 
 export default function LoginPage() {
   const [role, setRole] = useState<Role | ''>('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [placa, setPlaca] = useState('');
-
+  
   const { isLoading: isAuthLoading, user, role: userRole } = useAuth();
   const { auth, firestore, isUserLoading } = useFirebase();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const router = useRouter();
   const { toast } = useToast();
   const [isResetDialogOpen, setIsResetDialogOpen] = useState(false);
+  
+  const [userCount, setUserCount] = useState<number | null>(null);
+  const [isCounting, setIsCounting] = useState(true);
+
+  // This effect checks if any user exists in the database.
+  useEffect(() => {
+    async function checkFirstRun() {
+      if (!firestore) return;
+      try {
+        const coll = collection(firestore, "users");
+        const snapshot = await getCountFromServer(coll);
+        setUserCount(snapshot.data().count);
+      } catch (error) {
+        // This might fail due to permissions if rules are strict and no user is logged in.
+        // We'll assume the collection doesn't exist and show the guide.
+        console.warn("Could not count users, assuming first run.", error);
+        setUserCount(0);
+      } finally {
+        setIsCounting(false);
+      }
+    }
+    checkFirstRun();
+  }, [firestore]);
+
 
   const vehiclesQuery = useMemoFirebase(() => firestore ? collection(firestore, 'vehicles') : null, [firestore]);
   const { data: vehicles, isLoading: isLoadingVehicles } = useCollection<Vehicle>(vehiclesQuery);
@@ -112,6 +136,22 @@ export default function LoginPage() {
 
   const bgImage = placeholderImages.find((p) => p.id === 'login-background');
   const isLoading = isAuthLoading || isUserLoading || isSubmitting;
+  
+  const globalLoading = isLoading || isCounting;
+  
+  if (globalLoading) {
+    return (
+      <div className="flex h-screen w-full flex-col items-center justify-center gap-4">
+        <Loader2 className="h-8 w-8 animate-spin" />
+        <p className="text-muted-foreground">Cargando aplicación...</p>
+      </div>
+    );
+  }
+
+  // If there are no users in the DB, show the setup guide.
+  if (userCount === 0) {
+    return <FirstAdminSetupGuide />;
+  }
 
   if (!isAuthLoading && user && userRole) {
     return (
