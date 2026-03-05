@@ -9,6 +9,8 @@ import {
   where,
   getDocs,
   limit,
+  doc,
+  getDoc,
 } from 'firebase/firestore';
 import { signInWithEmailAndPassword } from 'firebase/auth';
 
@@ -96,52 +98,48 @@ export default function LoginPage() {
     try {
         if (!auth || !firestore) throw new Error('Servicios de Firebase no disponibles.');
 
-        // 1. Find user by username in Firestore
-        const usersRef = collection(firestore, 'users');
-        const q = query(usersRef, where('username', '==', username), limit(1));
-        const querySnapshot = await getDocs(q);
+        // 1. Construct email (lowercase) and attempt sign-in
+        const email = `${username.toLowerCase()}@vom.app`;
+        const userCredential = await signInWithEmailAndPassword(auth, email, password);
+        const loggedInUser = userCredential.user;
 
-        if (querySnapshot.empty) {
-            throw new Error('USER_NOT_FOUND');
+        // 2. If sign-in is successful, fetch user profile for validation
+        const userDocRef = doc(firestore, 'users', loggedInUser.uid);
+        const userDocSnap = await getDoc(userDocRef);
+
+        if (!userDocSnap.exists()) {
+            await auth.signOut(); // Log out immediately
+            throw new Error('PROFILE_NOT_FOUND');
         }
 
-        const userDoc = querySnapshot.docs[0];
-        const userData = userDoc.data() as UserProfile;
+        const userData = userDocSnap.data() as UserProfile;
 
-        // 2. Perform pre-authentication validations
-        if (!userData.email) {
-            throw new Error('EMAIL_NOT_FOUND');
-        }
-
-        if (userData.isActive === false) {
+        // 3. Perform post-authentication validations
+        if (!userData.isActive) {
+            await auth.signOut();
             throw new Error('USER_INACTIVE');
         }
 
         if (userData.role !== role) {
+            await auth.signOut();
             throw new Error('ROLE_MISMATCH');
         }
 
         if ((role === 'driver' || role === 'auxiliary') && userData.placa && userData.placa !== placa) {
+            await auth.signOut();
             throw new Error('PLACA_MISMATCH');
         }
 
-        // 3. Attempt to sign in with the retrieved email
-        await signInWithEmailAndPassword(auth, userData.email, password);
-        
-        // If all validations pass, the AuthProvider's useEffect will automatically handle
-        // the redirection.
-        
+        // Success: AuthProvider will handle redirection.
+
     } catch (error: any) {
         let title = 'Error de inicio de sesión';
         let description = 'Ocurrió un error inesperado. Intente de nuevo.';
 
         // Custom logic errors first
         switch(error.message) {
-            case 'USER_NOT_FOUND':
-                description = 'No se encontró un usuario con ese nombre de usuario.';
-                break;
-            case 'EMAIL_NOT_FOUND':
-                description = 'El perfil del usuario está incompleto (falta email). Contacte a un administrador.';
+            case 'PROFILE_NOT_FOUND':
+                description = 'Su perfil no se encontró en la base de datos. Contacte a un administrador.';
                 break;
             case 'USER_INACTIVE':
                 title = 'Cuenta Inactiva';
@@ -155,16 +153,20 @@ export default function LoginPage() {
                 break;
         }
 
-        // Then check for Firebase Auth specific errors for the password failure case
+        // Then check for Firebase Auth specific errors
         if (error.code) {
             switch(error.code) {
                 case 'auth/invalid-credential':
                 case 'auth/wrong-password':
+                case 'auth/user-not-found':
                     description = 'El usuario o la contraseña son incorrectos.';
                     break;
                  case 'auth/too-many-requests':
-                    description = 'Acceso bloqueado temporalmente por demasiados intentos fallidos. Intente más tarde.';
+                    description = 'Acceso bloqueado temporalmente. Intente más tarde.';
                     break;
+                case 'auth/invalid-email':
+                     description = `El nombre de usuario "${username}" no es válido.`;
+                     break;
             }
         }
         
@@ -173,6 +175,8 @@ export default function LoginPage() {
             title: title,
             description,
         });
+        
+        // Error occurred, so we stop submitting
         setIsSubmitting(false);
     }
   };
