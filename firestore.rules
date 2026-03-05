@@ -187,23 +187,23 @@ service cloud.firestore {
      * @principle Restricts access to a user's own data tree and allows self-creation or admin creation.
      */
     match /users/{userId} {
-      allow get: if isOwner(userId) || isAdmin();
-      allow list: if isAdmin();
+      allow get: if isSignedIn() || isAdmin();
+      allow list: if isSignedIn() || isAdmin();
       allow create: if isOwner(userId) || isAdmin();
       allow update: if isExistingDoc() && (isOwner(userId) || isAdmin());
       allow delete: if isExistingDoc() && isAdmin();
     }
 
     /**
-     * @description Stores vehicle information. Readable by all, writable only by admins.
+     * @description Stores vehicle information. Readable by all for login, writable only by admins.
      * @path /vehicles/{vehicleId}
-     * @allow (get, list) Any authenticated user can read vehicle data.
+     * @allow (get, list) Any user (including unauthenticated) can read vehicle data for the login dropdown.
      * @deny (create) A non-admin user cannot create a new vehicle record.
-     * @principle Secures global reference data, allowing reads but restricting writes to admins.
+     * @principle Secures global reference data, allowing public reads but restricting writes to admins.
      */
     match /vehicles/{vehicleId} {
-      allow get: if isSignedIn();
-      allow list: if isSignedIn();
+      allow get: if true;
+      allow list: if true;
       allow create: if isAdmin();
       allow update: if isExistingDoc() && isAdmin();
       allow delete: if isExistingDoc() && isAdmin();
