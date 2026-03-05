@@ -15,13 +15,14 @@ service cloud.firestore {
      * and nested subcollections for closely related child data (e.g., answers within a checklist).
      *
      * Key Security Decisions:
-     * - Administrator Access: A user is considered an administrator if their user profile document
-     *   in the `/users` collection contains a field `role` with the value `admin`. This is a direct
-     *   and intuitive way to manage privileges.
+     * - Administrator Access: A user is considered an administrator if a document with their UID
+     *   exists in the /system_roles_admin collection. This is a robust, non-recursive way to
+     *   manage privileges and avoids issues with checking the user's own profile during access checks.
      * - Role Checks: Access for non-admin roles (Warehouse, Auxiliary, Driver) is determined by
-     *   looking up the `role` on the user's own `/users/{userId}` profile document.
+     *   looking up the `role` on the user's own `/users/{userId}` profile document. This is safe
+     *   for rules on collections *other* than /users.
      * - User Data Privacy: Users can only read and modify their own profile in the `/users`
-     *   collection. Listing all users is restricted for security.
+     *   collection. Listing all users is restricted to administrators.
      * - Denormalization for Authorization: To ensure performant and secure access to subcollection
      *   items (like checklist answers or supply request items), critical ownership information
      *   (e.g., `auxiliaryUserId`, `driverUserId`) is copied from the parent document to the child
@@ -45,9 +46,8 @@ service cloud.firestore {
 
     /**
      * Retrieves the authenticated user's profile data document.
-     * NOTE: This function should only be called after an isSignedIn() check.
-     * The `allow get` rule on /users/{userId} is structured to permit this `get()` call
-     * for the user on their own document, avoiding recursion.
+     * This function is safe to use in rules for collections OTHER THAN /users.
+     * Using it in rules for /users can cause recursive loops.
      */
     function getUserData() {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
@@ -69,10 +69,11 @@ service cloud.firestore {
     }
     
     /**
-     * Checks if the requesting user is a system administrator by checking their profile.
+     * Checks if the requesting user is a system administrator by checking for a doc in system_roles_admin.
+     * This is the primary, non-recursive way to check for admin privileges.
      */
     function isAdmin() {
-      return isSignedIn() && getUserRole() == 'admin';
+      return isSignedIn() && exists(/databases/$(database)/documents/system_roles_admin/$(request.auth.uid));
     }
     
     /**
@@ -91,21 +92,21 @@ service cloud.firestore {
     }
 
     /**
-     * Checks if the user has the 'Warehouse' role.
+     * Checks if the user has the 'Warehouse' role by reading their profile.
      */
     function isWarehouse() {
       return isSignedIn() && getUserRole() == 'warehouse';
     }
 
     /**
-     * Checks if the user has the 'Auxiliary' role.
+     * Checks if the user has the 'Auxiliary' role by reading their profile.
      */
     function isAuxiliary() {
       return isSignedIn() && getUserRole() == 'auxiliary';
     }
 
     /**
-     * Checks if the user has the 'Driver' role.
+     * Checks if the user has the 'Driver' role by reading their profile.
      */
     function isDriver() {
       return isSignedIn() && getUserRole() == 'driver';
@@ -153,18 +154,15 @@ service cloud.firestore {
     // -------------------------------------------------------------------------
 
     /**
-     * @description This collection is used for a simplified admin check.
+     * @description This collection is used for the non-recursive admin check.
      */
     match /system_roles_admin/{adminUserId} {
-      allow read, write: if false; // Should not be client-accessible
+      // Admins can read/write this collection to manage other admins if needed.
+      allow read, write: if isAdmin();
     }
 
     /**
      * @description Defines system roles. Readable by all, writable only by admins.
-     * @path /roles/{roleId}
-     * @allow (get, list) Any authenticated user can read role definitions.
-     * @deny (create) A non-admin user cannot create a new role.
-     * @principle Secures global reference data, allowing reads but restricting writes to admins.
      */
     match /roles/{roleId} {
       allow get: if isSignedIn();
@@ -176,25 +174,26 @@ service cloud.firestore {
 
     /**
      * @description Stores user profiles. Users can manage their own profile.
-     * @path /users/{userId}
-     * @allow (get) An admin can get any profile; a user can get their own.
-     * @allow (list) Any signed-in user can list other users. The app's UI restricts who can access the page that performs this query.
-     * @principle Restricts access to a user's own data tree and allows self-creation or admin creation.
      */
     match /users/{userId} {
+      // A user can get their own profile. An admin can get any profile.
       allow get: if isOwner(userId) || isAdmin();
-      allow list: if request.query.limit == 1 || isSignedIn();
+      
+      // Listing is allowed for admins, or for the login page which needs to find a user by username (limit: 1).
+      allow list: if request.query.limit == 1 || isAdmin();
+      
+      // A new user can create their own profile record (e.g., after signup). An admin can create users.
       allow create: if isOwner(userId) || isAdmin();
+      
+      // A user can update their own profile. An admin can update any profile.
       allow update: if isExistingDoc() && (isOwner(userId) || isAdmin());
+      
+      // Only an admin can delete a user.
       allow delete: if isExistingDoc() && isAdmin();
     }
 
     /**
      * @description Stores vehicle information. Readable by all for login, writable only by admins.
-     * @path /vehicles/{vehicleId}
-     * @allow (get, list) Any user (including unauthenticated) can read vehicle data for the login dropdown.
-     * @deny (create) A non-admin user cannot create a new vehicle record.
-     * @principle Secures global reference data, allowing public reads but restricting writes to admins.
      */
     match /vehicles/{vehicleId} {
       allow get: if true;
@@ -206,10 +205,6 @@ service cloud.firestore {
 
     /**
      * @description Stores supply categories. Readable by all, writable only by admins.
-     * @path /supply_categories/{categoryId}
-     * @allow (get, list) Any authenticated user can read supply category data.
-     * @deny (create) A non-admin user cannot create a new category.
-     * @principle Secures global reference data, allowing reads but restricting writes to admins.
      */
     match /supply_categories/{categoryId} {
       allow get: if isSignedIn();
@@ -221,10 +216,6 @@ service cloud.firestore {
 
     /**
      * @description Stores definitions of supply items. Readable by all, writable only by admins.
-     * @path /supply_items/{itemId}
-     * @allow (get, list) Any authenticated user can read supply item data.
-     * @deny (create) A non-admin user cannot create a new supply item.
-     * @principle Secures global reference data, allowing reads but restricting writes to admins.
      */
     match /supply_items/{itemId} {
       allow get: if isSignedIn();
@@ -236,10 +227,6 @@ service cloud.firestore {
 
     /**
      * @description Tracks inventory lots. Readable by relevant staff, writable only by Warehouse.
-     * @path /inventory_lots/{lotId}
-     * @allow (get) An Auxiliary or Warehouse user can read lot information.
-     * @deny (create) An Auxiliary user cannot create a new inventory lot.
-     * @principle Implements Role-Based Access Control (RBAC) for operational data.
      */
     match /inventory_lots/{lotId} {
       allow get: if isAuxiliary() || isWarehouse() || isAdmin();
@@ -251,11 +238,6 @@ service cloud.firestore {
 
     /**
      * @description Records daily supply usage by Auxiliary personnel.
-     * @path /daily_supply_usage/{usageId}
-     * @allow (create) An Auxiliary user can create their own usage record.
-     * @allow (get) An Auxiliary can read their own record; Warehouse/Admin can read any record.
-     * @deny (update) An Auxiliary user cannot update another user's record.
-     * @principle Enforces document ownership for writes and role-based access for reads.
      */
     match /daily_supply_usage/{usageId} {
       allow get: if isOwnerOfExisting('auxiliaryUserId') || isWarehouse() || isAdmin();
@@ -267,10 +249,6 @@ service cloud.firestore {
 
     /**
      * @description Defines checklist templates. Readable by Auxiliaries, writable by admins.
-     * @path /checklist_types/{checklistTypeId}
-     * @allow (get, list) An Auxiliary user can read checklist templates.
-     * @deny (create) An Auxiliary user cannot create new checklist templates.
-     * @principle Secures template data with role-based read access.
      */
     match /checklist_types/{checklistTypeId} {
       allow get: if isAuxiliary() || isAdmin();
@@ -281,10 +259,6 @@ service cloud.firestore {
 
       /**
        * @description Defines questions within a checklist template.
-       * @path /checklist_types/{checklistTypeId}/questions/{questionId}
-       * @allow (get, list) An Auxiliary user can read questions for a template they can access.
-       * @deny (create) An Auxiliary user cannot create new questions.
-       * @principle Inherits security from the parent document path.
        */
       match /questions/{questionId} {
         allow get: if isAuxiliary() || isAdmin();
@@ -297,11 +271,6 @@ service cloud.firestore {
 
     /**
      * @description Instances of checklists filled out by Auxiliary personnel.
-     * @path /daily_checklists/{dailyChecklistId}
-     * @allow (create) An Auxiliary user can create their own checklist instance.
-     * @allow (get) An Auxiliary user can read their own checklist.
-     * @deny (update) An Auxiliary user cannot update another user's checklist.
-     * @principle Enforces document ownership for all operations.
      */
     match /daily_checklists/{dailyChecklistId} {
       allow get: if isOwnerOfExisting('auxiliaryUserId') || isAdmin();
@@ -312,10 +281,6 @@ service cloud.firestore {
 
       /**
        * @description Answers for a specific daily checklist.
-       * @path /daily_checklists/{dailyChecklistId}/answers/{answerId}
-       * @allow (create) An Auxiliary can add answers to their own checklist.
-       * @deny (create) An Auxiliary cannot add answers to someone else's checklist.
-       * @principle Secures subcollection data by validating ownership of the parent document.
        */
       match /answers/{answerId} {
         allow get: if isOwnerOfParentChecklist(dailyChecklistId) || isAdmin();
@@ -328,11 +293,6 @@ service cloud.firestore {
 
     /**
      * @description Supply requests from Auxiliary personnel.
-     * @path /supply_requests/{requestId}
-     * @allow (create) An Auxiliary user can create their own supply request.
-     * @allow (update) A Warehouse user can update any supply request (e.g., to change status).
-     * @deny (delete) A Warehouse user cannot delete a request.
-     * @principle Enforces ownership for creation and role-based access for updates.
      */
     match /supply_requests/{requestId} {
       allow get: if isOwnerOfExisting('requestedByUserId') || isWarehouse() || isAdmin();
@@ -343,11 +303,6 @@ service cloud.firestore {
 
       /**
        * @description Items within a specific supply request.
-       * @path /supply_requests/{requestId}/items/{itemId}
-       * @allow (create) An Auxiliary can add items to their own request.
-       * @allow (update) A Warehouse user can update items in any request.
-       * @deny (create) An Auxiliary cannot add items to another user's request.
-       * @principle Secures subcollection data by validating ownership of the parent document.
        */
       match /items/{itemId} {
         allow get: if isOwnerOfParentRequest(requestId) || isWarehouse() || isAdmin();
@@ -360,10 +315,6 @@ service cloud.firestore {
 
     /**
      * @description Defines vehicle inspection templates. Readable by Drivers, writable by admins.
-     * @path /inspection_types/{inspectionTypeId}
-     * @allow (get, list) A Driver can read inspection templates.
-     * @deny (create) A Driver cannot create new inspection templates.
-     * @principle Secures template data with role-based read access.
      */
     match /inspection_types/{inspectionTypeId} {
       allow get: if isDriver() || isAdmin();
@@ -374,10 +325,6 @@ service cloud.firestore {
 
       /**
        * @description Defines questions within an inspection template.
-       * @path /inspection_types/{inspectionTypeId}/questions/{questionId}
-       * @allow (get, list) A Driver can read questions for a template they can access.
-       * @deny (create) A Driver cannot create new questions.
-       * @principle Inherits security from the parent document path.
        */
       match /questions/{questionId} {
         allow get: if isDriver() || isAdmin();
@@ -398,9 +345,6 @@ service cloud.firestore {
     
     /**
      * @description Monthly aggregated inspection data for a vehicle.
-     * @path /monthly_driver_inspections/{inspectionId}
-     * @allow (read, write) A driver can manage their own monthly inspection record.
-     * @principle Enforces document ownership for all operations on aggregated monthly data.
      */
     match /monthly_driver_inspections/{inspectionId} {
         allow read, write: if isSignedIn() && (
@@ -456,10 +400,6 @@ service cloud.firestore {
 
     /**
      * @description Stores report templates. Readable by users with applicable roles.
-     * @path /report_templates/{templateId}
-     * @allow (get) A user can read a template if their role is in the 'applicableUserRoleIds' list.
-     * @deny (list) Listing is denied because rules cannot securely filter based on array contents.
-     * @principle Secures reference data based on a user's role and data within the resource.
      */
     match /report_templates/{templateId} {
       allow get: if (isSignedIn() && getUserRole() in resource.data.applicableUserRoleIds) || isAdmin();
@@ -472,7 +412,3 @@ service cloud.firestore {
   }
 }
     
-
-    
-
-

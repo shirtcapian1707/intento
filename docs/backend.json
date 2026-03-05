@@ -945,22 +945,6 @@
   "firestore": {
     "structure": [
       {
-        "path": "/system_roles_admin/{adminUserId}",
-        "definition": {
-          "entityName": "User",
-          "schema": {
-            "$ref": "#/backend/entities/User"
-          },
-          "description": "A sentinel collection to identify system administrators. The existence of a document at `/system_roles_admin/{adminUserId}` grants administrative privileges to the user with `adminUserId`. This provides a simple, direct DBAC mechanism for administrative authorization checks in security rules.",
-          "params": [
-            {
-              "name": "adminUserId",
-              "description": "The unique identifier of the user who is a system administrator."
-            }
-          ]
-        }
-      },
-      {
         "path": "/roles/{roleId}",
         "definition": {
           "entityName": "Role",
@@ -1297,3 +1281,4 @@
     "reasoning": "The Firestore structure is designed to adhere strictly to the CORE DESIGN PRINCIPLES and DESIGN STRATEGY MANDATES, prioritizing Authorization Independence, Structural Segregation, and robust DBAC (Database Access Control). To achieve this, a combination of top-level collections for core entities and hierarchical subcollections for related, owned data is employed.\n\n**Authorization Independence via Denormalization (Mandate A):**\nThis is a critical aspect of the design. For subcollections where access permission inherently depends on attributes of their parent document, the relevant authorization context from the parent is explicitly denormalized into each child document. This eliminates the need for `get()` calls in security rules to check parent data, preventing breaks in atomic operations (transactions/batches) and simplifying rule debugging. Specific examples of this denormalization include:\n*   **ChecklistAnswer:** Each answer document will contain `auxiliaryUserId` and `vehicleId` directly copied from its parent `DailyChecklist` document. This allows rules to verify that `request.auth.uid` matches `auxiliaryUserId` without performing a `get()` on the parent `DailyChecklist` document.\n*   **SupplyRequestItem:** Each item document will contain `requestedByUserId` and `vehicleId` copied from its parent `SupplyRequest` document, enabling direct authorization checks for Auxiliary and Warehouse personnel.\n*   **InspectionAnswer:** Each answer document will contain `driverUserId` and `vehicleId` copied from its parent `DailyVehicleInspection` document, securing access for drivers.\n*   **InspectionPhoto:** Each photo document will contain `driverUserId` and `vehicleId` copied from its parent `DailyVehicleInspection` document, securing access for drivers.\n\n**Structural Segregation for Homogeneous Security Posture (Mandate B):**\nCollections are designed such that all documents within them share a similar security posture. For instance, reference data like `roles`, `supply_categories`, `supply_items`, `checklist_types`, and `inspection_types` are in top-level collections, generally readable by relevant authenticated users and writable only by system administrators. User-specific operational data (e.g., `daily_supply_usage`, `daily_checklists`, `daily_vehicle_inspections`) are also top-level but include `ownerId` (`auxiliaryUserId` or `driverUserId`) to clearly delineate ownership. This avoids mixing data with disparate access needs in the same collection, simplifying rule logic significantly.\n\n**DBAC and QAPs (Query-Authorized-Paths) (Mandates C & D):**\n*   **Global Roles (DBAC):** System administrator roles are managed using an 'existence over content' approach in a dedicated collection: `/system_roles_admin/{userId}`. The presence of a document at this path for a given `userId` grants administrative privileges. This allows for simple, efficient, and atomic checks for administrative access in security rules without complex lookups.\n*   **Path-Based Ownership:** For user-owned operational data, documents consistently embed the `userId` of the owner (e.g., `auxiliaryUserId`, `driverUserId`). This directly supports secure `list` operations (QAPs). Security rules can easily enforce `allow read, write: if request.auth.uid == resource.data.auxiliaryUserId;`, ensuring users can only access their own records while allowing broader access for authorized roles (like Warehouse or Admin) via checks against the `/system_roles_admin` collection. This prevents rules from acting as filters, as the structure inherently dictates which data a user is authorized to query.\n*   **Consistency and Clarity:** All wildcards are descriptive (e.g., `{userId}`, `{vehicleId}`), and authorization fields are named consistently (e.g., `auxiliaryUserId`, `driverUserId`, `requestedByUserId`). State is explicitly modeled with `status` fields where applicable. This radical consistency enhances debuggability and predictability of data access patterns."
   }
 }
+    
