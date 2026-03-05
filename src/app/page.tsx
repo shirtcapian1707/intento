@@ -73,35 +73,40 @@ export default function LoginPage() {
     try {
       if (!auth || !firestore) throw new Error('Firebase services not available');
 
-      const usersRef = collection(firestore, 'user');
-      const q = query(usersRef, where('username', '==', username.toUpperCase()), limit(1));
+      // 1. Find user by username in the 'users' collection
+      const usersRef = collection(firestore, 'users');
+      const q = query(usersRef, where('username', '==', username), limit(1));
       const querySnapshot = await getDocs(q);
 
       if (querySnapshot.empty) {
+        // No user found with that username
         throw new Error('auth/invalid-credential');
       }
 
       const userDoc = querySnapshot.docs[0];
       const userData = userDoc.data();
-      
-      const dbRole = (userData.ROL || userData.role || '').toLowerCase();
-      
-      if (dbRole !== role) {
+
+      // 2. Verify the role from the database matches the selected role
+      if (userData.role !== role) {
         throw new Error('auth/invalid-credential');
       }
       
-      const dbPlaca = userData.placa;
-      if ((role === 'driver' || role === 'auxiliary') && dbPlaca !== placa) {
+      // 3. For drivers/auxiliaries, verify the selected vehicle plate matches
+      if ((role === 'driver' || role === 'auxiliary') && userData.placa !== placa) {
         throw new Error('auth/invalid-credential');
       }
       
+      // 4. Get the user's email to sign in with Firebase Auth
       const email = userData.email;
       if (!email) {
-        console.error(`El usuario ${username} no tiene un email en Firestore.`);
+        console.error(`User document ${userDoc.id} is missing an email field.`);
         throw new Error('auth/invalid-credential');
       }
 
+      // 5. Attempt to sign in with the secure Firebase Auth service
       await signInWithEmailAndPassword(auth, email, password);
+
+      // Auth state change will be handled by AuthProvider, triggering redirection
 
     } catch (error: any) {
       console.error('Login Error:', error.code, error.message);

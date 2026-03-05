@@ -87,40 +87,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
       
-      const userDocRef = doc(firestore, 'user', user.uid);
+      const userDocRef = doc(firestore, 'users', user.uid);
       const userDocSnap = await getDoc(userDocRef);
 
       if (userDocSnap.exists()) {
-        const dbProfile = userDocSnap.data();
+        const userProfileData = userDocSnap.data() as UserProfile;
 
-        const normalizedProfile: UserProfile = {
-          id: dbProfile.id,
-          username: dbProfile.username,
-          email: dbProfile.email,
-          firstName: dbProfile.firstName || dbProfile.firstname,
-          lastName: dbProfile.lastName || dbProfile.lastname,
-          role: (dbProfile.role || dbProfile.ROL || '').toLowerCase(),
-          isActive: dbProfile.isActive === true || dbProfile.isActive === 'true',
-          createdAt: dbProfile.createdAt,
-          updatedAt: dbProfile.updatedAt,
-          docType: dbProfile.docType,
-          docNumber: dbProfile.docNumber,
-          codSds: dbProfile.codSds,
-          codInt: dbProfile.codInt,
-          placa: dbProfile.placa,
-        };
-        
-        if (normalizedProfile.isActive === false) {
+        if (userProfileData.isActive === false) {
           alert("Su cuenta está inactiva. Por favor, contacte a un administrador.");
           await logout();
           setIsLoading(false);
           return;
         }
 
-        setUserProfile(normalizedProfile);
+        if (!['admin', 'auxiliary', 'driver', 'warehouse'].includes(userProfileData.role)) {
+            console.error(`Invalid role "${userProfileData.role}" found for user ${user.uid}. Logging out.`);
+            await logout();
+            setIsLoading(false);
+            return;
+        }
+
+        setUserProfile(userProfileData);
         
         if (pathname === '/') {
-          router.push(`/${normalizedProfile.role}`);
+          router.push(`/${userProfileData.role}`);
           return; 
         }
 
