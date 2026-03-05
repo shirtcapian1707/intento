@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { signInWithEmailAndPassword } from 'firebase/auth';
-import { collection, query, where, getDocs, getCountFromServer } from 'firebase/firestore';
+import { collection, query, where, getDocs, limit } from 'firebase/firestore';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -57,8 +57,10 @@ export default function LoginPage() {
       if (!firestore) return;
       try {
         const coll = collection(firestore, "users");
-        const snapshot = await getCountFromServer(coll);
-        setUserCount(snapshot.data().count);
+        // We use limit(1) to just check for existence, which is allowed by our new security rule.
+        const q = query(coll, limit(1)); 
+        const snapshot = await getDocs(q);
+        setUserCount(snapshot.size); // The number of documents found (0 or 1)
       } catch (error) {
         // This might fail due to permissions if rules are strict and no user is logged in.
         // We'll assume the collection doesn't exist and show the guide.
@@ -99,7 +101,8 @@ export default function LoginPage() {
       if (!auth || !firestore) throw new Error('Firebase services not available');
 
       const usersRef = collection(firestore, 'users');
-      const q = query(usersRef, where('username', '==', username));
+      // Add limit(1) to the query to make it comply with security rules for unauthenticated users
+      const q = query(usersRef, where('username', '==', username), limit(1));
       const querySnapshot = await getDocs(q);
 
       if (querySnapshot.empty) {
@@ -118,7 +121,10 @@ export default function LoginPage() {
       }
       
       const email = userData.email;
-
+      if (!email) {
+        console.error(`El usuario ${username} no tiene un email en Firestore.`);
+        throw new Error('auth/invalid-credential');
+      }
       await signInWithEmailAndPassword(auth, email, password);
       // The useEffect hook will handle redirection
 
