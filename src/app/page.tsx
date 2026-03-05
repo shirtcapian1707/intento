@@ -98,23 +98,28 @@ export default function LoginPage() {
     try {
         if (!auth || !firestore) throw new Error('Servicios de Firebase no disponibles.');
 
-        // 1. Construct email (lowercase) and attempt sign-in
-        const email = `${username.toLowerCase()}@vom.app`;
+        // Step 1: Find user by username to get their email
+        const usersRef = collection(firestore, 'users');
+        const q = query(usersRef, where("username", "==", username), limit(1));
+        const querySnapshot = await getDocs(q);
+
+        if (querySnapshot.empty) {
+            throw new Error('USER_NOT_FOUND');
+        }
+
+        const userDoc = querySnapshot.docs[0];
+        const userData = userDoc.data() as UserProfile;
+        const email = userData.email;
+
+        if (!email) {
+            throw new Error('EMAIL_NOT_FOUND');
+        }
+
+        // Step 2: Attempt sign-in with the retrieved email
         const userCredential = await signInWithEmailAndPassword(auth, email, password);
         const loggedInUser = userCredential.user;
 
-        // 2. If sign-in is successful, fetch user profile for validation
-        const userDocRef = doc(firestore, 'users', loggedInUser.uid);
-        const userDocSnap = await getDoc(userDocRef);
-
-        if (!userDocSnap.exists()) {
-            await auth.signOut(); // Log out immediately
-            throw new Error('PROFILE_NOT_FOUND');
-        }
-
-        const userData = userDocSnap.data() as UserProfile;
-
-        // 3. Perform post-authentication validations
+        // Step 3: Perform post-authentication validations (already have userData)
         if (!userData.isActive) {
             await auth.signOut();
             throw new Error('USER_INACTIVE');
@@ -138,8 +143,11 @@ export default function LoginPage() {
 
         // Custom logic errors first
         switch(error.message) {
-            case 'PROFILE_NOT_FOUND':
-                description = 'Su perfil no se encontró en la base de datos. Contacte a un administrador.';
+            case 'USER_NOT_FOUND':
+                description = 'El nombre de usuario no existe.';
+                break;
+            case 'EMAIL_NOT_FOUND':
+                description = 'El perfil de usuario no tiene un email asociado. Contacte a un administrador.';
                 break;
             case 'USER_INACTIVE':
                 title = 'Cuenta Inactiva';
@@ -158,14 +166,17 @@ export default function LoginPage() {
             switch(error.code) {
                 case 'auth/invalid-credential':
                 case 'auth/wrong-password':
+                    description = 'La contraseña es incorrecta.';
+                    break;
                 case 'auth/user-not-found':
-                    description = 'El usuario o la contraseña son incorrectos.';
+                    // This case is tricky. It could mean the user was deleted from Auth but not Firestore.
+                    description = 'No existe una cuenta de autenticación para este usuario. Contacte a un administrador.';
                     break;
                  case 'auth/too-many-requests':
                     description = 'Acceso bloqueado temporalmente. Intente más tarde.';
                     break;
                 case 'auth/invalid-email':
-                     description = `El nombre de usuario "${username}" no es válido.`;
+                     description = `El email asociado a su usuario ('${(error as any).customData?.email || '??'}') no es válido. Contacte a un administrador.`;
                      break;
             }
         }
