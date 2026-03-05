@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { signInWithEmailAndPassword } from 'firebase/auth';
-import { collection, query, where, getDocs } from 'firebase/firestore';
+import { collection, query, where, getDocs, limit } from 'firebase/firestore';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -21,9 +21,10 @@ import { useAuth } from '@/contexts/AuthContext';
 import { AppLogo } from '@/components/icons/logo';
 import { placeholderImages } from '@/lib/placeholder-images.json';
 import { useToast } from '@/hooks/use-toast';
-import { Loader2 } from 'lucide-react';
+import { Loader2, AlertCircle } from 'lucide-react';
 import { useFirebase } from '@/firebase';
 import { ForgotPasswordDialog } from '@/components/auth/ForgotPasswordDialog';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 
 export default function LoginPage() {
   const [username, setUsername] = useState('');
@@ -34,6 +35,8 @@ export default function LoginPage() {
   const router = useRouter();
   const { toast } = useToast();
   const [isResetDialogOpen, setIsResetDialogOpen] = useState(false);
+  const [showAdminCreationMessage, setShowAdminCreationMessage] =
+    useState(false);
 
   useEffect(() => {
     if (!isAuthLoading && user && role) {
@@ -43,6 +46,8 @@ export default function LoginPage() {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    setShowAdminCreationMessage(false); // Reset message on new login attempt
+
     if (!username || !password) {
       toast({
         variant: 'destructive',
@@ -53,17 +58,24 @@ export default function LoginPage() {
     }
     setIsSubmitting(true);
     try {
-      if (!auth || !firestore) throw new Error("Firebase services not available");
+      if (!auth || !firestore) throw new Error('Firebase services not available');
 
       // 1. Find user by username
       const usersRef = collection(firestore, 'users');
-      const q = query(usersRef, where("username", "==", username));
+      const q = query(usersRef, where('username', '==', username));
       const querySnapshot = await getDocs(q);
 
       if (querySnapshot.empty) {
-        throw new Error("auth/user-not-found");
+        // This is a more specific user-not-found case for our logic.
+        // We'll check if it's because there are NO users at all.
+        const allUsersQuery = query(collection(firestore, 'users'), limit(1));
+        const allUsersSnapshot = await getDocs(allUsersQuery);
+        if (allUsersSnapshot.empty) {
+          setShowAdminCreationMessage(true);
+        }
+        throw new Error('auth/user-not-found');
       }
-      
+
       // 2. Get email and sign in
       const userDoc = querySnapshot.docs[0];
       const userData = userDoc.data();
@@ -71,7 +83,6 @@ export default function LoginPage() {
 
       await signInWithEmailAndPassword(auth, email, password);
       // The useEffect hook will handle redirection upon successful login
-
     } catch (error: any) {
       console.error('Login Error:', error.code, error.message);
       let description = 'Ocurrió un error inesperado. Intente de nuevo.';
@@ -81,7 +92,8 @@ export default function LoginPage() {
         error.code === 'auth/invalid-credential' ||
         error.message === 'auth/user-not-found'
       ) {
-        description = 'Credenciales incorrectas. Verifique su usuario y contraseña.';
+        description =
+          'Credenciales incorrectas. Verifique su usuario y contraseña.';
       } else if (error.code === 'auth/invalid-email') {
         description = 'El formato del correo electrónico no es válido.';
       }
@@ -94,15 +106,17 @@ export default function LoginPage() {
     }
   };
 
-  const bgImage = placeholderImages.find(p => p.id === 'login-background');
-  
+  const bgImage = placeholderImages.find((p) => p.id === 'login-background');
+
   const isLoading = isAuthLoading || isUserLoading || isSubmitting;
 
   if (!isAuthLoading && user && role) {
     return (
       <div className="flex h-screen w-full flex-col items-center justify-center gap-4">
         <Loader2 className="h-8 w-8 animate-spin" />
-        <p className="text-muted-foreground">Iniciando sesión, redirigiendo...</p>
+        <p className="text-muted-foreground">
+          Iniciando sesión, redirigiendo...
+        </p>
       </div>
     );
   }
@@ -135,6 +149,18 @@ export default function LoginPage() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
+                {showAdminCreationMessage && (
+                  <Alert>
+                    <AlertCircle className="h-4 w-4" />
+                    <AlertTitle>¡Crea tu primer administrador!</AlertTitle>
+                    <AlertDescription>
+                      No se encontró ningún usuario. Para empezar, crea tu
+                      primer usuario en la consola de Firebase (en
+                      Authentication) y luego inicia sesión aquí. Ese primer
+                      usuario será el administrador.
+                    </AlertDescription>
+                  </Alert>
+                )}
                 <div className="space-y-2">
                   <Label htmlFor="username">Usuario</Label>
                   <Input
@@ -172,7 +198,11 @@ export default function LoginPage() {
               </CardContent>
               <CardFooter>
                 <Button type="submit" className="w-full" disabled={isLoading}>
-                  {isLoading ? <Loader2 className="animate-spin" /> : 'Iniciar Sesión'}
+                  {isLoading ? (
+                    <Loader2 className="animate-spin" />
+                  ) : (
+                    'Iniciar Sesión'
+                  )}
                 </Button>
               </CardFooter>
             </form>
