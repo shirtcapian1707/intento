@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { signInWithEmailAndPassword } from 'firebase/auth';
-import { collection, query, where, getDocs, limit } from 'firebase/firestore';
+import { collection, query, where, getDocs } from 'firebase/firestore';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -17,86 +17,90 @@ import {
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { useAuth } from '@/contexts/AuthContext';
 import { AppLogo } from '@/components/icons/logo';
 import { placeholderImages } from '@/lib/placeholder-images.json';
 import { useToast } from '@/hooks/use-toast';
 import { Loader2, AlertCircle } from 'lucide-react';
-import { useFirebase } from '@/firebase';
+import { useFirebase, useCollection, useMemoFirebase } from '@/firebase';
 import { ForgotPasswordDialog } from '@/components/auth/ForgotPasswordDialog';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import type { Vehicle } from '@/lib/types';
+import type { Role } from '@/contexts/AuthContext';
 
 export default function LoginPage() {
+  const [role, setRole] = useState<Role | ''>('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const { isLoading: isAuthLoading, role, user } = useAuth();
+  const [placa, setPlaca] = useState('');
+
+  const { isLoading: isAuthLoading, user, role: userRole } = useAuth();
   const { auth, firestore, isUserLoading } = useFirebase();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const router = useRouter();
   const { toast } = useToast();
   const [isResetDialogOpen, setIsResetDialogOpen] = useState(false);
-  const [showAdminCreationMessage, setShowAdminCreationMessage] =
-    useState(false);
+
+  const vehiclesQuery = useMemoFirebase(() => firestore ? collection(firestore, 'vehicles') : null, [firestore]);
+  const { data: vehicles, isLoading: isLoadingVehicles } = useCollection<Vehicle>(vehiclesQuery);
+
 
   useEffect(() => {
-    if (!isAuthLoading && user && role) {
-      router.replace(`/${role}`);
+    if (!isAuthLoading && user && userRole) {
+      router.replace(`/${userRole}`);
     }
-  }, [isAuthLoading, user, role, router]);
+  }, [isAuthLoading, user, userRole, router]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    setShowAdminCreationMessage(false); // Reset message on new login attempt
 
-    if (!username || !password) {
+    if (!role || !username || !password || ((role === 'driver' || role === 'auxiliary') && !placa)) {
       toast({
         variant: 'destructive',
         title: 'Campos requeridos',
-        description: 'Por favor, ingrese su usuario y contraseña.',
+        description: 'Por favor, complete todos los campos para iniciar sesión.',
       });
       return;
     }
     setIsSubmitting(true);
+
     try {
       if (!auth || !firestore) throw new Error('Firebase services not available');
 
-      // 1. Find user by username
       const usersRef = collection(firestore, 'users');
       const q = query(usersRef, where('username', '==', username));
       const querySnapshot = await getDocs(q);
 
       if (querySnapshot.empty) {
-        // This is a more specific user-not-found case for our logic.
-        // We'll check if it's because there are NO users at all.
-        const allUsersQuery = query(collection(firestore, 'users'), limit(1));
-        const allUsersSnapshot = await getDocs(allUsersQuery);
-        if (allUsersSnapshot.empty) {
-          setShowAdminCreationMessage(true);
-        }
-        throw new Error('auth/user-not-found');
+        throw new Error('auth/invalid-credential');
       }
 
-      // 2. Get email and sign in
       const userDoc = querySnapshot.docs[0];
       const userData = userDoc.data();
+
+      // Verify role and vehicle
+      if (userData.role !== role) {
+        throw new Error('auth/invalid-credential');
+      }
+      if ((role === 'driver' || role === 'auxiliary') && userData.placa !== placa) {
+        throw new Error('auth/invalid-credential');
+      }
+      
       const email = userData.email;
 
       await signInWithEmailAndPassword(auth, email, password);
-      // The useEffect hook will handle redirection upon successful login
+      // The useEffect hook will handle redirection
+
     } catch (error: any) {
       console.error('Login Error:', error.code, error.message);
-      let description = 'Ocurrió un error inesperado. Intente de nuevo.';
-      if (
-        error.code === 'auth/user-not-found' ||
-        error.code === 'auth/wrong-password' ||
-        error.code === 'auth/invalid-credential' ||
-        error.message === 'auth/user-not-found'
-      ) {
-        description =
-          'Credenciales incorrectas. Verifique su usuario y contraseña.';
-      } else if (error.code === 'auth/invalid-email') {
-        description = 'El formato del correo electrónico no es válido.';
-      }
+      let description = 'Credenciales incorrectas. Verifique todos los campos e intente de nuevo.';
       toast({
         variant: 'destructive',
         title: 'Error de inicio de sesión',
@@ -107,16 +111,13 @@ export default function LoginPage() {
   };
 
   const bgImage = placeholderImages.find((p) => p.id === 'login-background');
-
   const isLoading = isAuthLoading || isUserLoading || isSubmitting;
 
-  if (!isAuthLoading && user && role) {
+  if (!isAuthLoading && user && userRole) {
     return (
       <div className="flex h-screen w-full flex-col items-center justify-center gap-4">
         <Loader2 className="h-8 w-8 animate-spin" />
-        <p className="text-muted-foreground">
-          Iniciando sesión, redirigiendo...
-        </p>
+        <p className="text-muted-foreground">Iniciando sesión, redirigiendo...</p>
       </div>
     );
   }
@@ -149,18 +150,21 @@ export default function LoginPage() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
-                {showAdminCreationMessage && (
-                  <Alert>
-                    <AlertCircle className="h-4 w-4" />
-                    <AlertTitle>¡Crea tu primer administrador!</AlertTitle>
-                    <AlertDescription>
-                      No se encontró ningún usuario. Para empezar, crea tu
-                      primer usuario en la consola de Firebase (en
-                      Authentication) y luego inicia sesión aquí. Ese primer
-                      usuario será el administrador.
-                    </AlertDescription>
-                  </Alert>
-                )}
+                <div className="space-y-2">
+                  <Label htmlFor="role">Rol</Label>
+                  <Select onValueChange={(value) => setRole(value as Role)} value={role}>
+                    <SelectTrigger id="role">
+                        <SelectValue placeholder="Seleccione su rol" />
+                    </SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value="admin">Administrador</SelectItem>
+                        <SelectItem value="auxiliary">Auxiliar</SelectItem>
+                        <SelectItem value="driver">Conductor</SelectItem>
+                        <SelectItem value="warehouse">Almacén</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                
                 <div className="space-y-2">
                   <Label htmlFor="username">Usuario</Label>
                   <Input
@@ -173,6 +177,7 @@ export default function LoginPage() {
                     disabled={isLoading}
                   />
                 </div>
+
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <Label htmlFor="password">Contraseña</Label>
@@ -195,6 +200,21 @@ export default function LoginPage() {
                     disabled={isLoading}
                   />
                 </div>
+                
+                {(role === 'driver' || role === 'auxiliary') && (
+                    <div className="space-y-2">
+                        <Label htmlFor="placa">Móvil Asignada</Label>
+                        <Select onValueChange={setPlaca} value={placa}>
+                            <SelectTrigger id="placa">
+                                <SelectValue placeholder={isLoadingVehicles ? "Cargando móviles..." : "Seleccione su móvil"} />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {vehicles?.map(v => <SelectItem key={v.id} value={v.licensePlate}>{v.licensePlate} ({v.cardIdentifier})</SelectItem>)}
+                            </SelectContent>
+                        </Select>
+                    </div>
+                )}
+
               </CardContent>
               <CardFooter>
                 <Button type="submit" className="w-full" disabled={isLoading}>

@@ -5,8 +5,9 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { doc, serverTimestamp, collection } from 'firebase/firestore';
-import { useFirestore, useCollection, useMemoFirebase } from '@/firebase';
+import { useFirebase, useCollection, useMemoFirebase } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
+import { createUserWithEmailAndPassword } from 'firebase/auth';
 
 import {
   Dialog,
@@ -31,13 +32,12 @@ import { setDocumentNonBlocking } from '@/firebase/non-blocking-updates';
 import { Loader2 } from 'lucide-react';
 import type { Vehicle } from '@/lib/types';
 
-
-const userProfileSchema = z.object({
-  id: z.string().min(1, "El UID es requerido. Obtenlo desde la consola de Firebase."),
+const userCreationSchema = z.object({
   username: z.string().min(3, "El nombre de usuario es requerido y debe tener al menos 3 caracteres.").regex(/^[a-z0-9_\\.]+$/, "Solo se permiten minúsculas, números, puntos y guiones bajos."),
   firstName: z.string().min(2, "El nombre es requerido."),
   lastName: z.string().min(2, "El apellido es requerido."),
   email: z.string().email("Email inválido."),
+  password: z.string().min(6, "La contraseña debe tener al menos 6 caracteres."),
   docType: z.string().min(1, "Tipo de documento es requerido."),
   docNumber: z.string().min(1, "Número de documento es requerido."),
   role: z.enum(['admin', 'auxiliary', 'driver', 'warehouse'], { required_error: "El rol es requerido."}),
@@ -47,7 +47,7 @@ const userProfileSchema = z.object({
   isActive: z.boolean().default(true),
 });
 
-type UserFormValues = z.infer<typeof userProfileSchema>;
+const userEditingSchema = userCreationSchema.omit({ password: true });
 
 type UserDialogProps = {
   isOpen: boolean;
@@ -56,21 +56,21 @@ type UserDialogProps = {
 };
 
 export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps) {
-  const firestore = useFirestore();
+  const { firestore, auth } = useFirebase();
   const { toast } = useToast();
   const isEditing = !!userToEdit;
 
   const vehiclesQuery = useMemoFirebase(() => firestore ? collection(firestore, 'vehicles') : null, [firestore]);
   const { data: vehicles, isLoading: isLoadingVehicles } = useCollection<Vehicle>(vehiclesQuery);
 
-  const form = useForm<UserFormValues>({
-    resolver: zodResolver(userProfileSchema),
+  const form = useForm({
+    resolver: zodResolver(isEditing ? userEditingSchema : userCreationSchema),
     defaultValues: {
-      id: '',
       username: '',
       firstName: '',
       lastName: '',
       email: '',
+      password: '',
       docType: '',
       docNumber: '',
       role: undefined,
@@ -84,7 +84,6 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
   useEffect(() => {
     if (userToEdit) {
       form.reset({
-        id: userToEdit.id,
         username: userToEdit.username || '',
         firstName: userToEdit.firstName || '',
         lastName: userToEdit.lastName || '',
@@ -99,11 +98,11 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
       });
     } else {
       form.reset({
-        id: '',
         username: '',
         firstName: '',
         lastName: '',
         email: '',
+        password: '',
         docType: '',
         docNumber: '',
         role: undefined,
@@ -115,26 +114,41 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
     }
   }, [userToEdit, form, isOpen]);
 
-  const onSubmit = async (data: UserFormValues) => {
-    if (!firestore) {
+  const onSubmit = async (data: any) => {
+    if (!firestore || !auth) {
         toast({ variant: "destructive", title: "Error", description: "La base de datos no está disponible." });
         return;
     }
 
     try {
-        const userDocRef = doc(firestore, 'users', data.id);
-        
-        const profileData: Partial<UserProfile> = {
-            ...data,
-            placa: data.placa === 'unassigned' ? undefined : data.placa,
-            updatedAt: serverTimestamp(),
-        };
+        let userId = userToEdit?.id;
 
-        if (!isEditing) {
-            profileData.createdAt = serverTimestamp();
+        if (isEditing) {
+            // Update existing user profile in Firestore
+            const userDocRef = doc(firestore, 'users', userId!);
+            const profileData: Partial<UserProfile> = {
+                ...data,
+                placa: data.placa === 'unassigned' ? undefined : data.placa,
+                updatedAt: serverTimestamp(),
+            };
+            setDocumentNonBlocking(userDocRef, profileData, { merge: true });
+        } else {
+            // Create new user in Firebase Auth
+            const userCredential = await createUserWithEmailAndPassword(auth, data.email, data.password);
+            userId = userCredential.user.uid;
+
+            // Create new user profile in Firestore
+            const userDocRef = doc(firestore, 'users', userId);
+            const { password, ...profileData } = data; // Exclude password from Firestore document
+            const newProfileData = {
+                ...profileData,
+                id: userId,
+                placa: data.placa === 'unassigned' ? undefined : data.placa,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+            };
+            await setDoc(userDocRef, newProfileData);
         }
-        
-        setDocumentNonBlocking(userDocRef, profileData, { merge: true });
 
         toast({
             title: `Usuario ${isEditing ? 'actualizado' : 'creado'}`,
@@ -142,12 +156,16 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
         });
 
         onOpenChange(false);
-    } catch (error) {
+    } catch (error: any) {
         console.error("Error saving user:", error);
+        let description = "No se pudo guardar el perfil de usuario. Intente de nuevo.";
+        if (error.code === 'auth/email-already-in-use') {
+            description = 'El correo electrónico ya está registrado. Por favor, use otro.';
+        }
         toast({
             variant: "destructive",
             title: "Error al guardar",
-            description: "No se pudo guardar el perfil de usuario. Intente de nuevo.",
+            description: description,
         });
     }
   };
@@ -162,26 +180,12 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
           <DialogDescription>
             {isEditing 
               ? "Modifique los detalles del usuario."
-              : "Complete el perfil para el nuevo usuario. El UID debe obtenerse desde la consola de Firebase Authentication."
+              : "Complete el perfil para el nuevo usuario."
             }
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 max-h-[70vh] overflow-y-auto pr-4 py-4">
-            
-            <FormField
-              control={form.control}
-              name="id"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>User UID (de Firebase)</FormLabel>
-                  <FormControl>
-                    <Input placeholder="Copie el UID aquí" {...field} readOnly={isEditing} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
             
             <FormField
               control={form.control}
@@ -233,6 +237,20 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
                   </FormItem>
                 )}
               />
+            
+            {!isEditing && (
+                <FormField
+                    control={form.control}
+                    name="password"
+                    render={({ field }) => (
+                    <FormItem>
+                        <FormLabel>Contraseña</FormLabel>
+                        <FormControl><Input type="password" placeholder="Mínimo 6 caracteres" {...field} /></FormControl>
+                        <FormMessage />
+                    </FormItem>
+                    )}
+                />
+            )}
 
             <div className="grid grid-cols-2 gap-4">
               <FormField
