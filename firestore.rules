@@ -59,7 +59,13 @@ service cloud.firestore {
      */
     function getUserRole() {
       let userData = getUserData();
-      return userData.role;
+      if ('role' in userData) {
+        return userData.role;
+      }
+      if ('ROL' in userData) {
+          return userData.ROL;
+      }
+      return null;
     }
     
     /**
@@ -177,7 +183,7 @@ service cloud.firestore {
      */
     match /users/{userId} {
       allow get: if isOwner(userId) || isAdmin();
-      allow list: if isSignedIn();
+      allow list: if request.query.limit == 1 || isSignedIn();
       allow create: if isOwner(userId) || isAdmin();
       allow update: if isExistingDoc() && (isOwner(userId) || isAdmin());
       allow delete: if isExistingDoc() && isAdmin();
@@ -468,4 +474,5 @@ service cloud.firestore {
     
 
     
+
 

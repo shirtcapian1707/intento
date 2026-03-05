@@ -17,6 +17,8 @@ import { PlusCircle, Search, Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { UserDialog } from '@/components/admin/UserDialog';
 import type { UserProfile } from '@/contexts/AuthContext';
+import { useAuth } from '@/contexts/AuthContext';
+
 
 export default function UsersPage() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -24,13 +26,17 @@ export default function UsersPage() {
   const [searchTerm, setSearchTerm] = useState('');
   
   const firestore = useFirestore();
+  const { user, isLoading: isAuthLoading } = useAuth();
 
   const usersQuery = useMemoFirebase(() => {
-    if (!firestore) return null;
+    // Wait for firestore and user to be available to prevent permission errors
+    if (!firestore || !user) return null;
     return collection(firestore, 'users');
-  }, [firestore]);
+  }, [firestore, user]);
 
-  const { data: users, isLoading } = useCollection<UserProfile>(usersQuery);
+  const { data: users, isLoading: isLoadingUsers } = useCollection<UserProfile>(usersQuery);
+
+  const isLoading = isAuthLoading || isLoadingUsers;
 
   const handleAddNew = () => {
     setEditingUser(null);

@@ -9,8 +9,6 @@ import {
   where,
   getDocs,
   limit,
-  doc,
-  getDoc,
 } from 'firebase/firestore';
 import { signInWithEmailAndPassword } from 'firebase/auth';
 
@@ -63,8 +61,6 @@ export default function LoginPage() {
     useCollection<Vehicle>(vehiclesQuery);
 
   useEffect(() => {
-    // This effect is to pre-fill the vehicle selector if a user is already
-    // partially logged in and has a vehicle assigned.
     if (userProfile && (role === 'driver' || role === 'auxiliary')) {
       if (userProfile.placa) {
         setPlaca(userProfile.placa);
@@ -100,68 +96,56 @@ export default function LoginPage() {
     try {
         if (!auth || !firestore) throw new Error('Servicios de Firebase no disponibles.');
 
-        // 1. Attempt to sign in directly with the constructed email.
-        const email = `${username}@vom.app`;
-        const userCredential = await signInWithEmailAndPassword(auth, email, password);
-        const authenticatedUser = userCredential.user;
+        // 1. Find user by username in Firestore
+        const usersRef = collection(firestore, 'users');
+        const q = query(usersRef, where('username', '==', username), limit(1));
+        const querySnapshot = await getDocs(q);
 
-        // 2. Fetch the user's profile from Firestore to validate role, placa, and active status.
-        const userDocRef = doc(firestore, 'users', authenticatedUser.uid);
-        const userDocSnap = await getDoc(userDocRef);
-
-        if (!userDocSnap.exists()) {
-             // This is an inconsistent state, user exists in Auth but not Firestore. Sign out for safety.
-            await auth.signOut();
-            throw new Error('USER_PROFILE_NOT_FOUND');
+        if (querySnapshot.empty) {
+            throw new Error('USER_NOT_FOUND');
         }
 
-        const userData = userDocSnap.data() as UserProfile;
-        
-        // 3. Perform validations.
-        if (userData.role !== role) {
-            await auth.signOut();
-            throw new Error('ROLE_MISMATCH');
-        }
-        
-        if ((role === 'driver' || role === 'auxiliary') && userData.placa !== placa) {
-            await auth.signOut();
-            throw new Error('PLACA_MISMATCH');
+        const userDoc = querySnapshot.docs[0];
+        const userData = userDoc.data() as UserProfile;
+
+        // 2. Perform pre-authentication validations
+        if (!userData.email) {
+            throw new Error('EMAIL_NOT_FOUND');
         }
 
         if (userData.isActive === false) {
-            await auth.signOut();
             throw new Error('USER_INACTIVE');
         }
 
-        // 4. If all validations pass, the AuthProvider's useEffect will automatically handle
-        // the redirection to the correct dashboard based on the now-authenticated user's role.
-        // We don't need to call router.push here.
+        if (userData.role !== role) {
+            throw new Error('ROLE_MISMATCH');
+        }
 
+        if ((role === 'driver' || role === 'auxiliary') && userData.placa && userData.placa !== placa) {
+            throw new Error('PLACA_MISMATCH');
+        }
+
+        // 3. Attempt to sign in with the retrieved email
+        await signInWithEmailAndPassword(auth, userData.email, password);
+        
+        // If all validations pass, the AuthProvider's useEffect will automatically handle
+        // the redirection.
+        
     } catch (error: any) {
         let title = 'Error de inicio de sesión';
         let description = 'Ocurrió un error inesperado. Intente de nuevo.';
 
-        // Firebase Auth specific errors
-        if (error.code) {
-            switch(error.code) {
-                case 'auth/user-not-found':
-                case 'auth/invalid-credential':
-                case 'auth/wrong-password':
-                    description = 'El usuario o la contraseña son incorrectos.';
-                    break;
-                case 'auth/invalid-email':
-                    description = 'El formato del nombre de usuario no es válido para crear un email.';
-                    break;
-                 case 'auth/too-many-requests':
-                    description = 'Acceso bloqueado temporalmente por demasiados intentos fallidos. Intente más tarde.';
-                    break;
-            }
-        }
-        
-        // Custom logic errors
+        // Custom logic errors first
         switch(error.message) {
-            case 'USER_PROFILE_NOT_FOUND':
-                description = 'Su perfil de usuario no se encontró en la base de datos. Contacte a un administrador.';
+            case 'USER_NOT_FOUND':
+                description = 'No se encontró un usuario con ese nombre de usuario.';
+                break;
+            case 'EMAIL_NOT_FOUND':
+                description = 'El perfil del usuario está incompleto (falta email). Contacte a un administrador.';
+                break;
+            case 'USER_INACTIVE':
+                title = 'Cuenta Inactiva';
+                description = 'Su cuenta está inactiva. Por favor, contacte a un administrador.';
                 break;
             case 'ROLE_MISMATCH':
                 description = 'El rol seleccionado no coincide con su perfil de usuario.';
@@ -169,10 +153,19 @@ export default function LoginPage() {
             case 'PLACA_MISMATCH':
                 description = 'La móvil seleccionada no coincide con la que tiene asignada en su perfil.';
                 break;
-            case 'USER_INACTIVE':
-                title = 'Cuenta Inactiva';
-                description = 'Su cuenta está inactiva. Por favor, contacte a un administrador.';
-                break;
+        }
+
+        // Then check for Firebase Auth specific errors for the password failure case
+        if (error.code) {
+            switch(error.code) {
+                case 'auth/invalid-credential':
+                case 'auth/wrong-password':
+                    description = 'El usuario o la contraseña son incorrectos.';
+                    break;
+                 case 'auth/too-many-requests':
+                    description = 'Acceso bloqueado temporalmente por demasiados intentos fallidos. Intente más tarde.';
+                    break;
+            }
         }
         
         toast({
@@ -180,7 +173,7 @@ export default function LoginPage() {
             title: title,
             description,
         });
-        setIsSubmitting(false); // Make sure to stop loading on error
+        setIsSubmitting(false);
     }
   };
   
