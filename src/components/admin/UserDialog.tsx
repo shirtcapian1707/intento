@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -29,11 +29,11 @@ import {
 import { UserProfile } from '@/contexts/AuthContext';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '../ui/form';
 import { setDocumentNonBlocking } from '@/firebase/non-blocking-updates';
-import { Loader2 } from 'lucide-react';
+import { Loader2, Eye, EyeOff } from 'lucide-react';
 import type { Vehicle } from '@/lib/types';
 
 const userCreationSchema = z.object({
-  username: z.string().min(3, "El nombre de usuario es requerido y debe tener al menos 3 caracteres.").regex(/^[a-z0-9_\\.]+$/, "Solo se permiten minúsculas, números, puntos y guiones bajos."),
+  username: z.string().min(3, "El nombre de usuario es requerido y debe tener al menos 3 caracteres."),
   firstName: z.string().min(2, "El nombre es requerido."),
   lastName: z.string().min(2, "El apellido es requerido."),
   password: z.string().min(6, "La contraseña debe tener al menos 6 caracteres."),
@@ -58,6 +58,7 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
   const { firestore, auth } = useFirebase();
   const { toast } = useToast();
   const isEditing = !!userToEdit;
+  const [showPassword, setShowPassword] = useState(false);
 
   const vehiclesQuery = useMemoFirebase(() => firestore ? collection(firestore, 'vehicles') : null, [firestore]);
   const { data: vehicles, isLoading: isLoadingVehicles } = useCollection<Vehicle>(vehiclesQuery);
@@ -233,7 +234,31 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
                     render={({ field }) => (
                     <FormItem>
                         <FormLabel>Contraseña</FormLabel>
-                        <FormControl><Input type="password" placeholder="Mínimo 6 caracteres" {...field} /></FormControl>
+                        <FormControl>
+                          <div className="relative">
+                            <Input
+                              type={showPassword ? 'text' : 'password'}
+                              placeholder="Mínimo 6 caracteres"
+                              {...field}
+                            />
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="absolute inset-y-0 right-0 h-full px-3 text-muted-foreground hover:text-foreground"
+                              onClick={() => setShowPassword((prev) => !prev)}
+                            >
+                              {showPassword ? (
+                                <EyeOff className="h-4 w-4" />
+                              ) : (
+                                <Eye className="h-4 w-4" />
+                              )}
+                              <span className="sr-only">
+                                {showPassword ? 'Ocultar' : 'Mostrar'} contraseña
+                              </span>
+                            </Button>
+                          </div>
+                        </FormControl>
                         <FormMessage />
                     </FormItem>
                     )}
