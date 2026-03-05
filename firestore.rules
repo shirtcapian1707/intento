@@ -62,9 +62,10 @@ service cloud.firestore {
 
     /**
      * Checks if the requesting user is a system administrator.
+     * This is checked by seeing if a document with the user's UID exists in the system_roles_admin collection.
      */
     function isAdmin() {
-      return isSignedIn() && getUserRole() == 'admin';
+      return isSignedIn() && exists(/databases/$(database)/documents/system_roles_admin/$(request.auth.uid));
     }
 
     /**
@@ -147,12 +148,12 @@ service cloud.firestore {
     /**
      * @description A sentinel collection for managing administrator privileges.
      * @path /system_roles_admin/{adminUserId}
-     * @allow (get) An admin can check if another user is an admin.
+     * @allow (get) Any signed-in user can check if another user is an admin. This is needed for the isAdmin() function to work.
      * @deny (create) Client-side creation is disabled to prevent privilege escalation.
      * @principle Manages global roles using a secure, existence-based check.
      */
     match /system_roles_admin/{adminUserId} {
-      allow get: if isAdmin();
+      allow get: if isSignedIn();
       allow list: if false;
       allow create: if false;
       allow update: if false;
@@ -473,4 +474,6 @@ service cloud.firestore {
 
   }
 }
+    
+
     
