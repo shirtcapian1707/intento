@@ -92,7 +92,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       if (userDocSnap.exists()) {
         const profile = userDocSnap.data() as UserProfile;
-        if (!profile.isActive) {
+        if (profile.isActive === false) {
           alert("Su cuenta está inactiva. Por favor, contacte a un administrador.");
           await logout();
           setIsLoading(false);
@@ -101,6 +101,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUserProfile(profile);
         if (pathname === '/') {
           router.push(`/${profile.role}`);
+          return; 
         }
       } else {
         // If user exists in Auth but not in Firestore, it's an inconsistent state.
