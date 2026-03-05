@@ -87,26 +87,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
       
-      const userDocRef = doc(firestore, 'users', user.uid);
+      const userDocRef = doc(firestore, 'user', user.uid);
       const userDocSnap = await getDoc(userDocRef);
 
       if (userDocSnap.exists()) {
-        const profile = userDocSnap.data() as UserProfile;
-        if (profile.isActive === false) {
+        const dbProfile = userDocSnap.data();
+
+        const normalizedProfile: UserProfile = {
+          id: dbProfile.id,
+          username: dbProfile.username,
+          email: dbProfile.email,
+          firstName: dbProfile.firstName || dbProfile.firstname,
+          lastName: dbProfile.lastName || dbProfile.lastname,
+          role: (dbProfile.role || dbProfile.ROL || '').toLowerCase(),
+          isActive: dbProfile.isActive === true || dbProfile.isActive === 'true',
+          createdAt: dbProfile.createdAt,
+          updatedAt: dbProfile.updatedAt,
+          docType: dbProfile.docType,
+          docNumber: dbProfile.docNumber,
+          codSds: dbProfile.codSds,
+          codInt: dbProfile.codInt,
+          placa: dbProfile.placa,
+        };
+        
+        if (normalizedProfile.isActive === false) {
           alert("Su cuenta está inactiva. Por favor, contacte a un administrador.");
           await logout();
           setIsLoading(false);
           return;
         }
-        setUserProfile(profile);
+
+        setUserProfile(normalizedProfile);
+        
         if (pathname === '/') {
-          router.push(`/${profile.role}`);
+          router.push(`/${normalizedProfile.role}`);
           return; 
         }
+
       } else {
-        // If user exists in Auth but not in Firestore, it's an inconsistent state.
-        // This might happen if Firestore profile creation failed after Auth creation.
-        // Forcing logout is a safe default. An admin should fix this.
         console.error("User exists in Auth, but not in Firestore. Logging out.");
         await logout();
       }

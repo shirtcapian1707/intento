@@ -73,9 +73,8 @@ export default function LoginPage() {
     try {
       if (!auth || !firestore) throw new Error('Firebase services not available');
 
-      const usersRef = collection(firestore, 'users');
-      // Add limit(1) to the query to make it comply with security rules for unauthenticated users
-      const q = query(usersRef, where('username', '==', username), limit(1));
+      const usersRef = collection(firestore, 'user');
+      const q = query(usersRef, where('username', '==', username.toUpperCase()), limit(1));
       const querySnapshot = await getDocs(q);
 
       if (querySnapshot.empty) {
@@ -84,12 +83,15 @@ export default function LoginPage() {
 
       const userDoc = querySnapshot.docs[0];
       const userData = userDoc.data();
-
-      // Verify role and vehicle
-      if (userData.role !== role) {
+      
+      const dbRole = (userData.ROL || userData.role || '').toLowerCase();
+      
+      if (dbRole !== role) {
         throw new Error('auth/invalid-credential');
       }
-      if ((role === 'driver' || role === 'auxiliary') && userData.placa !== placa) {
+      
+      const dbPlaca = userData.placa;
+      if ((role === 'driver' || role === 'auxiliary') && dbPlaca !== placa) {
         throw new Error('auth/invalid-credential');
       }
       
@@ -98,8 +100,8 @@ export default function LoginPage() {
         console.error(`El usuario ${username} no tiene un email en Firestore.`);
         throw new Error('auth/invalid-credential');
       }
+
       await signInWithEmailAndPassword(auth, email, password);
-      // The useEffect hook will handle redirection
 
     } catch (error: any) {
       console.error('Login Error:', error.code, error.message);
