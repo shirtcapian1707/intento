@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { signInWithEmailAndPassword } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
+import { collection, query, where, getDocs, limit } from 'firebase/firestore';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -33,7 +33,6 @@ import { useFirebase, useCollection, useMemoFirebase } from '@/firebase';
 import { ForgotPasswordDialog } from '@/components/auth/ForgotPasswordDialog';
 import type { Vehicle } from '@/lib/types';
 import type { UserProfile, Role } from '@/contexts/AuthContext';
-import { collection } from 'firebase/firestore';
 
 export default function LoginPage() {
   const [role, setRole] = useState<Role | ''>('');
@@ -61,64 +60,94 @@ export default function LoginPage() {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!role || !username || !password || ((role === 'driver' || role === 'auxiliary') && !placa)) {
+    if (!role || !username || !password) {
       toast({
         variant: 'destructive',
         title: 'Campos requeridos',
-        description: 'Por favor, complete todos los campos para iniciar sesión.',
+        description: 'Por favor, complete Rol, Usuario y Contraseña.',
       });
       return;
     }
+    
+    if ((role === 'driver' || role === 'auxiliary') && !placa) {
+      toast({
+        variant: 'destructive',
+        title: 'Móvil requerida',
+        description: 'Por favor, seleccione su móvil asignada.',
+      });
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
-      if (!auth || !firestore) throw new Error('Firebase services not available');
+      if (!auth || !firestore) throw new Error('Servicios de Firebase no disponibles.');
 
-      // 1. Construct email from username convention
-      const email = `${username.toLowerCase()}@vom.app`;
+      // 1. Find user by username in Firestore
+      const usersRef = collection(firestore, 'users');
+      const q = query(usersRef, where("username", "==", username.toLowerCase()), limit(1));
+      const querySnapshot = await getDocs(q);
 
-      // 2. Attempt to sign in with Firebase Auth
-      const userCredential = await signInWithEmailAndPassword(auth, email, password);
-      
-      // 3. If auth is successful, fetch the user's profile from Firestore for validation
-      const userDocRef = doc(firestore, 'users', userCredential.user.uid);
-      const userDocSnap = await getDoc(userDocRef);
-
-      if (!userDocSnap.exists()) {
-        // This case is unlikely if user creation is correct, but is a good safeguard.
-        // It means user exists in Auth but not in Firestore.
-        await auth.signOut(); // Sign out immediately
-        throw new Error('User profile not found in database.');
+      if (querySnapshot.empty) {
+        throw new Error('USER_NOT_FOUND');
       }
 
-      const userData = userDocSnap.data() as UserProfile;
+      const userDoc = querySnapshot.docs[0];
+      const userData = userDoc.data() as UserProfile;
 
-      // 4. Validate role and vehicle (placa)
-      const isRoleValid = userData.role === role;
-      const isPlacaValid = (role !== 'driver' && role !== 'auxiliary') || userData.placa === placa;
-      
-      if (!isRoleValid || !isPlacaValid) {
-        await auth.signOut(); // Sign out immediately
-        throw new Error('Role or vehicle mismatch.');
+      // 2. Validate role and vehicle (placa) BEFORE attempting auth
+      if (userData.role !== role) {
+        throw new Error('ROLE_MISMATCH');
       }
       
-      // 5. If all validations pass, AuthProvider will handle redirection.
+      if ((role === 'driver' || role === 'auxiliary') && userData.placa !== placa) {
+        throw new Error('PLACA_MISMATCH');
+      }
+
+      if (userData.isActive === false) {
+        throw new Error('USER_INACTIVE');
+      }
+
+      // 3. Attempt to sign in with Firebase Auth using the email from Firestore
+      const email = userData.email;
+      if (!email) {
+          throw new Error('EMAIL_NOT_FOUND');
+      }
+
+      await signInWithEmailAndPassword(auth, email, password);
+      
+      // 4. If auth is successful, AuthProvider will handle redirection.
 
     } catch (error: any) {
       console.error('Login Error:', error);
-      let description = 'Credenciales incorrectas. Verifique todos los campos e intente de nuevo.';
-      if (error.message === 'Role or vehicle mismatch.' || error.message === 'User profile not found in database.') {
-          description = 'La combinación de rol, usuario y/o móvil no es correcta.';
+      
+      let title = 'Error de inicio de sesión';
+      let description = 'Ocurrió un error inesperado. Intente de nuevo.';
+
+      if (error.code?.includes('auth/wrong-password') || error.code?.includes('auth/invalid-credential')) {
+        description = 'La contraseña es incorrecta.';
+      } else if (error.message === 'USER_NOT_FOUND') {
+        description = 'El usuario ingresado no existe.';
+      } else if (error.message === 'ROLE_MISMATCH') {
+        description = 'El rol seleccionado no coincide con su perfil.';
+      } else if (error.message === 'PLACA_MISMATCH') {
+        description = 'La móvil seleccionada no coincide con la que tiene asignada.';
+      } else if (error.message === 'USER_INACTIVE') {
+        title = 'Cuenta Inactiva';
+        description = 'Su cuenta está inactiva. Por favor, contacte a un administrador.';
+      } else if (error.message === 'EMAIL_NOT_FOUND') {
+          description = 'El perfil de usuario está incompleto (falta email). Contacte a un administrador.';
       } else if (error.code?.includes('auth/')) {
-         description = 'El usuario o la contraseña no son correctos.';
+        description = 'El usuario o la contraseña no son correctos.';
       }
       
       toast({
         variant: 'destructive',
-        title: 'Error de inicio de sesión',
+        title: title,
         description,
       });
-      setIsSubmitting(false);
+    } finally {
+        setIsSubmitting(false);
     }
   };
 
@@ -164,7 +193,7 @@ export default function LoginPage() {
                   <AppLogo />
                 </div>
                 <CardTitle className="font-headline text-2xl">
-                  Bienvenido de Vuelta
+                  Bienvenido a Casa
                 </CardTitle>
                 <CardDescription>
                   Ingrese sus credenciales para acceder a su panel.
