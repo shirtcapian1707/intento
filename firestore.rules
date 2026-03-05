@@ -180,7 +180,7 @@ service cloud.firestore {
       allow get: if isOwner(userId) || isAdmin();
       
       // Listing is allowed for admins, or for the login page which needs to find a user by username (limit: 1).
-      allow list: if request.query.limit == 1 || isAdmin();
+      allow list: if isAdmin() || request.query.limit == 1;
       
       // A new user can create their own profile record (e.g., after signup). An admin can create users.
       allow create: if isOwner(userId) || isAdmin();
