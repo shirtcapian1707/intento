@@ -57,7 +57,7 @@ service cloud.firestore {
      * NOTE: This should only be called after an isSignedIn() check.
      */
     function getUserRole() {
-      return getUserData().role;
+      return getUserData().role || getUserData().ROL;
     }
 
     /**

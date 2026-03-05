@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { doc, serverTimestamp, collection } from 'firebase/firestore';
+import { doc, serverTimestamp, collection, setDoc } from 'firebase/firestore';
 import { useFirebase, useCollection, useMemoFirebase } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
 import { createUserWithEmailAndPassword } from 'firebase/auth';
@@ -119,7 +119,7 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
 
     try {
         let userId = userToEdit?.id;
-        const email = `${data.username.toLowerCase()}@vom.app`; // Auto-generate email
+        const email = `${data.username}@vom.app`; // Auto-generate email
 
         if (isEditing) {
             // Update existing user profile in Firestore
