@@ -34,6 +34,7 @@ import type { Vehicle } from '@/lib/types';
 
 const userProfileSchema = z.object({
   id: z.string().min(1, "El UID es requerido. Obtenlo desde la consola de Firebase."),
+  username: z.string().min(3, "El nombre de usuario es requerido y debe tener al menos 3 caracteres.").regex(/^[a-z0-9_\\.]+$/, "Solo se permiten minúsculas, números, puntos y guiones bajos."),
   firstName: z.string().min(2, "El nombre es requerido."),
   lastName: z.string().min(2, "El apellido es requerido."),
   email: z.string().email("Email inválido."),
@@ -66,6 +67,7 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
     resolver: zodResolver(userProfileSchema),
     defaultValues: {
       id: '',
+      username: '',
       firstName: '',
       lastName: '',
       email: '',
@@ -83,6 +85,7 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
     if (userToEdit) {
       form.reset({
         id: userToEdit.id,
+        username: userToEdit.username || '',
         firstName: userToEdit.firstName || '',
         lastName: userToEdit.lastName || '',
         email: userToEdit.email || '',
@@ -97,6 +100,7 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
     } else {
       form.reset({
         id: '',
+        username: '',
         firstName: '',
         lastName: '',
         email: '',
@@ -123,7 +127,6 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
         const profileData: Partial<UserProfile> = {
             ...data,
             placa: data.placa === 'unassigned' ? undefined : data.placa,
-            username: data.email.split('@')[0], // Generate username from email
             updatedAt: serverTimestamp(),
         };
 
@@ -131,7 +134,6 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
             profileData.createdAt = serverTimestamp();
         }
         
-        // Use the non-blocking update function
         setDocumentNonBlocking(userDocRef, profileData, { merge: true });
 
         toast({
@@ -175,6 +177,20 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
                   <FormLabel>User UID (de Firebase)</FormLabel>
                   <FormControl>
                     <Input placeholder="Copie el UID aquí" {...field} readOnly={isEditing} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            
+            <FormField
+              control={form.control}
+              name="username"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Nombre de Usuario</FormLabel>
+                  <FormControl>
+                    <Input placeholder="juan.perez" {...field} />
                   </FormControl>
                   <FormMessage />
                 </FormItem>

@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { signInWithEmailAndPassword } from 'firebase/auth';
+import { collection, query, where, getDocs } from 'firebase/firestore';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -25,10 +26,10 @@ import { useFirebase } from '@/firebase';
 import { ForgotPasswordDialog } from '@/components/auth/ForgotPasswordDialog';
 
 export default function LoginPage() {
-  const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const { isLoading: isAuthLoading, role, user } = useAuth();
-  const { auth, isUserLoading } = useFirebase();
+  const { auth, firestore, isUserLoading } = useFirebase();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const router = useRouter();
   const { toast } = useToast();
@@ -42,7 +43,7 @@ export default function LoginPage() {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email || !password) {
+    if (!username || !password) {
       toast({
         variant: 'destructive',
         title: 'Campos requeridos',
@@ -52,16 +53,33 @@ export default function LoginPage() {
     }
     setIsSubmitting(true);
     try {
-      if (!auth) throw new Error("Firebase Auth not available");
+      if (!auth || !firestore) throw new Error("Firebase services not available");
+
+      // 1. Find user by username
+      const usersRef = collection(firestore, 'users');
+      const q = query(usersRef, where("username", "==", username));
+      const querySnapshot = await getDocs(q);
+
+      if (querySnapshot.empty) {
+        throw new Error("auth/user-not-found");
+      }
+      
+      // 2. Get email and sign in
+      const userDoc = querySnapshot.docs[0];
+      const userData = userDoc.data();
+      const email = userData.email;
+
       await signInWithEmailAndPassword(auth, email, password);
       // The useEffect hook will handle redirection upon successful login
+
     } catch (error: any) {
-      console.error('Login Error:', error.code);
+      console.error('Login Error:', error.code, error.message);
       let description = 'Ocurrió un error inesperado. Intente de nuevo.';
       if (
         error.code === 'auth/user-not-found' ||
         error.code === 'auth/wrong-password' ||
-        error.code === 'auth/invalid-credential'
+        error.code === 'auth/invalid-credential' ||
+        error.message === 'auth/user-not-found'
       ) {
         description = 'Credenciales incorrectas. Verifique su usuario y contraseña.';
       } else if (error.code === 'auth/invalid-email') {
@@ -118,14 +136,14 @@ export default function LoginPage() {
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="space-y-2">
-                  <Label htmlFor="email">Usuario (Email)</Label>
+                  <Label htmlFor="username">Usuario</Label>
                   <Input
-                    id="email"
-                    type="email"
-                    placeholder="nombre.apellido@correo.com"
+                    id="username"
+                    type="text"
+                    placeholder="nombre.de.usuario"
                     required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
                     disabled={isLoading}
                   />
                 </div>
