@@ -84,24 +84,38 @@ export function useCollection<T = any>(
         setError(null);
         setIsLoading(false);
       },
-      (error: FirestoreError) => {
-        // This logic extracts the path from either a ref or a query
-        const path: string =
-          memoizedTargetRefOrQuery.type === 'collection'
-            ? (memoizedTargetRefOrQuery as CollectionReference).path
-            : (memoizedTargetRefOrQuery as unknown as InternalQuery)._query.path.canonicalString()
-
-        const contextualError = new FirestorePermissionError({
-          operation: 'list',
-          path,
-        })
-
-        setError(contextualError)
-        setData(null)
-        setIsLoading(false)
-
-        // trigger global error propagation
-        errorEmitter.emit('permission-error', contextualError);
+      async (error: FirestoreError) => {
+        try {
+          // This logic extracts the path from either a ref or a query.
+          // It's wrapped in a try/catch because it relies on internal SDK properties that could change.
+          let path = '[path could not be determined]';
+          if (memoizedTargetRefOrQuery) {
+            if (memoizedTargetRefOrQuery.type === 'collection') {
+              path = (memoizedTargetRefOrQuery as CollectionReference).path;
+            } else if (memoizedTargetRefOrQuery.type === 'query') {
+              path = (memoizedTargetRefOrQuery as unknown as InternalQuery)._query.path.canonicalString();
+            }
+          }
+  
+          const contextualError = new FirestorePermissionError({
+            operation: 'list',
+            path,
+          });
+  
+          setError(contextualError);
+          errorEmitter.emit('permission-error', contextualError);
+        } catch (e) {
+          // If creating the contextual error fails, create a fallback.
+          const fallbackError = new FirestorePermissionError({
+            operation: 'list',
+            path: '[path determination failed]',
+          });
+          setError(fallbackError);
+          errorEmitter.emit('permission-error', fallbackError);
+        } finally {
+          setData(null);
+          setIsLoading(false);
+        }
       }
     );
 
