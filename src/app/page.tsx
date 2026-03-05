@@ -26,7 +26,7 @@ import {
 } from '@/components/ui/select';
 import { useAuth } from '@/contexts/AuthContext';
 import { AppLogo } from '@/components/icons/logo';
-import { placeholderImages } from '@/lib/placeholder-images.json';
+import placeholderImagesData from '@/lib/placeholder-images.json';
 import { useToast } from '@/hooks/use-toast';
 import { Loader2 } from 'lucide-react';
 import { useFirebase, useCollection, useMemoFirebase } from '@/firebase';
@@ -151,7 +151,7 @@ export default function LoginPage() {
     }
   };
 
-  const bgImage = placeholderImages.find((p) => p.id === 'login-background');
+  const bgImage = placeholderImagesData.placeholderImages.find((p) => p.id === 'login-background');
   const isLoading = isAuthLoading || isUserLoading || isSubmitting;
   
   if (isLoading && !user) {
