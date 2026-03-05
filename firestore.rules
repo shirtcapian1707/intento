@@ -5,29 +5,28 @@ service cloud.firestore {
     /**
      * Core Philosophy:
      * This ruleset implements a sophisticated Role-Based Access Control (RBAC) model combined with
-     * strict data ownership. A special 'system_roles_admin' collection acts as a sentinel to grant
-     * database-wide administrative privileges. Most data is either global reference data (readable
-     * by authenticated users with specific roles, writable only by admins) or user-generated operational
-     * data, where creators (e.g., Drivers, Auxiliaries) have full control over their own documents.
+     * strict data ownership. User roles are checked from their own profile document. Most data is
+     * either global reference data (readable by authenticated users with specific roles, writable
+     * only by admins) or user-generated operational data, where creators (e.g., Drivers, Auxiliaries)
+     * have full control over their own documents.
      *
      * Data Structure:
      * The structure uses a mix of top-level collections for primary entities (users, vehicles, etc.)
      * and nested subcollections for closely related child data (e.g., answers within a checklist).
-     * This creates logical, hierarchical paths for accessing related information.
      *
      * Key Security Decisions:
-     * - Administrator Access: A user is considered an administrator if a document with their UID
-     *   exists in the `/system_roles_admin` collection. This provides a fast and secure way to
-     *   check for admin privileges across all rules.
+     * - Administrator Access: A user is considered an administrator if their user profile document
+     *   in the `/users` collection contains a field `role` with the value `admin`. This is a direct
+     *   and intuitive way to manage privileges.
      * - Role Checks: Access for non-admin roles (Warehouse, Auxiliary, Driver) is determined by
-     *   looking up the `roleId` on the user's own `/users/{userId}` profile document.
+     *   looking up the `role` on the user's own `/users/{userId}` profile document.
      * - User Data Privacy: Users can only read and modify their own profile in the `/users`
      *   collection. Listing all users is forbidden for non-admins.
      * - Denormalization for Authorization: To ensure performant and secure access to subcollection
      *   items (like checklist answers or supply request items), critical ownership information
      *   (e.g., `auxiliaryUserId`, `driverUserId`) is copied from the parent document to the child
-     *   document upon creation. This avoids costly and sometimes impossible `get()` calls in rules,
-     *   especially for `list` operations and transactions.
+     *   document upon creation. This avoids costly `get()` calls in rules, especially for `list`
+     *   operations and transactions.
      * - Write Security: All write operations (`create`, `update`, `delete`) are strictly controlled.
      *   There are no public write rules. Writes are restricted to document owners, users with
      *   specific roles, or system administrators.
@@ -47,6 +46,8 @@ service cloud.firestore {
     /**
      * Retrieves the authenticated user's profile data document.
      * NOTE: This function should only be called after an isSignedIn() check.
+     * The `allow get` rule on /users/{userId} is structured to permit this `get()` call
+     * for the user on their own document, avoiding recursion.
      */
     function getUserData() {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
@@ -54,20 +55,19 @@ service cloud.firestore {
 
     /**
      * Retrieves the role ID from the user's profile.
-     * NOTE: This should only be called after an isSignedIn() check.
+     * Handles both lowercase 'role' and uppercase 'ROL' for flexibility.
      */
     function getUserRole() {
       return getUserData().role || getUserData().ROL;
     }
 
     /**
-     * Checks if the requesting user is a system administrator.
-     * This is checked by seeing if a document with the user's UID exists in the system_roles_admin collection.
+     * Checks if the requesting user is a system administrator by checking their profile.
      */
     function isAdmin() {
-      return isSignedIn() && exists(/databases/$(database)/documents/system_roles_admin/$(request.auth.uid));
+      return isSignedIn() && (getUserData().role == 'admin' || getUserData().ROL == 'admin');
     }
-
+    
     /**
      * Checks if the requesting user's UID matches the provided userId.
      */
@@ -146,18 +146,10 @@ service cloud.firestore {
     // -------------------------------------------------------------------------
 
     /**
-     * @description A sentinel collection for managing administrator privileges.
-     * @path /system_roles_admin/{adminUserId}
-     * @allow (get) Any signed-in user can check if another user is an admin. This is needed for the isAdmin() function to work.
-     * @deny (create) Client-side creation is disabled to prevent privilege escalation.
-     * @principle Manages global roles using a secure, existence-based check.
+     * @description DEPRECATED. This collection is no longer used for admin checks.
      */
     match /system_roles_admin/{adminUserId} {
-      allow get: if isSignedIn();
-      allow list: if false;
-      allow create: if false;
-      allow update: if false;
-      allow delete: if false;
+      allow read, write: if false;
     }
 
     /**
@@ -178,10 +170,8 @@ service cloud.firestore {
     /**
      * @description Stores user profiles. Users can manage their own profile.
      * @path /users/{userId}
-     * @allow (create) An admin can create new users, or a user can create their own profile (first sign-in).
-     * @allow (update) An authenticated user can update their own profile, or an admin can.
-     * @deny (delete) A user cannot delete their own profile.
-     * @allow (list) Allow admins to list all users, and allow limited queries for unauthenticated users.
+     * @allow (get) An admin can get any profile; a user can get their own.
+     * @allow (list) An admin can list all users; others can query for existence checks.
      * @principle Restricts access to a user's own data tree and allows self-creation or admin creation.
      */
     match /users/{userId} {
