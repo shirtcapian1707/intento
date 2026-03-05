@@ -17,14 +17,14 @@ import {
 import { useSidebar } from '../ui/sidebar';
 import { Avatar, AvatarFallback, AvatarImage } from '../ui/avatar';
 import { useAuth } from '@/contexts/AuthContext';
-import placeholderImagesData from '@/lib/placeholder-images.json';
+import placeholderImages from '@/lib/placeholder-images.json';
 import { useIsMobile } from '@/hooks/use-mobile';
 
 export function Header() {
   const { toggleSidebar } = useSidebar();
   const { userProfile, role, logout } = useAuth();
   const isMobile = useIsMobile();
-  const avatarImage = placeholderImagesData.placeholderImages.find(p => p.id === 'user-avatar');
+  const avatarImage = placeholderImages.find(p => p.id === 'user-avatar');
 
   const roleNames = {
     admin: 'Administrador',

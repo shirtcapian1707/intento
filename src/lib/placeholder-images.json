@@ -1,22 +1,20 @@
-{
-  "placeholderImages": [
-    {
-      "id": "login-background",
-      "description": "Abstract blue and purple background for login screen",
-      "imageUrl": "https://images.unsplash.com/photo-1634017839464-5c339ebe3cb4?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w3NDE5ODJ8MHwxfHNlYXJjaHw4fHxhYnN0cmFjdCUyMGJsdWV8ZW58MHx8fHwxNzcyNTYxNjI4fDA&ixlib=rb-4.1.0&q=80&w=1080",
-      "imageHint": "abstract blue"
-    },
-    {
-      "id": "user-avatar",
-      "description": "Placeholder for user avatar",
-      "imageUrl": "https://picsum.photos/seed/avatar1/100/100",
-      "imageHint": "person portrait"
-    },
-    {
-      "id": "vehicle-photo",
-      "description": "Photo of a vehicle for inspection reports",
-      "imageUrl": "https://picsum.photos/seed/vehicle1/800/600",
-      "imageHint": "vehicle exterior"
-    }
-  ]
-}
+[
+  {
+    "id": "login-background",
+    "description": "Abstract blue and purple background for login screen",
+    "imageUrl": "https://images.unsplash.com/photo-1634017839464-5c339ebe3cb4?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w3NDE5ODJ8MHwxfHNlYXJjaHw4fHxhYnN0cmFjdCUyMGJsdWV8ZW58MHx8fHwxNzcyNTYxNjI4fDA&ixlib=rb-4.1.0&q=80&w=1080",
+    "imageHint": "abstract blue"
+  },
+  {
+    "id": "user-avatar",
+    "description": "Placeholder for user avatar",
+    "imageUrl": "https://picsum.photos/seed/avatar1/100/100",
+    "imageHint": "person portrait"
+  },
+  {
+    "id": "vehicle-photo",
+    "description": "Photo of a vehicle for inspection reports",
+    "imageUrl": "https://picsum.photos/seed/vehicle1/800/600",
+    "imageHint": "vehicle exterior"
+  }
+]
