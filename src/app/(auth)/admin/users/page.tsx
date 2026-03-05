@@ -47,7 +47,6 @@ export default function UsersPage() {
     return users.filter(user => 
       user.firstName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       user.lastName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      user.email?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       user.username?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       user.role?.toLowerCase().includes(searchTerm.toLowerCase())
     );
@@ -69,7 +68,7 @@ export default function UsersPage() {
        <div className="relative">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
         <Input 
-          placeholder="Buscar por nombre, usuario, rol o email..." 
+          placeholder="Buscar por nombre, usuario o rol..." 
           className="pl-10"
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
@@ -83,7 +82,6 @@ export default function UsersPage() {
               <TableHead>Nombre</TableHead>
               <TableHead>Usuario</TableHead>
               <TableHead>Documento</TableHead>
-              <TableHead>Email</TableHead>
               <TableHead>Rol (Cargo)</TableHead>
               <TableHead>Estado</TableHead>
               <TableHead className="text-right">Acciones</TableHead>
@@ -92,7 +90,7 @@ export default function UsersPage() {
           <TableBody>
             {isLoading ? (
               <TableRow>
-                <TableCell colSpan={7} className="h-24 text-center">
+                <TableCell colSpan={6} className="h-24 text-center">
                   <Loader2 className="mx-auto h-6 w-6 animate-spin" />
                 </TableCell>
               </TableRow>
@@ -102,7 +100,6 @@ export default function UsersPage() {
                   <TableCell className="font-medium">{user.firstName} {user.lastName}</TableCell>
                   <TableCell className="text-muted-foreground">{user.username}</TableCell>
                   <TableCell className="text-muted-foreground">{user.docType} {user.docNumber}</TableCell>
-                  <TableCell className="text-muted-foreground">{user.email}</TableCell>
                   <TableCell>{user.role}</TableCell>
                   <TableCell>
                     <Badge variant={user.isActive ? "success" : "destructive"}>
@@ -116,7 +113,7 @@ export default function UsersPage() {
               ))
             ) : (
                <TableRow>
-                <TableCell colSpan={7} className="h-24 text-center">
+                <TableCell colSpan={6} className="h-24 text-center">
                   No se encontraron usuarios.
                 </TableCell>
               </TableRow>

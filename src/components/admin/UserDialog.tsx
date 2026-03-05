@@ -36,7 +36,6 @@ const userCreationSchema = z.object({
   username: z.string().min(3, "El nombre de usuario es requerido y debe tener al menos 3 caracteres.").regex(/^[a-z0-9_\\.]+$/, "Solo se permiten minúsculas, números, puntos y guiones bajos."),
   firstName: z.string().min(2, "El nombre es requerido."),
   lastName: z.string().min(2, "El apellido es requerido."),
-  email: z.string().email("Email inválido."),
   password: z.string().min(6, "La contraseña debe tener al menos 6 caracteres."),
   docType: z.string().min(1, "Tipo de documento es requerido."),
   docNumber: z.string().min(1, "Número de documento es requerido."),
@@ -69,7 +68,6 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
       username: '',
       firstName: '',
       lastName: '',
-      email: '',
       password: '',
       docType: '',
       docNumber: '',
@@ -87,7 +85,6 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
         username: userToEdit.username || '',
         firstName: userToEdit.firstName || '',
         lastName: userToEdit.lastName || '',
-        email: userToEdit.email || '',
         docType: userToEdit.docType || '',
         docNumber: userToEdit.docNumber || '',
         role: userToEdit.role,
@@ -101,7 +98,6 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
         username: '',
         firstName: '',
         lastName: '',
-        email: '',
         password: '',
         docType: '',
         docNumber: '',
@@ -122,6 +118,7 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
 
     try {
         let userId = userToEdit?.id;
+        const email = `${data.username.toLowerCase()}@vom.app`; // Auto-generate email
 
         if (isEditing) {
             // Update existing user profile in Firestore
@@ -134,7 +131,7 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
             setDocumentNonBlocking(userDocRef, profileData, { merge: true });
         } else {
             // Create new user in Firebase Auth
-            const userCredential = await createUserWithEmailAndPassword(auth, data.email, data.password);
+            const userCredential = await createUserWithEmailAndPassword(auth, email, data.password);
             userId = userCredential.user.uid;
 
             // Create new user profile in Firestore
@@ -143,6 +140,7 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
             const newProfileData = {
                 ...profileData,
                 id: userId,
+                email: email, // Save the generated email
                 placa: data.placa === 'unassigned' ? undefined : data.placa,
                 createdAt: serverTimestamp(),
                 updatedAt: serverTimestamp(),
@@ -160,7 +158,9 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
         console.error("Error saving user:", error);
         let description = "No se pudo guardar el perfil de usuario. Intente de nuevo.";
         if (error.code === 'auth/email-already-in-use') {
-            description = 'El correo electrónico ya está registrado. Por favor, use otro.';
+            description = 'El nombre de usuario ya está en uso. Por favor, elija otro.';
+        } else if (error.code === 'auth/invalid-email') {
+            description = 'El nombre de usuario no es válido para generar un email interno. Evite caracteres especiales.';
         }
         toast({
             variant: "destructive",
@@ -225,18 +225,6 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
                 )}
               />
             </div>
-             
-             <FormField
-                control={form.control}
-                name="email"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Email</FormLabel>
-                    <FormControl><Input type="email" placeholder="usuario@vom.com" {...field} /></FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
             
             {!isEditing && (
                 <FormField
