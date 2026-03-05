@@ -9,7 +9,10 @@ import {
   where,
   getDocs,
   limit,
+  doc,
+  getDoc,
 } from 'firebase/firestore';
+import { signInWithEmailAndPassword } from 'firebase/auth';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -38,7 +41,6 @@ import { useFirebase, useCollection, useMemoFirebase } from '@/firebase';
 import { ForgotPasswordDialog } from '@/components/auth/ForgotPasswordDialog';
 import type { Vehicle } from '@/lib/types';
 import type { UserProfile, Role } from '@/contexts/AuthContext';
-import { initiateEmailSignIn } from '@/firebase/non-blocking-login';
 
 export default function LoginPage() {
   const [role, setRole] = useState<Role | ''>('');
@@ -61,14 +63,8 @@ export default function LoginPage() {
     useCollection<Vehicle>(vehiclesQuery);
 
   useEffect(() => {
-    if (!isAuthLoading && user && userRole) {
-      if (userProfile?.placa || userRole === 'admin' || userRole === 'warehouse') {
-        router.replace(`/${userRole}`);
-      }
-    }
-  }, [isAuthLoading, user, userRole, router, userProfile]);
-
-  useEffect(() => {
+    // This effect is to pre-fill the vehicle selector if a user is already
+    // partially logged in and has a vehicle assigned.
     if (userProfile && (role === 'driver' || role === 'auxiliary')) {
       if (userProfile.placa) {
         setPlaca(userProfile.placa);
@@ -104,66 +100,79 @@ export default function LoginPage() {
     try {
         if (!auth || !firestore) throw new Error('Servicios de Firebase no disponibles.');
 
-        // 1. Find user by username in Firestore
-        const usersRef = collection(firestore, 'users');
-        const q = query(usersRef, where("username", "==", username), limit(1));
-        const querySnapshot = await getDocs(q);
+        // 1. Attempt to sign in directly with the constructed email.
+        const email = `${username}@vom.app`;
+        const userCredential = await signInWithEmailAndPassword(auth, email, password);
+        const authenticatedUser = userCredential.user;
 
-        if (querySnapshot.empty) {
-            throw new Error('USER_NOT_FOUND');
+        // 2. Fetch the user's profile from Firestore to validate role, placa, and active status.
+        const userDocRef = doc(firestore, 'users', authenticatedUser.uid);
+        const userDocSnap = await getDoc(userDocRef);
+
+        if (!userDocSnap.exists()) {
+             // This is an inconsistent state, user exists in Auth but not Firestore. Sign out for safety.
+            await auth.signOut();
+            throw new Error('USER_PROFILE_NOT_FOUND');
         }
 
-        const userDoc = querySnapshot.docs[0];
-        const userData = userDoc.data() as UserProfile;
+        const userData = userDocSnap.data() as UserProfile;
         
-        // 2. Validate role and vehicle (placa) BEFORE attempting auth
+        // 3. Perform validations.
         if (userData.role !== role) {
+            await auth.signOut();
             throw new Error('ROLE_MISMATCH');
         }
         
         if ((role === 'driver' || role === 'auxiliary') && userData.placa !== placa) {
+            await auth.signOut();
             throw new Error('PLACA_MISMATCH');
         }
 
         if (userData.isActive === false) {
+            await auth.signOut();
             throw new Error('USER_INACTIVE');
         }
 
-        // 3. Attempt to sign in with Firebase Auth using the email from Firestore
-        const email = userData.email;
-        if (!email) {
-            throw new Error('EMAIL_NOT_FOUND');
-        }
-        
-        // Use non-blocking sign-in. AuthProvider will handle the redirect.
-        initiateEmailSignIn(auth, email, password);
+        // 4. If all validations pass, the AuthProvider's useEffect will automatically handle
+        // the redirection to the correct dashboard based on the now-authenticated user's role.
+        // We don't need to call router.push here.
 
     } catch (error: any) {
         let title = 'Error de inicio de sesión';
         let description = 'Ocurrió un error inesperado. Intente de nuevo.';
 
-        switch (error.message) {
-            case 'USER_NOT_FOUND':
-                description = 'El usuario ingresado no existe.';
+        // Firebase Auth specific errors
+        if (error.code) {
+            switch(error.code) {
+                case 'auth/user-not-found':
+                case 'auth/invalid-credential':
+                case 'auth/wrong-password':
+                    description = 'El usuario o la contraseña son incorrectos.';
+                    break;
+                case 'auth/invalid-email':
+                    description = 'El formato del nombre de usuario no es válido para crear un email.';
+                    break;
+                 case 'auth/too-many-requests':
+                    description = 'Acceso bloqueado temporalmente por demasiados intentos fallidos. Intente más tarde.';
+                    break;
+            }
+        }
+        
+        // Custom logic errors
+        switch(error.message) {
+            case 'USER_PROFILE_NOT_FOUND':
+                description = 'Su perfil de usuario no se encontró en la base de datos. Contacte a un administrador.';
                 break;
             case 'ROLE_MISMATCH':
-                description = 'El rol seleccionado no coincide con su perfil.';
+                description = 'El rol seleccionado no coincide con su perfil de usuario.';
                 break;
             case 'PLACA_MISMATCH':
-                description = 'La móvil seleccionada no coincide con la que tiene asignada.';
+                description = 'La móvil seleccionada no coincide con la que tiene asignada en su perfil.';
                 break;
             case 'USER_INACTIVE':
                 title = 'Cuenta Inactiva';
                 description = 'Su cuenta está inactiva. Por favor, contacte a un administrador.';
                 break;
-            case 'EMAIL_NOT_FOUND':
-                description = 'El perfil de usuario está incompleto (falta email). Contacte a un administrador.';
-                break;
-        }
-
-        // Auth errors have a `code` property
-        if (error.code?.includes('auth/')) {
-            description = 'La contraseña es incorrecta.';
         }
         
         toast({
@@ -178,7 +187,7 @@ export default function LoginPage() {
   const bgImage = placeholderImages.find((p) => p.id === 'login-background');
   const isLoading = isAuthLoading || isUserLoading || isSubmitting;
 
-  if (isLoading && !user) {
+  if (isAuthLoading) {
     return (
       <div className="flex h-screen w-full flex-col items-center justify-center gap-4">
         <Loader2 className="h-8 w-8 animate-spin" />
