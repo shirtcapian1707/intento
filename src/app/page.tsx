@@ -33,7 +33,6 @@ import { useFirebase, useCollection, useMemoFirebase } from '@/firebase';
 import { ForgotPasswordDialog } from '@/components/auth/ForgotPasswordDialog';
 import type { Vehicle } from '@/lib/types';
 import type { Role } from '@/contexts/AuthContext';
-import { FirstAdminSetupGuide } from '@/components/auth/FirstAdminSetupGuide';
 
 export default function LoginPage() {
   const [role, setRole] = useState<Role | ''>('');
@@ -47,32 +46,6 @@ export default function LoginPage() {
   const router = useRouter();
   const { toast } = useToast();
   const [isResetDialogOpen, setIsResetDialogOpen] = useState(false);
-  
-  const [userCount, setUserCount] = useState<number | null>(null);
-  const [isCounting, setIsCounting] = useState(true);
-
-  // This effect checks if any user exists in the database.
-  useEffect(() => {
-    async function checkFirstRun() {
-      if (!firestore) return;
-      try {
-        const coll = collection(firestore, "users");
-        // We use limit(1) to just check for existence, which is allowed by our new security rule.
-        const q = query(coll, limit(1)); 
-        const snapshot = await getDocs(q);
-        setUserCount(snapshot.size); // The number of documents found (0 or 1)
-      } catch (error) {
-        // This might fail due to permissions if rules are strict and no user is logged in.
-        // We'll assume the collection doesn't exist and show the guide.
-        console.warn("Could not count users, assuming first run.", error);
-        setUserCount(0);
-      } finally {
-        setIsCounting(false);
-      }
-    }
-    checkFirstRun();
-  }, [firestore]);
-
 
   const vehiclesQuery = useMemoFirebase(() => firestore ? collection(firestore, 'vehicles') : null, [firestore]);
   const { data: vehicles, isLoading: isLoadingVehicles } = useCollection<Vehicle>(vehiclesQuery);
@@ -143,20 +116,13 @@ export default function LoginPage() {
   const bgImage = placeholderImages.find((p) => p.id === 'login-background');
   const isLoading = isAuthLoading || isUserLoading || isSubmitting;
   
-  const globalLoading = isLoading || isCounting;
-  
-  if (globalLoading) {
+  if (isLoading) {
     return (
       <div className="flex h-screen w-full flex-col items-center justify-center gap-4">
         <Loader2 className="h-8 w-8 animate-spin" />
         <p className="text-muted-foreground">Cargando aplicación...</p>
       </div>
     );
-  }
-
-  // If there are no users in the DB, show the setup guide.
-  if (userCount === 0) {
-    return <FirstAdminSetupGuide />;
   }
 
   if (!isAuthLoading && user && userRole) {
