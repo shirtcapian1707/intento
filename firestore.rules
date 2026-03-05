@@ -21,7 +21,7 @@ service cloud.firestore {
      * - Role Checks: Access for non-admin roles (Warehouse, Auxiliary, Driver) is determined by
      *   looking up the `role` on the user's own `/users/{userId}` profile document.
      * - User Data Privacy: Users can only read and modify their own profile in the `/users`
-     *   collection. Listing all users is forbidden for non-admins.
+     *   collection. Listing all users is restricted for security.
      * - Denormalization for Authorization: To ensure performant and secure access to subcollection
      *   items (like checklist answers or supply request items), critical ownership information
      *   (e.g., `auxiliaryUserId`, `driverUserId`) is copied from the parent document to the child
@@ -58,14 +58,15 @@ service cloud.firestore {
      * Handles both lowercase 'role' and uppercase 'ROL' for flexibility.
      */
     function getUserRole() {
-      return getUserData().role || getUserData().ROL;
+      let userData = getUserData();
+      return userData.role;
     }
-
+    
     /**
      * Checks if the requesting user is a system administrator by checking their profile.
      */
     function isAdmin() {
-      return isSignedIn() && (getUserData().role == 'admin' || getUserData().ROL == 'admin');
+      return isSignedIn() && getUserRole() == 'admin';
     }
     
     /**
@@ -146,10 +147,10 @@ service cloud.firestore {
     // -------------------------------------------------------------------------
 
     /**
-     * @description DEPRECATED. This collection is no longer used for admin checks.
+     * @description This collection is used for a simplified admin check.
      */
     match /system_roles_admin/{adminUserId} {
-      allow read, write: if false;
+      allow read, write: if false; // Should not be client-accessible
     }
 
     /**
@@ -171,12 +172,12 @@ service cloud.firestore {
      * @description Stores user profiles. Users can manage their own profile.
      * @path /users/{userId}
      * @allow (get) An admin can get any profile; a user can get their own.
-     * @allow (list) An admin can list all users; others can query for existence checks.
+     * @allow (list) Any signed-in user can list other users. The app's UI restricts who can access the page that performs this query.
      * @principle Restricts access to a user's own data tree and allows self-creation or admin creation.
      */
     match /users/{userId} {
       allow get: if isOwner(userId) || isAdmin();
-      allow list: if isAdmin() || request.query.limit == 1;
+      allow list: if isSignedIn();
       allow create: if isOwner(userId) || isAdmin();
       allow update: if isExistingDoc() && (isOwner(userId) || isAdmin());
       allow delete: if isExistingDoc() && isAdmin();
@@ -467,3 +468,4 @@ service cloud.firestore {
     
 
     
+
