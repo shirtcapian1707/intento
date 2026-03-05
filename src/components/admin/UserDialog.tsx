@@ -46,7 +46,9 @@ const userCreationSchema = z.object({
   isActive: z.boolean().default(true),
 });
 
-const userEditingSchema = userCreationSchema.omit({ password: true });
+const userEditingSchema = userCreationSchema.omit({ password: true }).extend({
+    username: z.string().min(1, "El nombre de usuario es requerido.").readonly(), // Make username readonly on edit
+});
 
 type UserDialogProps = {
   isOpen: boolean;
@@ -119,12 +121,15 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
 
     try {
         let userId = userToEdit?.id;
-        const email = `${data.username}@vom.app`;
+        const lowercasedUsername = data.username.toLowerCase();
+        const email = `${lowercasedUsername}@vom.app`;
 
-        if (isEditing) {
-            const userDocRef = doc(firestore, 'users', userId!);
+        if (isEditing && userId) {
+            const userDocRef = doc(firestore, 'users', userId);
+            // Omit username from data sent for update, as it shouldn't be changed.
+            const { username, ...updateData } = data;
             const profileData: Partial<UserProfile> = {
-                ...data,
+                ...updateData,
                 placa: data.placa === 'unassigned' ? undefined : data.placa,
                 updatedAt: serverTimestamp(),
             };
@@ -135,8 +140,9 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
 
             const userDocRef = doc(firestore, 'users', userId);
             const { password, ...profileData } = data; 
-            const newProfileData = {
+            const newProfileData: UserProfile = {
                 ...profileData,
+                username: lowercasedUsername,
                 id: userId,
                 email: email,
                 placa: data.placa === 'unassigned' ? undefined : data.placa,
@@ -192,7 +198,7 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
                 <FormItem>
                   <FormLabel>Nombre de Usuario</FormLabel>
                   <FormControl>
-                    <Input placeholder="juan.perez" {...field} />
+                    <Input placeholder="juan.perez" {...field} disabled={isEditing} />
                   </FormControl>
                   <FormMessage />
                 </FormItem>

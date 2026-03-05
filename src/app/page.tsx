@@ -96,11 +96,14 @@ export default function LoginPage() {
     }
 
     try {
-        if (!auth || !firestore) throw new Error('Servicios de Firebase no disponibles.');
+        if (!auth || !firestore) {
+            throw new Error('Firebase services are not available.');
+        }
 
-        // Step 1: Find user by username to get their email
+        // Step 1: Find user by lowercase username to get their email
+        const lowerCaseUsername = username.toLowerCase();
         const usersRef = collection(firestore, 'users');
-        const q = query(usersRef, where("username", "==", username), limit(1));
+        const q = query(usersRef, where('username', '==', lowerCaseUsername), limit(1));
         const querySnapshot = await getDocs(q);
 
         if (querySnapshot.empty) {
@@ -115,13 +118,17 @@ export default function LoginPage() {
             throw new Error('EMAIL_NOT_FOUND');
         }
 
-        // Step 2: Attempt sign-in with the retrieved email
-        const userCredential = await signInWithEmailAndPassword(auth, email, password);
-        const loggedInUser = userCredential.user;
+        // Step 2: Attempt sign-in with the retrieved email and password
+        // This will now throw a specific error if the password is wrong
+        await signInWithEmailAndPassword(auth, email, password);
 
-        // Step 3: Perform post-authentication validations (already have userData)
+        // Step 3: Perform post-authentication validations using the already fetched userData
+        // We need to re-fetch the document to be sure about its content post-login,
+        // although in this specific flow it's not strictly necessary as we just authenticated.
+        // For consistency, let's rely on the AuthProvider to handle the user profile loading.
+        
         if (!userData.isActive) {
-            await auth.signOut();
+            await auth.signOut(); // Ensure logout if checks fail
             throw new Error('USER_INACTIVE');
         }
 
@@ -135,13 +142,14 @@ export default function LoginPage() {
             throw new Error('PLACA_MISMATCH');
         }
 
-        // Success: AuthProvider will handle redirection.
+        // On success, AuthProvider will handle the redirect
+        // No need to call setIsSubmitting(false) here as the page will unmount
 
     } catch (error: any) {
         let title = 'Error de inicio de sesión';
         let description = 'Ocurrió un error inesperado. Intente de nuevo.';
 
-        // Custom logic errors first
+        // Handle specific custom errors
         switch(error.message) {
             case 'USER_NOT_FOUND':
                 description = 'El nombre de usuario no existe.';
@@ -161,22 +169,26 @@ export default function LoginPage() {
                 break;
         }
 
-        // Then check for Firebase Auth specific errors
+        // Handle specific Firebase Auth errors
         if (error.code) {
             switch(error.code) {
                 case 'auth/invalid-credential':
                 case 'auth/wrong-password':
-                    description = 'La contraseña es incorrecta.';
+                    description = 'El usuario o la contraseña son incorrectos.';
                     break;
                 case 'auth/user-not-found':
-                    // This case is tricky. It could mean the user was deleted from Auth but not Firestore.
+                    // This can happen if user exists in Firestore but was deleted from Auth
                     description = 'No existe una cuenta de autenticación para este usuario. Contacte a un administrador.';
                     break;
                  case 'auth/too-many-requests':
-                    description = 'Acceso bloqueado temporalmente. Intente más tarde.';
+                    description = 'Acceso bloqueado temporalmente por demasiados intentos. Intente más tarde.';
                     break;
                 case 'auth/invalid-email':
                      description = `El email asociado a su usuario ('${(error as any).customData?.email || '??'}') no es válido. Contacte a un administrador.`;
+                     break;
+                 case 'permission-denied':
+                     title = "Error de Permisos";
+                     description = "No se pudo verificar el usuario. Revise las reglas de seguridad de Firestore.";
                      break;
             }
         }
