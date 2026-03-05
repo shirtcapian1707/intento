@@ -85,7 +85,7 @@ export default function LoginPage() {
 
       // 1. Find user by username in Firestore
       const usersRef = collection(firestore, 'users');
-      const q = query(usersRef, where("username", "==", username.toLowerCase()), limit(1));
+      const q = query(usersRef, where("username", "==", username), limit(1));
       const querySnapshot = await getDocs(q);
 
       if (querySnapshot.empty) {
