@@ -45,18 +45,33 @@ service cloud.firestore {
     }
 
     /**
+     * Retrieves the authenticated user's profile data document.
+     * NOTE: This function should only be called after an isSignedIn() check.
+     */
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    /**
+     * Retrieves the role ID from the user's profile.
+     * NOTE: This should only be called after an isSignedIn() check.
+     */
+    function getUserRole() {
+      return getUserData().role;
+    }
+
+    /**
      * Checks if the requesting user is a system administrator.
      */
     function isAdmin() {
-      return getUserRole() == 'admin';
+      return isSignedIn() && getUserRole() == 'admin';
     }
 
     /**
      * Checks if the requesting user's UID matches the provided userId.
-     * Used to verify ownership of a document or data tree.
      */
     function isOwner(userId) {
-      return request.auth.uid == userId;
+      return isSignedIn() && request.auth.uid == userId;
     }
 
     /**
@@ -66,44 +81,26 @@ service cloud.firestore {
     function isExistingDoc() {
       return resource != null;
     }
-    
-    /**
-     * Retrieves the authenticated user's profile data document.
-     * NOTE: This function results in a read operation and should be used
-     * when role information is necessary for an authorization decision.
-     */
-    function getUserData() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
-    }
-
-    /**
-     * Retrieves the role ID from the user's profile.
-     * For this prototype, we assume roleId is a simple string like 'Warehouse', 'Auxiliary', etc.
-     * This can be updated if UUIDs are used instead.
-     */
-    function getUserRole() {
-      return getUserData().role;
-    }
 
     /**
      * Checks if the user has the 'Warehouse' role.
      */
     function isWarehouse() {
-      return getUserRole() == 'warehouse';
+      return isSignedIn() && getUserRole() == 'warehouse';
     }
 
     /**
      * Checks if the user has the 'Auxiliary' role.
      */
     function isAuxiliary() {
-      return getUserRole() == 'auxiliary';
+      return isSignedIn() && getUserRole() == 'auxiliary';
     }
 
     /**
      * Checks if the user has the 'Driver' role.
      */
     function isDriver() {
-      return getUserRole() == 'driver';
+      return isSignedIn() && getUserRole() == 'driver';
     }
 
     /**
@@ -111,7 +108,7 @@ service cloud.firestore {
      * (request.resource.data) matches the authenticated user's UID.
      */
     function isOwnerOfIncoming(fieldName) {
-      return request.resource.data[fieldName] == request.auth.uid;
+      return isSignedIn() && request.resource.data[fieldName] == request.auth.uid;
     }
     
     /**
@@ -119,28 +116,28 @@ service cloud.firestore {
      * (resource.data) matches the authenticated user's UID.
      */
     function isOwnerOfExisting(fieldName) {
-      return resource.data[fieldName] == request.auth.uid;
+      return isSignedIn() && resource.data[fieldName] == request.auth.uid;
     }
 
     /**
      * Checks if the user is the owner of the parent DailyChecklist document.
      */
     function isOwnerOfParentChecklist(dailyChecklistId) {
-      return get(/databases/$(database)/documents/daily_checklists/$(dailyChecklistId)).data.auxiliaryUserId == request.auth.uid;
+      return isSignedIn() && get(/databases/$(database)/documents/daily_checklists/$(dailyChecklistId)).data.auxiliaryUserId == request.auth.uid;
     }
 
     /**
      * Checks if the user is the owner of the parent SupplyRequest document.
      */
     function isOwnerOfParentRequest(requestId) {
-      return get(/databases/$(database)/documents/supply_requests/$(requestId)).data.requestedByUserId == request.auth.uid;
+      return isSignedIn() && get(/databases/$(database)/documents/supply_requests/$(requestId)).data.requestedByUserId == request.auth.uid;
     }
 
     /**
      * Checks if the user is the owner of the parent DailyVehicleInspection document.
      */
     function isOwnerOfParentInspection(inspectionId) {
-      return get(/databases/$(database)/documents/daily_vehicle_inspections/$(inspectionId)).data.driverUserId == request.auth.uid;
+      return isSignedIn() && get(/databases/$(database)/documents/daily_vehicle_inspections/$(inspectionId)).data.driverUserId == request.auth.uid;
     }
 
     // -------------------------------------------------------------------------
@@ -187,8 +184,8 @@ service cloud.firestore {
      * @principle Restricts access to a user's own data tree and allows self-creation or admin creation.
      */
     match /users/{userId} {
-      allow get: if isSignedIn() || isAdmin();
-      allow list: if isSignedIn() || isAdmin() || request.query.limit == 1;
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin() || request.query.limit == 1;
       allow create: if isOwner(userId) || isAdmin();
       allow update: if isExistingDoc() && (isOwner(userId) || isAdmin());
       allow delete: if isExistingDoc() && isAdmin();
@@ -467,7 +464,7 @@ service cloud.firestore {
      * @principle Secures reference data based on a user's role and data within the resource.
      */
     match /report_templates/{templateId} {
-      allow get: if (getUserRole() in resource.data.applicableUserRoleIds) || isAdmin();
+      allow get: if (isSignedIn() && getUserRole() in resource.data.applicableUserRoleIds) || isAdmin();
       allow list: if false;
       allow create: if isAdmin();
       allow update: if isExistingDoc() && isAdmin();
