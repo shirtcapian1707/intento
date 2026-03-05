@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { signInWithEmailAndPassword } from 'firebase/auth';
-import { collection, query, where, getDocs, limit } from 'firebase/firestore';
+import { doc, getDoc } from 'firebase/firestore';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -32,7 +32,8 @@ import { Loader2 } from 'lucide-react';
 import { useFirebase, useCollection, useMemoFirebase } from '@/firebase';
 import { ForgotPasswordDialog } from '@/components/auth/ForgotPasswordDialog';
 import type { Vehicle } from '@/lib/types';
-import type { Role } from '@/contexts/AuthContext';
+import type { UserProfile, Role } from '@/contexts/AuthContext';
+import { collection } from 'firebase/firestore';
 
 export default function LoginPage() {
   const [role, setRole] = useState<Role | ''>('');
@@ -73,44 +74,45 @@ export default function LoginPage() {
     try {
       if (!auth || !firestore) throw new Error('Firebase services not available');
 
-      // 1. Find user by username in the 'users' collection
-      const usersRef = collection(firestore, 'users');
-      const q = query(usersRef, where('username', '==', username), limit(1));
-      const querySnapshot = await getDocs(q);
+      // 1. Construct email from username convention
+      const email = `${username.toLowerCase()}@vom.app`;
 
-      if (querySnapshot.empty) {
-        // No user found with that username
-        throw new Error('auth/invalid-credential');
+      // 2. Attempt to sign in with Firebase Auth
+      const userCredential = await signInWithEmailAndPassword(auth, email, password);
+      
+      // 3. If auth is successful, fetch the user's profile from Firestore for validation
+      const userDocRef = doc(firestore, 'users', userCredential.user.uid);
+      const userDocSnap = await getDoc(userDocRef);
+
+      if (!userDocSnap.exists()) {
+        // This case is unlikely if user creation is correct, but is a good safeguard.
+        // It means user exists in Auth but not in Firestore.
+        await auth.signOut(); // Sign out immediately
+        throw new Error('User profile not found in database.');
       }
 
-      const userDoc = querySnapshot.docs[0];
-      const userData = userDoc.data();
+      const userData = userDocSnap.data() as UserProfile;
 
-      // 2. Verify the role from the database matches the selected role
-      if (userData.role !== role) {
-        throw new Error('auth/invalid-credential');
+      // 4. Validate role and vehicle (placa)
+      const isRoleValid = userData.role === role;
+      const isPlacaValid = (role !== 'driver' && role !== 'auxiliary') || userData.placa === placa;
+      
+      if (!isRoleValid || !isPlacaValid) {
+        await auth.signOut(); // Sign out immediately
+        throw new Error('Role or vehicle mismatch.');
       }
       
-      // 3. For drivers/auxiliaries, verify the selected vehicle plate matches
-      if ((role === 'driver' || role === 'auxiliary') && userData.placa !== placa) {
-        throw new Error('auth/invalid-credential');
-      }
-      
-      // 4. Get the user's email to sign in with Firebase Auth
-      const email = userData.email;
-      if (!email) {
-        console.error(`User document ${userDoc.id} is missing an email field.`);
-        throw new Error('auth/invalid-credential');
-      }
-
-      // 5. Attempt to sign in with the secure Firebase Auth service
-      await signInWithEmailAndPassword(auth, email, password);
-
-      // Auth state change will be handled by AuthProvider, triggering redirection
+      // 5. If all validations pass, AuthProvider will handle redirection.
 
     } catch (error: any) {
-      console.error('Login Error:', error.code, error.message);
+      console.error('Login Error:', error);
       let description = 'Credenciales incorrectas. Verifique todos los campos e intente de nuevo.';
+      if (error.message === 'Role or vehicle mismatch.' || error.message === 'User profile not found in database.') {
+          description = 'La combinación de rol, usuario y/o móvil no es correcta.';
+      } else if (error.code?.includes('auth/')) {
+         description = 'El usuario o la contraseña no son correctos.';
+      }
+      
       toast({
         variant: 'destructive',
         title: 'Error de inicio de sesión',
@@ -123,7 +125,7 @@ export default function LoginPage() {
   const bgImage = placeholderImages.find((p) => p.id === 'login-background');
   const isLoading = isAuthLoading || isUserLoading || isSubmitting;
   
-  if (isLoading) {
+  if (isLoading && !user) {
     return (
       <div className="flex h-screen w-full flex-col items-center justify-center gap-4">
         <Loader2 className="h-8 w-8 animate-spin" />
@@ -132,7 +134,7 @@ export default function LoginPage() {
     );
   }
 
-  if (!isAuthLoading && user && userRole) {
+  if (user && userRole) {
     return (
       <div className="flex h-screen w-full flex-col items-center justify-center gap-4">
         <Loader2 className="h-8 w-8 animate-spin" />
