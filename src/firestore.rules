@@ -1,0 +1,261 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    /**
+     * Core Philosophy:
+     * This ruleset implements a Role-Based Access Control (RBAC) model.
+     * Admin role is checked via a separate collection to prevent circular dependencies.
+     */
+
+    // -------------------------------------------------------------------------
+    // Helper Functions
+    // -------------------------------------------------------------------------
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    /**
+     * Helper to safely get the user's role from their profile.
+     * This function's usability depends on the `get /users/{userId}` rule.
+     */
+    function getUserRole() {
+       return get(/databases/$(database)/documents/user_roles/$(request.auth.uid)).data.role;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && getUserRole() == 'admin';
+    }
+
+    function isWarehouse() {
+      return isSignedIn() && getUserRole() == 'warehouse';
+    }
+
+    function isAuxiliary() {
+      return isSignedIn() && getUserRole() == 'auxiliary';
+    }
+
+    function isDriver() {
+      return isSignedIn() && getUserRole() == 'driver';
+    }
+    
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isExistingDoc() {
+      return resource != null;
+    }
+
+    function isOwnerOfIncoming(fieldName) {
+      return isSignedIn() && request.resource.data[fieldName] == request.auth.uid;
+    }
+    
+    function isOwnerOfExisting(fieldName) {
+      return isSignedIn() && resource.data[fieldName] == request.auth.uid;
+    }
+
+    function isOwnerOfParentChecklist(dailyChecklistId) {
+      return isSignedIn() && get(/databases/$(database)/documents/daily_checklists/$(dailyChecklistId)).data.auxiliaryUserId == request.auth.uid;
+    }
+
+    function isOwnerOfParentRequest(requestId) {
+      return isSignedIn() && get(/databases/$(database)/documents/supply_requests/$(requestId)).data.requestedByUserId == request.auth.uid;
+    }
+
+    function isOwnerOfParentInspection(inspectionId) {
+      return isSignedIn() && get(/databases/$(database)/documents/daily_vehicle_inspections/$(inspectionId)).data.driverUserId == request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+
+    match /roles/{roleId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isAdmin();
+      allow update: if isExistingDoc() && isAdmin();
+      allow delete: if isExistingDoc() && isAdmin();
+    }
+    
+    match /user_roles/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow write: if isOwner(userId) || isAdmin();
+    }
+
+    match /users/{userId} {
+      // Admins can get any user. Users can get their own profile.
+      allow get: if isSignedIn() && (isAdmin() || isOwner(userId));
+      
+      // Admins can list all users. Login page can query for one user (unauthenticated).
+      allow list: if isAdmin() || (request.query.limit == 1 && request.auth == null);
+      
+      // Only admins can create new users.
+      allow create: if isAdmin();
+      
+      // Admins can update any user. Users can update their own profile.
+      allow update: if isExistingDoc() && (isAdmin() || isOwner(userId));
+      
+      // Only admins can delete users.
+      allow delete: if isExistingDoc() && isAdmin();
+    }
+
+    match /vehicles/{vehicleId} {
+      allow get: if true;
+      allow list: if true;
+      allow create: if isAdmin();
+      allow update: if isExistingDoc() && isAdmin();
+      allow delete: if isExistingDoc() && isAdmin();
+    }
+
+    match /supply_categories/{categoryId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isAdmin();
+      allow update: if isExistingDoc() && isAdmin();
+      allow delete: if isExistingDoc() && isAdmin();
+    }
+
+    match /supply_items/{itemId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isAdmin();
+      allow update: if isExistingDoc() && isAdmin();
+      allow delete: if isExistingDoc() && isAdmin();
+    }
+
+    match /inventory_lots/{lotId} {
+      allow get: if isAuxiliary() || isWarehouse() || isAdmin();
+      allow list: if isAuxiliary() || isWarehouse() || isAdmin();
+      allow create: if isWarehouse() || isAdmin();
+      allow update: if isExistingDoc() && (isWarehouse() || isAdmin());
+      allow delete: if isExistingDoc() && (isWarehouse() || isAdmin());
+    }
+
+    match /daily_supply_usage/{usageId} {
+      allow get: if isOwnerOfExisting('auxiliaryUserId') || isWarehouse() || isAdmin();
+      allow list: if isSignedIn();
+      allow create: if isOwnerOfIncoming('auxiliaryUserId');
+      allow update: if isExistingDoc() && (isOwnerOfExisting('auxiliaryUserId') || isAdmin());
+      allow delete: if isExistingDoc() && (isOwnerOfExisting('auxiliaryUserId') || isAdmin());
+    }
+
+    match /checklist_types/{checklistTypeId} {
+      allow get: if isAuxiliary() || isAdmin();
+      allow list: if isAuxiliary() || isAdmin();
+      allow create: if isAdmin();
+      allow update: if isExistingDoc() && isAdmin();
+      allow delete: if isExistingDoc() && isAdmin();
+
+      match /questions/{questionId} {
+        allow get: if isAuxiliary() || isAdmin();
+        allow list: if isAuxiliary() || isAdmin();
+        allow create: if isAdmin();
+        allow update: if isExistingDoc() && isAdmin();
+        allow delete: if isExistingDoc() && isAdmin();
+      }
+    }
+
+    match /daily_checklists/{dailyChecklistId} {
+      allow get: if isOwnerOfExisting('auxiliaryUserId') || isAdmin();
+      allow list: if isSignedIn();
+      allow create: if isOwnerOfIncoming('auxiliaryUserId');
+      allow update: if isExistingDoc() && (isOwnerOfExisting('auxiliaryUserId') || isAdmin());
+      allow delete: if isExistingDoc() && (isOwnerOfExisting('auxiliaryUserId') || isAdmin());
+
+      match /answers/{answerId} {
+        allow get: if isOwnerOfParentChecklist(dailyChecklistId) || isAdmin();
+        allow list: if isOwnerOfParentChecklist(dailyChecklistId) || isAdmin();
+        allow create: if isOwnerOfParentChecklist(dailyChecklistId);
+        allow update: if isExistingDoc() && (isOwnerOfParentChecklist(dailyChecklistId) || isAdmin());
+        allow delete: if isExistingDoc() && (isOwnerOfParentChecklist(dailyChecklistId) || isAdmin());
+      }
+    }
+
+    match /supply_requests/{requestId} {
+      allow get: if isOwnerOfExisting('requestedByUserId') || isWarehouse() || isAdmin();
+      allow list: if isSignedIn();
+      allow create: if isOwnerOfIncoming('requestedByUserId');
+      allow update: if isExistingDoc() && (isOwnerOfExisting('requestedByUserId') || isWarehouse() || isAdmin());
+      allow delete: if isExistingDoc() && (isOwnerOfExisting('requestedByUserId') || isAdmin());
+
+      match /items/{itemId} {
+        allow get: if isOwnerOfParentRequest(requestId) || isWarehouse() || isAdmin();
+        allow list: if isOwnerOfParentRequest(requestId) || isWarehouse() || isAdmin();
+        allow create: if isOwnerOfParentRequest(requestId);
+        allow update: if isExistingDoc() && (isOwnerOfParentRequest(requestId) || isWarehouse() || isAdmin());
+        allow delete: if isExistingDoc() && (isOwnerOfParentRequest(requestId) || isAdmin());
+      }
+    }
+
+    match /inspection_types/{inspectionTypeId} {
+      allow get: if isDriver() || isAdmin();
+      allow list: if isDriver() || isAdmin();
+      allow create: if isAdmin();
+      allow update: if isExistingDoc() && isAdmin();
+      allow delete: if isExistingDoc() && isAdmin();
+
+      match /questions/{questionId} {
+        allow get: if isDriver() || isAdmin();
+        allow list: if isDriver() || isAdmin();
+        allow create: if isAdmin();
+        allow update: if isExistingDoc() && isAdmin();
+        allow delete: if isExistingDoc() && isAdmin();
+      }
+    }
+
+    match /daily_vehicle_inspections/{inspectionId} {
+      allow read, write: if false;
+    }
+    
+    match /monthly_driver_inspections/{inspectionId} {
+        allow read, write: if isSignedIn() && (
+            (isOwnerOfIncoming('driverId') || isOwnerOfExisting('driverId')) || isAdmin()
+        );
+    }
+    
+    match /monthly_cleaning_reports/{reportId} {
+        allow read, write: if isSignedIn() && (
+            (isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId')) || isAdmin()
+        );
+    }
+    
+    match /monthly_oxygen_reports/{reportId} {
+        allow read, write: if isSignedIn() && (
+            (isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId')) || isAdmin()
+        );
+    }
+    
+    match /monthly_temperature_reports/{reportId} {
+        allow read, write: if isSignedIn() && (
+            (isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId')) || isAdmin()
+        );
+    }
+    
+    match /monthly_waste_reports/{reportId} {
+        allow read, write: if isSignedIn() && (
+            (isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId')) || isAdmin()
+        );
+    }
+    
+    match /monthly_biomedical_reports/{reportId} {
+        allow read, write: if isSignedIn() && (
+            (isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId')) || isAdmin()
+        );
+    }
+
+    match /report_templates/{templateId} {
+      function getUserRoleFromProfile() {
+          return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+      }
+      allow get: if (isSignedIn() && getUserRoleFromProfile() in resource.data.applicableUserRoleIds) || isAdmin();
+      allow list: if false;
+      allow create: if isAdmin();
+      allow update: if isExistingDoc() && isAdmin();
+      allow delete: if isExistingDoc() && isAdmin();
+    }
+
+  }
+}

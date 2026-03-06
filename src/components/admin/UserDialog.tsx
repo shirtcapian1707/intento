@@ -126,6 +126,8 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
 
         if (isEditing && userId) {
             const userDocRef = doc(firestore, 'users', userId);
+            const userRolesRef = doc(firestore, 'user_roles', userId);
+            
             // Omit username from data sent for update, as it shouldn't be changed.
             const { username, ...updateData } = data;
             const profileData: Partial<UserProfile> = {
@@ -134,11 +136,17 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
                 updatedAt: serverTimestamp(),
             };
             setDocumentNonBlocking(userDocRef, profileData, { merge: true });
+            
+            // Also update the roles collection
+            setDocumentNonBlocking(userRolesRef, { role: data.role }, { merge: true });
+            
         } else {
             const userCredential = await createUserWithEmailAndPassword(auth, email, data.password);
             userId = userCredential.user.uid;
 
             const userDocRef = doc(firestore, 'users', userId);
+            const userRolesRef = doc(firestore, 'user_roles', userId);
+
             const { password, ...profileData } = data; 
             const newProfileData: UserProfile = {
                 ...profileData,
@@ -149,7 +157,10 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
                 createdAt: serverTimestamp(),
                 updatedAt: serverTimestamp(),
             };
+            
+            // Create both documents in a non-blocking way (or use a batch write)
             await setDoc(userDocRef, newProfileData);
+            await setDoc(userRolesRef, { role: newProfileData.role });
         }
 
         toast({
