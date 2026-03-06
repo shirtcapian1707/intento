@@ -19,6 +19,7 @@ service cloud.firestore {
     /**
      * Checks if the user has the 'admin' role by checking for their UID
      * in the `system_roles_admin` collection. This is the recommended secure pattern.
+     * For this to work, a document with the user's UID must exist in that collection.
      */
     function isAdmin() {
       return isSignedIn() && exists(/databases/$(database)/documents/system_roles_admin/$(request.auth.uid));
@@ -32,24 +33,21 @@ service cloud.firestore {
       return resource != null;
     }
     
-    /**
-     * Helper to safely get the user's role from their profile.
-     * This function's usability depends on the `get /users/{userId}` rule.
-     */
-    function getUserRole() {
-       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    function getUserRole(userId) {
+       // This function relies on the user having read access to their own document.
+       return get(/databases/$(database)/documents/users/$(userId)).data.role;
     }
 
     function isWarehouse() {
-      return isSignedIn() && getUserRole() == 'warehouse';
+      return isSignedIn() && getUserRole(request.auth.uid) == 'warehouse';
     }
 
     function isAuxiliary() {
-      return isSignedIn() && getUserRole() == 'auxiliary';
+      return isSignedIn() && getUserRole(request.auth.uid) == 'auxiliary';
     }
 
     function isDriver() {
-      return isSignedIn() && getUserRole() == 'driver';
+      return isSignedIn() && getUserRole(request.auth.uid) == 'driver';
     }
 
     function isOwnerOfIncoming(fieldName) {
@@ -85,14 +83,13 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      // Admins can get any user. Users can get their own profile.
-      // This is needed for the getUserRole() helper to work.
+      // Admins can get any user. Users can read their own profile.
       allow get: if isSignedIn() && (isAdmin() || isOwner(userId));
       
-      // Admins can list all users. Login page can query for one user (unauthenticated).
+      // Admins can list all users. The login page can query for one user (unauthenticated).
       allow list: if isAdmin() || (request.query.limit == 1 && request.auth == null);
       
-      // Only admins can create new users.
+      // CREATE RULE: Only a user who passes the isAdmin() check can create a new user document.
       allow create: if isAdmin();
       
       // Admins can update any user. Users can update their own profile.
@@ -103,6 +100,7 @@ service cloud.firestore {
     }
     
     // This collection securely grants admin privileges.
+    // An admin user MUST have a document here with their UID as the document ID.
     match /system_roles_admin/{userId} {
         allow read: if isAdmin();
         allow write: if isAdmin();
