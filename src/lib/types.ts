@@ -17,3 +17,15 @@ export interface Vehicle {
 
 // UserProfile might have more fields in the DB, but we only need these for the dropdowns
 export type UserProfile = BaseUserProfile;
+
+export interface DailySupplyUsage {
+    id: string;
+    inventoryLotId: string;
+    quantityUsed: number;
+    usageDate: string; // "YYYY-MM-DD"
+    auxiliaryUserId: string;
+    vehicleId: string;
+    statusIndicator: 'OK' | 'FALTANTE' | 'EXPIRED' | 'REMOVED';
+    notes?: string;
+    createdAt: Timestamp;
+}
