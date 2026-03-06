@@ -11,18 +11,25 @@ service cloud.firestore {
     }
 
     /**
-     * Checks if the currently authenticated user has the 'admin' role.
-     * This is the master check for all administrative privileges.
+     * IMPORTANTE: CÓMO FUNCIONA LA VERIFICACIÓN DE ADMINISTRADOR
      *
-     * How it works:
-     * It securely checks for the *existence* of a document with the user's UID
-     * in the `system_roles_admin` collection. The content of the document does not matter.
+     * Esta función es la "llave maestra" de la aplicación. Para determinar si un
+     * usuario es administrador, NO se lee el campo `role` de su perfil en la
+     * colección `users`. Hacerlo sería ineficiente y podría crear problemas de
+     * seguridad y bucles lógicos.
      *
-     * To make a user an admin, you MUST create a document in this collection:
-     *   Collection: /system_roles_admin
-     *   Document ID: {the_user_id_to_make_admin}
+     * En su lugar, esta función utiliza un método estándar y seguro: comprueba
+     * si un documento con el UID del usuario simplemente **existe** en la colección
+     * `system_roles_admin`.
      *
-     * This is the recommended secure pattern to avoid circular dependencies.
+     * ¿POR QUÉ?
+     * Es una verificación de acceso increíblemente rápida y barata para Firestore.
+     *
+     * ACCIÓN REQUERIDA (SOLO PARA EL PRIMER ADMINISTRADOR):
+     * Para que el primer usuario sea reconocido como administrador, debes crear
+     * manualmente un documento en la colección `system_roles_admin` donde el
+     * ID del documento sea el UID de ese usuario. El documento puede estar vacío.
+     * Una vez hecho, ese administrador podrá crear otros desde la app.
      */
     function isAdmin() {
       return isSignedIn() && exists(/databases/$(database)/documents/system_roles_admin/$(request.auth.uid));
@@ -32,9 +39,9 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    // This helper reads the user's profile. It should only be used in rules
-    // where read access to the user's own profile is already granted,
-    // or when guarded by an isAdmin() check.
+    // Esta función auxiliar sí lee el rol del perfil del usuario.
+    // Solo debe usarse en reglas donde el acceso ya ha sido concedido por
+    // otra condición (como isAdmin() o isOwner()), para evitar errores de permisos.
     function getUserRole(userId) {
        return get(/databases/$(database)/documents/users/$(userId)).data.role;
     }
@@ -67,50 +74,43 @@ service cloud.firestore {
       return isSignedIn() && get(/databases/$(database)/documents/supply_requests/$(requestId)).data.requestedByUserId == request.auth.uid;
     }
 
-    function isOwnerOfParentInspection(inspectionId) {
-      return isSignedIn() && get(/databases/$(database)/documents/daily_vehicle_inspections/$(inspectionId)).data.driverUserId == request.auth.uid;
-    }
-
     // -------------------------------------------------------------------------
     // Collection-Specific Rules
     // -------------------------------------------------------------------------
 
-    // /system_roles_admin/{userId}
-    // This collection securely grants admin privileges. Only other admins can manage it.
+    // REGLA MAESTRA DE SUPER ADMINISTRADOR:
+    // Si la función isAdmin() devuelve 'true', el usuario tiene acceso total de
+    // lectura y escritura a TODA la base de datos.
+    match /{document=**} {
+      allow read, write: if isAdmin();
+    }
+
+    // --- REGLAS PARA USUARIOS NO-ADMINISTRADORES ---
+    // Estas reglas solo se evalúan si el usuario NO es un administrador.
+    
+    match /roles/{roleId} {
+      allow read: if isSignedIn();
+    }
+
+    match /users/{userId} {
+      // Un administrador puede crear cualquier usuario (cubierto por regla global).
+      allow create: if isAdmin();
+      // Un usuario puede leer su propio perfil.
+      allow get: if isOwner(userId);
+      // Un usuario puede actualizar su propio perfil.
+      allow update: if isOwner(userId);
+       // Permite la consulta de la página de inicio de sesión para verificar si existe el nombre de usuario.
+      allow list: if request.auth == null && request.query.limit == 1;
+    }
+    
+    // Solo los administradores (regla maestra) pueden gestionar la lista de administradores.
     match /system_roles_admin/{userId} {
         allow read, write: if isAdmin();
     }
 
-    // GLOBAL ADMIN RULE: Admins have full access to everything.
-    // This rule is checked first. If the user is an admin, they are granted access
-    // and the more specific rules below are effectively skipped for them.
-    match /{document=**} {
-      allow read, write: if isAdmin();
-    }
-    
-    // NON-ADMIN RULES: Specific permissions for non-admin users.
-    // These rules only apply if the user is NOT an admin.
-    // -------------------------------------------------------------------------
-    
-    match /roles/{roleId} {
-      allow read: if isSignedIn();
-      // Write is admin-only (covered by global rule).
-    }
-
-    match /users/{userId} {
-      // A user can get their own profile.
-      allow get: if isOwner(userId);
-      // A user can update their own profile.
-      allow update: if isOwner(userId);
-      // Allow unauthenticated query for login check.
-      allow list: if request.auth == null && request.query.limit == 1;
-      // Create/Delete/List all is admin-only.
-    }
-    
     match /vehicles/{vehicleId} {
-      // Publicly readable for the login page dropdown.
+      // Se permite la lectura pública para el menú desplegable en la página de inicio de sesión.
       allow read: if true;
-      // Write is admin-only.
     }
 
     match /supply_categories/{categoryId} {
@@ -123,14 +123,14 @@ service cloud.firestore {
 
     match /inventory_lots/{lotId} {
       allow read: if isAuxiliary() || isWarehouse();
-      allow write: if isWarehouse(); // Only warehouse can change lots.
+      allow write: if isWarehouse(); // Solo Almacén puede modificar lotes.
     }
 
     match /daily_supply_usage/{usageId} {
       allow get, update, delete: if isOwnerOfExisting('auxiliaryUserId');
-      allow list: if isSignedIn(); // Users query their own data.
+      allow list: if isSignedIn();
       allow create: if isOwnerOfIncoming('auxiliaryUserId');
-      // Broader read for warehouse.
+      // Acceso de lectura más amplio para Almacén.
       allow get: if isWarehouse();
     }
 
@@ -154,7 +154,7 @@ service cloud.firestore {
       allow get, update, delete: if isOwnerOfExisting('requestedByUserId');
       allow list: if isSignedIn();
       allow create: if isOwnerOfIncoming('requestedByUserId');
-      // Warehouse can also read/update all requests.
+      // Almacén también puede leer y actualizar todas las solicitudes.
       allow get, update: if isWarehouse();
       match /items/{itemId} {
         allow read, write: if isOwnerOfParentRequest(requestId) || isWarehouse();
@@ -196,7 +196,7 @@ service cloud.firestore {
       allow get: if isSignedIn() && getUserRole(request.auth.uid) in resource.data.applicableUserRoleIds;
     }
     
-    // Deprecated collections - lock them down.
+    // Colecciones obsoletas - bloquearlas.
     match /daily_vehicle_inspections/{inspectionId} {
       allow read, write: if false; 
     }
