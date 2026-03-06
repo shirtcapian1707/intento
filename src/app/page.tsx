@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import {
@@ -55,10 +55,13 @@ export default function LoginPage() {
   const { toast } = useToast();
   const [isResetDialogOpen, setIsResetDialogOpen] = useState(false);
 
+  const shouldFetchVehicles = role === 'driver' || role === 'auxiliary';
+  
   const vehiclesQuery = useMemoFirebase(
-    () => (firestore ? collection(firestore, 'vehicles') : null),
-    [firestore]
+    () => (firestore && shouldFetchVehicles ? collection(firestore, 'vehicles') : null),
+    [firestore, shouldFetchVehicles]
   );
+
   const { data: vehicles, isLoading: isLoadingVehicles } =
     useCollection<Vehicle>(vehiclesQuery);
 
@@ -313,7 +316,7 @@ export default function LoginPage() {
                     <Select
                       onValueChange={setPlaca}
                       value={placa}
-                      disabled={!!userProfile?.placa}
+                      disabled={!!userProfile?.placa || !shouldFetchVehicles}
                     >
                       <SelectTrigger id="placa">
                         <SelectValue

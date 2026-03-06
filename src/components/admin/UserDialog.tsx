@@ -407,5 +407,3 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
     </Dialog>
   );
 }
-
-    

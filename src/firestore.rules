@@ -93,7 +93,7 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      // Un administrador puede crear cualquier usuario.
+      // Un administrador puede crear cualquier usuario (cubierto por regla global).
       allow create: if isAdmin();
       // Un usuario puede leer su propio perfil.
       allow get: if isOwner(userId);
