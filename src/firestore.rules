@@ -15,29 +15,9 @@ service cloud.firestore {
     function isSignedIn() {
       return request.auth != null;
     }
-
-    /**
-     * Helper to safely get the user's role from their profile.
-     * This function's usability depends on the `get /users/{userId}` rule.
-     */
-    function getUserRole() {
-       return get(/databases/$(database)/documents/user_roles/$(request.auth.uid)).data.role;
-    }
-
+    
     function isAdmin() {
-      return isSignedIn() && getUserRole() == 'admin';
-    }
-
-    function isWarehouse() {
-      return isSignedIn() && getUserRole() == 'warehouse';
-    }
-
-    function isAuxiliary() {
-      return isSignedIn() && getUserRole() == 'auxiliary';
-    }
-
-    function isDriver() {
-      return isSignedIn() && getUserRole() == 'driver';
+      return isSignedIn() && exists(/databases/$(database)/documents/system_roles_admin/$(request.auth.uid));
     }
     
     function isOwner(userId) {
@@ -46,6 +26,22 @@ service cloud.firestore {
 
     function isExistingDoc() {
       return resource != null;
+    }
+    
+    function getUserRole(userId) {
+      return get(/databases/$(database)/documents/users/$(userId)).data.role;
+    }
+
+    function isWarehouse() {
+      return isSignedIn() && getUserRole(request.auth.uid) == 'warehouse';
+    }
+
+    function isAuxiliary() {
+      return isSignedIn() && getUserRole(request.auth.uid) == 'auxiliary';
+    }
+
+    function isDriver() {
+      return isSignedIn() && getUserRole(request.auth.uid) == 'driver';
     }
 
     function isOwnerOfIncoming(fieldName) {
@@ -79,19 +75,6 @@ service cloud.firestore {
       allow update: if isExistingDoc() && isAdmin();
       allow delete: if isExistingDoc() && isAdmin();
     }
-    
-    match /user_roles/{userId} {
-      // Critical for breaking circular dependency: A user must be able to read their own role.
-      // Other rules (like isAdmin) depend on this. An admin can list all users anyway,
-      // which contains the denormalized role.
-      allow get: if isOwner(userId);
-
-      // Only an admin should be able to list all roles directly.
-      allow list: if isAdmin();
-
-      // Only an admin can create, update, or delete role assignments.
-      allow create, update, delete: if isAdmin();
-    }
 
     match /users/{userId} {
       // Admins can get any user. Users can get their own profile.
@@ -108,6 +91,12 @@ service cloud.firestore {
       
       // Only admins can delete users.
       allow delete: if isExistingDoc() && isAdmin();
+    }
+    
+    // This collection securely grants admin privileges.
+    match /system_roles_admin/{userId} {
+        allow read: if isAdmin();
+        allow write: if isAdmin();
     }
 
     match /vehicles/{vehicleId} {

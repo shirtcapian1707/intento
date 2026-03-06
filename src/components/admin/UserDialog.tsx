@@ -126,7 +126,6 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
 
         if (isEditing && userId) {
             const userDocRef = doc(firestore, 'users', userId);
-            const userRolesRef = doc(firestore, 'user_roles', userId);
             
             // Omit username from data sent for update, as it shouldn't be changed.
             const { username, ...updateData } = data;
@@ -137,15 +136,11 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
             };
             setDocumentNonBlocking(userDocRef, profileData, { merge: true });
             
-            // Also update the roles collection
-            setDocumentNonBlocking(userRolesRef, { role: data.role }, { merge: true });
-            
         } else {
             const userCredential = await createUserWithEmailAndPassword(auth, email, data.password);
             userId = userCredential.user.uid;
 
             const userDocRef = doc(firestore, 'users', userId);
-            const userRolesRef = doc(firestore, 'user_roles', userId);
 
             const { password, ...profileData } = data; 
             const newProfileData: UserProfile = {
@@ -158,9 +153,7 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
                 updatedAt: serverTimestamp(),
             };
             
-            // Create both documents in a non-blocking way (or use a batch write)
             await setDoc(userDocRef, newProfileData);
-            await setDoc(userRolesRef, { role: newProfileData.role });
         }
 
         toast({
@@ -172,7 +165,9 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
     } catch (error: any) {
         console.error("Error saving user:", error);
         let description = "No se pudo guardar el perfil de usuario. Intente de nuevo.";
-        if (error.code === 'auth/email-already-in-use') {
+        if (error.code === 'permission-denied') {
+            description = "Permiso denegado. Asegúrese de tener rol de administrador para crear o editar usuarios."
+        } else if (error.code === 'auth/email-already-in-use') {
             description = 'El nombre de usuario ya está en uso. Por favor, elija otro.';
         } else if (error.code === 'auth/invalid-email') {
             description = 'El nombre de usuario no es válido para generar un email interno. Evite caracteres especiales.';
