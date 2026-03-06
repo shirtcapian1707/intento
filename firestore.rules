@@ -115,15 +115,17 @@ service cloud.firestore {
 
     match /supply_categories/{categoryId} {
       allow read: if isSignedIn();
+      allow write: if isWarehouse() || isAdmin();
     }
 
     match /supply_items/{itemId} {
       allow read: if isSignedIn();
+      allow write: if isWarehouse() || isAuxiliary() || isAdmin();
     }
 
     match /inventory_lots/{lotId} {
       allow read: if isAuxiliary() || isWarehouse();
-      allow write: if isWarehouse(); // Solo Almacén puede modificar lotes.
+      allow write: if isWarehouse() || isAuxiliary() || isAdmin(); // Almacén y Auxiliar pueden modificar lotes.
     }
 
     match /daily_supply_usage/{usageId} {
@@ -134,22 +136,6 @@ service cloud.firestore {
       allow get: if isWarehouse();
     }
 
-    match /checklist_types/{checklistTypeId} {
-      allow read: if isAuxiliary();
-      match /questions/{questionId} {
-        allow read: if isAuxiliary();
-      }
-    }
-
-    match /daily_checklists/{dailyChecklistId} {
-      allow get, update, delete: if isOwnerOfExisting('auxiliaryUserId');
-      allow list: if isSignedIn();
-      allow create: if isOwnerOfIncoming('auxiliaryUserId');
-      match /answers/{answerId} {
-        allow read, write: if isOwnerOfParentChecklist(dailyChecklistId);
-      }
-    }
-
     match /supply_requests/{requestId} {
       allow get, update, delete: if isOwnerOfExisting('requestedByUserId');
       allow list: if isSignedIn();
@@ -158,13 +144,6 @@ service cloud.firestore {
       allow get, update: if isWarehouse();
       match /items/{itemId} {
         allow read, write: if isOwnerOfParentRequest(requestId) || isWarehouse();
-      }
-    }
-
-    match /inspection_types/{inspectionTypeId} {
-      allow read: if isDriver();
-      match /questions/{questionId} {
-        allow read: if isDriver();
       }
     }
     
@@ -192,12 +171,17 @@ service cloud.firestore {
         allow read, write: if isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId');
     }
 
-    match /report_templates/{templateId} {
-      allow get: if isSignedIn() && getUserRole(request.auth.uid) in resource.data.applicableUserRoleIds;
-    }
-    
-    // Colecciones obsoletas - bloquearlas.
+    // Colecciones obsoletas - bloquearlas para evitar escrituras accidentales.
     match /daily_vehicle_inspections/{inspectionId} {
+      allow read, write: if false; 
+    }
+    match /daily_checklists/{checklistId} {
+      allow read, write: if false; 
+    }
+     match /checklist_types/{typeId} {
+      allow read, write: if false; 
+    }
+     match /inspection_types/{typeId} {
       allow read, write: if false; 
     }
   }
