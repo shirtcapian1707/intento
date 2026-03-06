@@ -300,7 +300,6 @@ export default function AseoPage() {
                   id="observaciones" 
                   placeholder="Añada cualquier observación relevante sobre el proceso de aseo..." 
                   rows={4} 
-                  className="normal-case"
                   value={observaciones}
                   onChange={(e) => setObservaciones(e.target.value)}
                 />

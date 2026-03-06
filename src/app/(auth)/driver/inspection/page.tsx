@@ -75,7 +75,7 @@ const InspectionRadioGroup = ({ label, value, onChange }: { label: string, value
   const id = label.toLowerCase().replace(/[^a-z0-9]/g, '-');
   return (
     <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between rounded-lg border p-3 gap-4">
-      <Label htmlFor={id} className="text-sm font-medium flex-1 pr-4 normal-case leading-tight">
+      <Label htmlFor={id} className="text-sm font-medium flex-1 pr-4 leading-tight">
         {label}
       </Label>
       <RadioGroup id={id} className="flex gap-4 items-center" value={value} onValueChange={onChange}>
@@ -463,7 +463,7 @@ export default function InspectionPage() {
                     placeholder="Añada cualquier observación relevante sobre la inspección de hoy..." 
                     value={observation}
                     onChange={(e) => setObservation(e.target.value)}
-                    className="mt-2 normal-case"
+                    className="mt-2"
                     rows={4} 
                 />
               </div>

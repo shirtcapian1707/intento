@@ -181,7 +181,7 @@ export function VehicleDialog({ isOpen, onOpenChange, vehicleToEdit }: VehicleDi
             <FormField control={form.control} name="description" render={({ field }) => (
                 <FormItem>
                     <FormLabel>Descripción</FormLabel>
-                    <FormControl><Textarea placeholder="Notas adicionales sobre el vehículo..." {...field} className="normal-case" /></FormControl>
+                    <FormControl><Textarea placeholder="Notas adicionales sobre el vehículo..." {...field} /></FormControl>
                     <FormMessage />
                 </FormItem>
             )}/>

@@ -55,7 +55,6 @@ export function OperationalSummary() {
             name="observations"
             placeholder="Ej: UNIDAD TAB-1 REPORTA RETRASO DE 15 MINUTOS DEBIDO A TRÁFICO. PACIENTE ESTABLE. EQUIPO DE OXÍGENO AL 80%..."
             rows={6}
-            className="normal-case"
           />
           {state.error && (
             <Alert variant="destructive" className="mt-4">
@@ -73,7 +72,7 @@ export function OperationalSummary() {
       {state.summary && (
         <CardContent>
             <CardTitle className="text-lg font-headline mb-2">Resumen Generado</CardTitle>
-            <div className="prose prose-sm max-w-none rounded-md border bg-muted p-4 whitespace-pre-wrap normal-case">
+            <div className="prose prose-sm max-w-none rounded-md border bg-muted p-4 whitespace-pre-wrap">
               {state.summary}
             </div>
         </CardContent>

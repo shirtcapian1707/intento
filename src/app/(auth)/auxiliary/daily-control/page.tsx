@@ -234,7 +234,7 @@ export default function DailyControlPage() {
                 <div className="flex items-start justify-between gap-2">
                     <div className="flex flex-col">
                         <CardTitle className="text-base">{item.item}</CardTitle>
-                        <p className="text-xs text-muted-foreground normal-case pt-1">{categoryLabels[item.category]}</p>
+                        <p className="text-xs text-muted-foreground pt-1">{categoryLabels[item.category]}</p>
                     </div>
                     <Badge variant={totalStock <= 0 ? 'outline' : variant} className="shrink-0">
                         {totalStock <= 0 ? 'FALTANTE' : label}

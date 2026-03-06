@@ -122,11 +122,8 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
     try {
         let userId = userToEdit?.id;
         
-        // --- Data Standardization ---
         const lowercasedUsername = data.username.toLowerCase();
         const email = `${lowercasedUsername}@vom.app`;
-        const uppercasedFirstName = data.firstName.toUpperCase();
-        const uppercasedLastName = data.lastName.toUpperCase();
         const placaValue = data.placa === 'unassigned' ? '' : data.placa;
 
         if (isEditing && userId) {
@@ -135,8 +132,6 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
             const { username, ...updateData } = data;
             const profileData: Partial<UserProfile> = {
                 ...updateData,
-                firstName: uppercasedFirstName,
-                lastName: uppercasedLastName,
                 placa: placaValue,
                 updatedAt: serverTimestamp(),
             };
@@ -152,8 +147,6 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
             const newProfileData: UserProfile = {
                 ...profileData,
                 username: lowercasedUsername,
-                firstName: uppercasedFirstName,
-                lastName: uppercasedLastName,
                 id: userId,
                 email: email,
                 placa: placaValue,
@@ -166,7 +159,7 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
 
         toast({
             title: `Usuario ${isEditing ? 'actualizado' : 'creado'}`,
-            description: `El perfil para ${uppercasedFirstName} ${uppercasedLastName} ha sido guardado.`,
+            description: `El perfil para ${data.firstName} ${data.lastName} ha sido guardado.`,
         });
 
         onOpenChange(false);

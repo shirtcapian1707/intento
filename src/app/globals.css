@@ -90,7 +90,7 @@ body {
   }
   input,
   textarea {
-    @apply uppercase placeholder:normal-case;
+    @apply placeholder:normal-case;
   }
   .rdp-button {
     @apply uppercase;

@@ -293,7 +293,7 @@ export default function OxygenPage() {
           </div>
           <div className="space-y-2">
             <Label htmlFor="observaciones">Observaciones</Label>
-            <Textarea id="observaciones" placeholder="Añada cualquier observación relevante..." rows={2} className="normal-case" value={observaciones} onChange={e => setObservaciones(e.target.value)} />
+            <Textarea id="observaciones" placeholder="Añada cualquier observación relevante..." rows={2} value={observaciones} onChange={e => setObservaciones(e.target.value)} />
           </div>
         </CardContent>
         <CardFooter>
@@ -328,7 +328,7 @@ export default function OxygenPage() {
                                       <TableCell>{new Date(record.timestamp as any).toLocaleTimeString()}</TableCell>
                                       <TableCell>{record.balaCentral}</TableCell>
                                       <TableCell>{record.balaPortatil}</TableCell>
-                                      <TableCell className="normal-case">{record.observaciones || '-'}</TableCell>
+                                      <TableCell>{record.observaciones || '-'}</TableCell>
                                       <TableCell className="text-right">
                                         <Button variant="ghost" size="icon" onClick={() => handleRemoveRecord(record.id)}>
                                           <Trash2 className="h-4 w-4 text-destructive" />

@@ -319,7 +319,7 @@ export default function RequestsPage() {
                   </TableCell>
                   <TableCell className="font-medium">
                     <div>{req.item}</div>
-                    <div className="text-xs text-muted-foreground normal-case">{req.category}</div>
+                    <div className="text-xs text-muted-foreground">{req.category}</div>
                   </TableCell>
                   <TableCell>{req.unit}</TableCell>
                   <TableCell>{req.quantity}</TableCell>

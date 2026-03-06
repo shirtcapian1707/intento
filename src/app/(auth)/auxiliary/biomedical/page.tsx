@@ -62,7 +62,7 @@ const ChecklistItem = ({ equipmentId, check, value, onChange }: { equipmentId: s
     const uniqueGroupId = `${equipmentId}-${check.id}`;
     return (
         <div className="flex items-center justify-between rounded-lg border p-4">
-            <Label htmlFor={uniqueGroupId} className="font-medium flex-1 pr-4 normal-case">{check.label}</Label>
+            <Label htmlFor={uniqueGroupId} className="font-medium flex-1 pr-4">{check.label}</Label>
             <RadioGroup 
               id={uniqueGroupId} 
               className="flex items-center gap-4" 
@@ -86,7 +86,7 @@ const EquipmentDetails = ({ equipmentId, details, values, onChange }: { equipmen
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-6">
         {details.map(detail => (
             <div key={detail} className="space-y-1.5">
-                <Label htmlFor={`${equipmentId}-${detail}`} className="text-xs normal-case">{detail}</Label>
+                <Label htmlFor={`${equipmentId}-${detail}`} className="text-xs">{detail}</Label>
                 <Input 
                   id={`${equipmentId}-${detail}`} 
                   placeholder={detail} 
@@ -404,7 +404,6 @@ export default function BiomedicalPage() {
           <Textarea 
             placeholder="Añada cualquier observación relevante sobre el estado o funcionamiento de los equipos..." 
             rows={4} 
-            className="normal-case"
             value={observations}
             onChange={(e) => setObservations(e.target.value)}
           />
