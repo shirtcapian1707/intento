@@ -2,57 +2,77 @@
 
 import { useState, useMemo } from "react";
 import * as ExcelJS from 'exceljs';
-import { InventoryCategory, InventoryItem } from "@/lib/mock-data";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Check, MinusCircle, Download } from "lucide-react";
+import { Check, MinusCircle, Download, Loader2 } from "lucide-react";
 import { DailyControlDialog } from "@/components/auxiliary/DailyControlDialog";
 import { Badge } from "@/components/ui/badge";
-import { useInventory } from "@/contexts/InventoryContext";
 import { getVencimientoInfo, BadgeVariant } from "@/lib/status-helper";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
+import { useFirebase, useCollection, useMemoFirebase } from "@/firebase";
+import { collection, doc, updateDoc, setDoc, serverTimestamp, query, where, getDocs, limit } from 'firebase/firestore';
+import type { SupplyCategory, SupplyItem, InventoryLot, CombinedInventoryItem } from '@/lib/types';
 import { tabItemRowMapping, tamItemRowMapping } from '@/lib/daily-inventory-mapping';
 
 type ShortageDetails = {
-  loteId: string;
+  loteId: string; // This is the Document ID of the lot
   quantity: number;
   reason: 'gasto' | 'vencimiento';
   historyNumber: string;
 };
 
 export default function DailyControlPage() {
-  const { inventory, updateItemQuantity, addRequest } = useInventory();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
-  const [selectedItem, setSelectedItem] = useState<InventoryItem | null>(null);
-  const { toast } = useToast();
-  const { userProfile } = useAuth();
+  const [selectedItem, setSelectedItem] = useState<CombinedInventoryItem | null>(null);
 
-  const handleMissingClick = (item: InventoryItem) => {
+  const { firestore } = useFirebase();
+  const { userProfile } = useAuth();
+  const { toast } = useToast();
+
+  // Fetch data
+  const itemsQuery = useMemoFirebase(() => firestore ? collection(firestore, 'supply_items') : null, [firestore]);
+  const { data: supplyItems, isLoading: isLoadingItems } = useCollection<SupplyItem>(itemsQuery);
+
+  const lotsQuery = useMemoFirebase(() => firestore ? collection(firestore, 'inventory_lots') : null, [firestore]);
+  const { data: inventoryLots, isLoading: isLoadingLots } = useCollection<InventoryLot>(lotsQuery);
+
+  const categoriesQuery = useMemoFirebase(() => firestore ? collection(firestore, 'supply_categories') : null, [firestore]);
+  const { data: categories, isLoading: isLoadingCategories } = useCollection<SupplyCategory>(categoriesQuery);
+
+  const isLoading = isLoadingItems || isLoadingLots || isLoadingCategories;
+  
+  const assignedVehicle = useMemo(() => ({
+      id: userProfile?.placa || '',
+      type: userProfile?.placa?.startsWith('TAM') ? 'TAM' : 'TAB'
+  }), [userProfile]);
+
+  const allItems: CombinedInventoryItem[] = useMemo(() => {
+    if (isLoading || !supplyItems || !inventoryLots || !categories) return [];
+    
+    const categoryMap = new Map(categories.map(c => [c.id, c.name]));
+
+    return supplyItems.map(item => ({
+        ...item,
+        lotes: inventoryLots.filter(lot => lot.supplyItemId === item.id),
+        category: categoryMap.get(item.supplyCategoryId) || 'Desconocido'
+    }));
+  }, [isLoading, supplyItems, inventoryLots, categories]);
+
+  const categoryLabels: Record<string, string> = useMemo(() => {
+      if (!categories) return {};
+      return Object.fromEntries(categories.map(c => [c.name, c.name]));
+  }, [categories]);
+
+
+  const handleMissingClick = (item: CombinedInventoryItem) => {
     setSelectedItem(item);
     setIsDialogOpen(true);
   };
-
-  const currentUser = userProfile;
-  // TODO: Fetch assigned vehicle from Firestore
-  const assignedVehicle = { type: 'TAB', plate: 'SGH-456', id: 'TAB-1' }; // Hardcoded for now
-
-
-  const allItems: (InventoryItem & { category: InventoryCategory })[] = Object.entries(inventory)
-    .flatMap(([category, items]) => 
-      items.map(item => ({ ...item, category: category as InventoryCategory }))
-    );
-
-  const categoryLabels: Record<InventoryCategory, string> = {
-    dispositivos: "Dispositivo Médico",
-    medicamentos: "Medicamento",
-    varios: "Vario",
-    reactivos: "Reactivo"
-  };
-
-  const handleConfirmShortage = (details: ShortageDetails) => {
-    if (!selectedItem || !assignedVehicle) {
+  
+  const handleConfirmShortage = async (details: ShortageDetails) => {
+    if (!selectedItem || !userProfile?.placa || !firestore) {
       toast({
         variant: "destructive",
         title: "Error",
@@ -61,36 +81,82 @@ export default function DailyControlPage() {
       return;
     }
     
-    // 1. Update inventory
-    updateItemQuantity(selectedItem.id, details.loteId, details.quantity);
+    const lotToUpdate = selectedItem.lotes.find(l => l.id === details.loteId);
 
-    // 2. Create and add request
-    const lote = selectedItem.lotes.find(l => l.lote === details.loteId);
+    if (!lotToUpdate) {
+        toast({ variant: "destructive", title: "Error", description: "Lote seleccionado no encontrado."});
+        return;
+    }
 
-    const newRequest = {
-      id: `req-${Date.now()}`,
-      unit: assignedVehicle.id,
-      item: selectedItem.item,
-      category: categoryLabels[selectedItem.category as InventoryCategory],
-      quantity: details.quantity,
-      date: new Date().toISOString().split('T')[0],
-      status: "Pendiente" as const,
-      reason: details.reason === 'gasto' ? 'Consumo' : 'Vencimiento',
-      lote: lote?.lote || 'N/A',
-      invima: (selectedItem as any).registroInvima || 'N/A',
-      history: details.reason === 'gasto' ? details.historyNumber : null,
-    };
+    const newQuantity = lotToUpdate.currentQuantity - details.quantity;
+    const lotRef = doc(firestore, 'inventory_lots', details.loteId);
     
-    addRequest(newRequest);
+    try {
+      // Update inventory lot quantity
+      await updateDoc(lotRef, {
+          currentQuantity: newQuantity,
+          updatedAt: serverTimestamp()
+      });
 
-    toast({
-      title: "Stock actualizado y solicitud generada",
-      description: `Se han retirado ${details.quantity} unidad(es) de ${selectedItem.item}. Se ha enviado una solicitud de reposición a almacén.`,
-    });
+      // Find vehicle to create supply request
+      const vehiclesRef = collection(firestore, 'vehicles');
+      const q = query(vehiclesRef, where('licensePlate', '==', userProfile.placa), limit(1));
+      const vehicleSnap = await getDocs(q);
+      if(vehicleSnap.empty) {
+          toast({variant: "destructive", title: "Error", description: "Vehículo no encontrado para generar solicitud."});
+          return;
+      }
+      const vehicleId = vehicleSnap.docs[0].id;
+
+      // Create DailySupplyUsage record
+      const usageRef = doc(collection(firestore, 'daily_supply_usage'));
+      await setDoc(usageRef, {
+          id: usageRef.id,
+          inventoryLotId: details.loteId,
+          quantityUsed: details.quantity,
+          usageDate: new Date().toISOString().split('T')[0],
+          auxiliaryUserId: userProfile.id,
+          vehicleId: vehicleId,
+          statusIndicator: 'FALTANTE',
+          notes: `Reportado por ${details.reason}. HC: ${details.historyNumber || 'N/A'}.`,
+          createdAt: serverTimestamp()
+      });
+
+      // Create SupplyRequest
+      const requestRef = doc(collection(firestore, 'supply_requests'));
+      await setDoc(requestRef, {
+          id: requestRef.id,
+          requestedByUserId: userProfile.id,
+          vehicleId: vehicleId,
+          requestDate: serverTimestamp(),
+          status: 'Pending',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+      });
+
+      // Create SupplyRequestItem
+      const requestItemRef = doc(collection(firestore, `supply_requests/${requestRef.id}/items`));
+      await setDoc(requestItemRef, {
+          id: requestItemRef.id,
+          supplyRequestId: requestRef.id,
+          supplyItemId: selectedItem.id,
+          requestedQuantity: details.quantity,
+          itemStatus: 'Requested',
+          createdAt: serverTimestamp()
+      });
+
+      toast({
+        title: "Stock actualizado y solicitud generada",
+        description: `Se han retirado ${details.quantity} unidad(es) de ${selectedItem.name}. Se ha enviado una solicitud de reposición a almacén.`,
+      });
+    } catch (error) {
+       console.error("Error confirming shortage:", error);
+       toast({ variant: "destructive", title: "Error", description: "No se pudo completar la operación."});
+    }
   };
 
   const handleExportDailyInventory = async () => {
-    if (!currentUser || !assignedVehicle) {
+    if (!userProfile || !assignedVehicle.id) {
       toast({
         variant: "destructive",
         title: "Error de Exportación",
@@ -105,20 +171,14 @@ export default function DailyControlPage() {
     
     try {
       const response = await fetch(`/templates/${templateName}`);
-      if (!response.ok) {
-        toast({ variant: "destructive", title: "Plantilla no encontrada", description: `No se encontró el archivo ${templateName}` });
-        return;
-      }
+      if (!response.ok) throw new Error(`Plantilla no encontrada: ${templateName}`);
       const arrayBuffer = await response.arrayBuffer();
       
       const workbook = new ExcelJS.Workbook();
       await workbook.xlsx.load(arrayBuffer);
       const worksheet = workbook.worksheets[0];
 
-      if (!worksheet) {
-        toast({ variant: "destructive", title: "Hoja no encontrada", description: "El archivo de plantilla no contiene hojas." });
-        return;
-      }
+      if (!worksheet) throw new Error("Hoja no encontrada en la plantilla.");
 
       const now = new Date();
       const month = now.toLocaleString('es-CO', { month: 'long' }).toUpperCase();
@@ -127,19 +187,19 @@ export default function DailyControlPage() {
 
       // Header
       if (isTam) {
-        worksheet.getCell('D4').value = `${currentUser.firstName} ${currentUser.lastName}`;
+        worksheet.getCell('D4').value = `${userProfile.firstName} ${userProfile.lastName}`;
         worksheet.getCell('Z4').value = month;
         worksheet.getCell('AE4').value = year;
-        worksheet.getCell('D5').value = currentUser.codSds;
-        worksheet.getCell('T5').value = assignedVehicle.plate;
-        worksheet.getCell('AG5').value = currentUser.codInt;
+        worksheet.getCell('D5').value = userProfile.codSds;
+        worksheet.getCell('T5').value = assignedVehicle.id;
+        worksheet.getCell('AG5').value = userProfile.codInt;
       } else { // TAB
-        worksheet.getCell('C5').value = `${currentUser.firstName} ${currentUser.lastName}`;
+        worksheet.getCell('C5').value = `${userProfile.firstName} ${userProfile.lastName}`;
         worksheet.getCell('Y5').value = month;
         worksheet.getCell('AD5').value = year;
-        worksheet.getCell('C6').value = currentUser.codSds;
-        worksheet.getCell('S6').value = assignedVehicle.plate;
-        worksheet.getCell('AF6').value = currentUser.codInt;
+        worksheet.getCell('C6').value = userProfile.codSds;
+        worksheet.getCell('S6').value = assignedVehicle.id;
+        worksheet.getCell('AF6').value = userProfile.codInt;
       }
 
       // Body
@@ -151,20 +211,10 @@ export default function DailyControlPage() {
       if (column) {
           const normalize = (str: string) => str ? str.toLowerCase().replace(/[^a-z0-9]/g, '') : '';
           
-          const flatInventory: { name: string, stock: number }[] = [];
-           Object.values(inventory).forEach(category => {
-              category.forEach(item => {
-                flatInventory.push({
-                  name: normalize(item.item),
-                  stock: item.lotes.reduce((sum, l) => sum + l.cantidad, 0)
-                });
-              });
-           });
-          
           for (const [itemName, row] of Object.entries(itemMapping)) {
               const normalizedItemName = normalize(itemName);
-              const inventoryItem = flatInventory.find(i => i.name === normalizedItemName);
-              const stock = inventoryItem ? inventoryItem.stock : 0;
+              const inventoryItem = allItems.find(i => normalize(i.name) === normalizedItemName);
+              const stock = inventoryItem ? inventoryItem.lotes.reduce((sum, l) => sum + l.currentQuantity, 0) : 0;
               worksheet.getCell(`${column}${row}`).value = stock;
           }
       }
@@ -204,6 +254,15 @@ export default function DailyControlPage() {
     secondary: 'border-border',
   };
   
+  if (isLoading) {
+    return (
+      <div className="flex h-full w-full items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin" />
+        <p className="ml-4 text-muted-foreground">Cargando inventario...</p>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -221,22 +280,21 @@ export default function DailyControlPage() {
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {allItems.map((item) => {
-          const totalStock = item.lotes.reduce((sum, l) => sum + l.cantidad, 0);
+          const totalStock = item.lotes.reduce((sum, l) => sum + l.currentQuantity, 0);
           const { variant, label } = getVencimientoInfo(item.lotes);
           
           return (
           <Card key={item.id} className={cn(
-              'flex flex-col',
-              totalStock <= 0 ? 'opacity-50' : 'border-l-4',
-              totalStock > 0 && variantMap[variant]
+              'flex flex-col border-l-4',
+              totalStock <= 0 ? 'border-destructive' : variantMap[variant]
           )}>
             <CardHeader>
                 <div className="flex items-start justify-between gap-2">
                     <div className="flex flex-col">
-                        <CardTitle className="text-base">{item.item}</CardTitle>
-                        <p className="text-xs text-muted-foreground pt-1">{categoryLabels[item.category]}</p>
+                        <CardTitle className="text-base">{item.name}</CardTitle>
+                        <p className="text-xs text-muted-foreground pt-1">{item.category}</p>
                     </div>
-                    <Badge variant={totalStock <= 0 ? 'outline' : variant} className="shrink-0">
+                    <Badge variant={totalStock <= 0 ? 'destructive' : variant} className="shrink-0">
                         {totalStock <= 0 ? 'FALTANTE' : label}
                     </Badge>
                 </div>

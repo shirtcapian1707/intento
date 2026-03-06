@@ -6,7 +6,6 @@ import { SidebarProvider } from '@/components/ui/sidebar';
 import { useAuth } from '@/contexts/AuthContext';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
-import { InventoryProvider } from '@/contexts/InventoryContext';
 import { Loader2 } from 'lucide-react';
 
 export default function AuthLayout({
@@ -32,7 +31,6 @@ export default function AuthLayout({
   }
 
   return (
-    <InventoryProvider>
       <SidebarProvider>
         <div className="flex min-h-screen w-full">
           <AppSidebar />
@@ -44,6 +42,7 @@ export default function AuthLayout({
           </div>
         </div>
       </SidebarProvider>
-    </InventoryProvider>
   );
 }
+
+    

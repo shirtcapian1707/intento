@@ -50,62 +50,62 @@ const RiskClassSelect = ({ value, onValueChange }: { value: string, onValueChang
 
 const FormDispositivos = ({ formData, handleInputChange, handleValueChange }: { formData: any, handleInputChange: (e: React.ChangeEvent<HTMLInputElement>) => void, handleValueChange: (field: string, value: string) => void }) => (
   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-    <div className="space-y-2"><Label htmlFor="fechaRegistro">Fecha de Registro</Label><Input id="fechaRegistro" type="date" value={formData.fechaRegistro || ''} onChange={handleInputChange} /></div>
-    <div className="space-y-2"><Label htmlFor="item">Descripción del Dispositivo</Label><Input id="item" value={formData.item || ''} onChange={handleInputChange} /></div>
-    <div className="space-y-2"><Label htmlFor="marcaDispositivo">Marca del Dispositivo</Label><Input id="marcaDispositivo" value={formData.marcaDispositivo || ''} onChange={handleInputChange} /></div>
-    <div className="space-y-2"><Label htmlFor="serie">Serie (cuando aplique)</Label><Input id="serie" value={formData.serie || ''} onChange={handleInputChange} /></div>
-    <div className="space-y-2"><Label htmlFor="presentacionComercial">Presentación Comercial</Label><Input id="presentacionComercial" value={formData.presentacionComercial || ''} onChange={handleInputChange} /></div>
-    <div className="space-y-2"><Label htmlFor="registroInvima">Registro Invima</Label><Input id="registroInvima" value={formData.registroInvima || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="fechaRegistro">Fecha de Registro</Label><Input id="fechaRegistro" name="fechaRegistro" type="date" value={formData.fechaRegistro || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="item">Descripción del Dispositivo</Label><Input id="item" name="item" value={formData.item || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="marca">Marca del Dispositivo</Label><Input id="marca" name="marca" value={formData.marca || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="serie">Serie (cuando aplique)</Label><Input id="serie" name="serie" value={formData.serie || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="presentacionComercial">Presentación Comercial</Label><Input id="presentacionComercial" name="presentacionComercial" value={formData.presentacionComercial || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="registroInvima">Registro Invima</Label><Input id="registroInvima" name="registroInvima" value={formData.registroInvima || ''} onChange={handleInputChange} /></div>
     <RiskClassSelect value={formData.claseRiesgo || ''} onValueChange={(value) => handleValueChange('claseRiesgo', value)} />
-    <div className="space-y-2"><Label htmlFor="vidaUtil">Vida Útil</Label><Input id="vidaUtil" value={formData.vidaUtil || ''} onChange={handleInputChange} /></div>
-    <div className="space-y-2"><Label htmlFor="lote">Lote</Label><Input id="lote" value={formData.lote || ''} onChange={handleInputChange} /></div>
-    <div className="space-y-2"><Label htmlFor="cantidad">Cantidad</Label><Input id="cantidad" type="number" value={formData.cantidad || ''} onChange={handleInputChange} /></div>
-    <div className="space-y-2"><Label htmlFor="vencimiento">Fecha de Vencimiento</Label><Input id="vencimiento" type="date" value={formData.vencimiento !== 'N/A' ? formData.vencimiento : ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="vidaUtil">Vida Útil</Label><Input id="vidaUtil" name="vidaUtil" value={formData.vidaUtil || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="lote">Lote</Label><Input id="lote" name="lote" value={formData.lote || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="cantidad">Cantidad</Label><Input id="cantidad" name="cantidad" type="number" value={formData.cantidad || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="vencimiento">Fecha de Vencimiento</Label><Input id="vencimiento" name="vencimiento" type="date" value={formData.vencimiento !== 'N/A' ? formData.vencimiento : ''} onChange={handleInputChange} /></div>
   </div>
 );
 
 const FormMedicamentos = ({ formData, handleInputChange }: { formData: any, handleInputChange: (e: React.ChangeEvent<HTMLInputElement>) => void }) => (
   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-    <div className="space-y-2"><Label htmlFor="fechaRegistro">Fecha de Registro</Label><Input id="fechaRegistro" type="date" value={formData.fechaRegistro || ''} onChange={handleInputChange} /></div>
-    <div className="space-y-2"><Label htmlFor="item">Nombre del Medicamento</Label><Input id="item" value={formData.item || ''} onChange={handleInputChange} /></div>
-    <div className="space-y-2"><Label htmlFor="principioActivo">Principio Activo</Label><Input id="principioActivo" value={formData.principioActivo || ''} onChange={handleInputChange} /></div>
-    <div className="space-y-2"><Label htmlFor="formaFarmaceutica">Forma Farmacéutica</Label><Input id="formaFarmaceutica" value={formData.formaFarmaceutica || ''} onChange={handleInputChange} /></div>
-    <div className="space-y-2"><Label htmlFor="concentracion">Concentración</Label><Input id="concentracion" value={formData.concentracion || ''} onChange={handleInputChange} /></div>
-    <div className="space-y-2"><Label htmlFor="lote">Lote</Label><Input id="lote" value={formData.lote || ''} onChange={handleInputChange} /></div>
-    <div className="space-y-2"><Label htmlFor="vencimiento">Fecha Vencimiento</Label><Input id="vencimiento" type="date" value={formData.vencimiento !== 'N/A' ? formData.vencimiento : ''} onChange={handleInputChange} /></div>
-    <div className="space-y-2"><Label htmlFor="unidadMedida">Unidad Medida</Label><Input id="unidadMedida" value={formData.unidadMedida || ''} onChange={handleInputChange} /></div>
-    <div className="space-y-2"><Label htmlFor="presentacionComercial">Presentación Comercial</Label><Input id="presentacionComercial" value={formData.presentacionComercial || ''} onChange={handleInputChange} /></div>
-    <div className="space-y-2"><Label htmlFor="registroInvima">Registro Invima</Label><Input id="registroInvima" value={formData.registroInvima || ''} onChange={handleInputChange} /></div>
-    <div className="space-y-2"><Label htmlFor="cantidad">Cantidad</Label><Input id="cantidad" type="number" value={formData.cantidad || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="fechaRegistro">Fecha de Registro</Label><Input id="fechaRegistro" name="fechaRegistro" type="date" value={formData.fechaRegistro || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="item">Nombre del Medicamento</Label><Input id="item" name="item" value={formData.item || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="principioActivo">Principio Activo</Label><Input id="principioActivo" name="principioActivo" value={formData.principioActivo || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="formaFarmaceutica">Forma Farmacéutica</Label><Input id="formaFarmaceutica" name="formaFarmaceutica" value={formData.formaFarmaceutica || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="concentracion">Concentración</Label><Input id="concentracion" name="concentracion" value={formData.concentracion || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="lote">Lote</Label><Input id="lote" name="lote" value={formData.lote || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="vencimiento">Fecha Vencimiento</Label><Input id="vencimiento" name="vencimiento" type="date" value={formData.vencimiento !== 'N/A' ? formData.vencimiento : ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="unitOfMeasure">Unidad Medida</Label><Input id="unitOfMeasure" name="unitOfMeasure" value={formData.unitOfMeasure || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="presentacionComercial">Presentación Comercial</Label><Input id="presentacionComercial" name="presentacionComercial" value={formData.presentacionComercial || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="registroInvima">Registro Invima</Label><Input id="registroInvima" name="registroInvima" value={formData.registroInvima || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="cantidad">Cantidad</Label><Input id="cantidad" name="cantidad" type="number" value={formData.cantidad || ''} onChange={handleInputChange} /></div>
   </div>
 );
 
 const FormVarios = ({ formData, handleInputChange, handleValueChange }: { formData: any, handleInputChange: (e: React.ChangeEvent<HTMLInputElement>) => void, handleValueChange: (field: string, value: string) => void }) => (
   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-    <div className="space-y-2"><Label htmlFor="fechaRegistro">Fecha de Registro</Label><Input id="fechaRegistro" type="date" value={formData.fechaRegistro || ''} onChange={handleInputChange} /></div>
-    <div className="space-y-2"><Label htmlFor="item">Nombre</Label><Input id="item" value={formData.item || ''} onChange={handleInputChange} /></div>
-    <div className="space-y-2"><Label htmlFor="presentacionComercial">Presentación Comercial</Label><Input id="presentacionComercial" value={formData.presentacionComercial || ''} onChange={handleInputChange} /></div>
-    <div className="space-y-2"><Label htmlFor="serie">Serie (cuando aplique)</Label><Input id="serie" value={formData.serie || ''} onChange={handleInputChange} /></div>
-    <div className="space-y-2"><Label htmlFor="registroInvima">Registro Invima</Label><Input id="registroInvima" value={formData.registroInvima || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="fechaRegistro">Fecha de Registro</Label><Input id="fechaRegistro" name="fechaRegistro" type="date" value={formData.fechaRegistro || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="item">Nombre</Label><Input id="item" name="item" value={formData.item || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="presentacionComercial">Presentación Comercial</Label><Input id="presentacionComercial" name="presentacionComercial" value={formData.presentacionComercial || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="serie">Serie (cuando aplique)</Label><Input id="serie" name="serie" value={formData.serie || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="registroInvima">Registro Invima</Label><Input id="registroInvima" name="registroInvima" value={formData.registroInvima || ''} onChange={handleInputChange} /></div>
     <RiskClassSelect value={formData.claseRiesgo || ''} onValueChange={(value) => handleValueChange('claseRiesgo', value)} />
-    <div className="space-y-2"><Label htmlFor="lote">Lote</Label><Input id="lote" value={formData.lote || ''} onChange={handleInputChange} /></div>
-    <div className="space-y-2"><Label htmlFor="cantidad">Cantidad</Label><Input id="cantidad" type="number" value={formData.cantidad || ''} onChange={handleInputChange} /></div>
-    <div className="space-y-2"><Label htmlFor="vencimiento">Fecha de Vencimiento</Label><Input id="vencimiento" type="date" value={formData.vencimiento !== 'N/A' ? formData.vencimiento : ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="lote">Lote</Label><Input id="lote" name="lote" value={formData.lote || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="cantidad">Cantidad</Label><Input id="cantidad" name="cantidad" type="number" value={formData.cantidad || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="vencimiento">Fecha de Vencimiento</Label><Input id="vencimiento" name="vencimiento" type="date" value={formData.vencimiento !== 'N/A' ? formData.vencimiento : ''} onChange={handleInputChange} /></div>
   </div>
 );
 
 const FormReactivos = ({ formData, handleInputChange, handleValueChange }: { formData: any, handleInputChange: (e: React.ChangeEvent<HTMLInputElement>) => void, handleValueChange: (field: string, value: string) => void }) => (
   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-    <div className="space-y-2"><Label htmlFor="fechaRegistro">Fecha de Registro</Label><Input id="fechaRegistro" type="date" value={formData.fechaRegistro || ''} onChange={handleInputChange} /></div>
-    <div className="space-y-2"><Label htmlFor="item">Nombre</Label><Input id="item" value={formData.item || ''} onChange={handleInputChange} /></div>
-    <div className="space-y-2"><Label htmlFor="marca">Marca</Label><Input id="marca" value={formData.marca || ''} onChange={handleInputChange} /></div>
-    <div className="space-y-2"><Label htmlFor="presentacionComercial">Presentación Comercial</Label><Input id="presentacionComercial" value={formData.presentacionComercial || ''} onChange={handleInputChange} /></div>
-    <div className="space-y-2"><Label htmlFor="registroInvima">Registro Invima</Label><Input id="registroInvima" value={formData.registroInvima || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="fechaRegistro">Fecha de Registro</Label><Input id="fechaRegistro" name="fechaRegistro" type="date" value={formData.fechaRegistro || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="item">Nombre</Label><Input id="item" name="item" value={formData.item || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="marca">Marca</Label><Input id="marca" name="marca" value={formData.marca || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="presentacionComercial">Presentación Comercial</Label><Input id="presentacionComercial" name="presentacionComercial" value={formData.presentacionComercial || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="registroInvima">Registro Invima</Label><Input id="registroInvima" name="registroInvima" value={formData.registroInvima || ''} onChange={handleInputChange} /></div>
     <RiskClassSelect value={formData.claseRiesgo || ''} onValueChange={(value) => handleValueChange('claseRiesgo', value)} />
-    <div className="space-y-2"><Label htmlFor="vidaUtil">Vida Útil</Label><Input id="vidaUtil" value={formData.vidaUtil || ''} onChange={handleInputChange} /></div>
-    <div className="space-y-2"><Label htmlFor="lote">Lote</Label><Input id="lote" value={formData.lote || ''} onChange={handleInputChange} /></div>
-    <div className="space-y-2"><Label htmlFor="cantidad">Cantidad</Label><Input id="cantidad" type="number" value={formData.cantidad || ''} onChange={handleInputChange} /></div>
-    <div className="space-y-2"><Label htmlFor="vencimiento">Fecha de Vencimiento</Label><Input id="vencimiento" type="date" value={formData.vencimiento !== 'N/A' ? formData.vencimiento : ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="vidaUtil">Vida Útil</Label><Input id="vidaUtil" name="vidaUtil" value={formData.vidaUtil || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="lote">Lote</Label><Input id="lote" name="lote" value={formData.lote || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="cantidad">Cantidad</Label><Input id="cantidad" name="cantidad" type="number" value={formData.cantidad || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="vencimiento">Fecha de Vencimiento</Label><Input id="vencimiento" name="vencimiento" type="date" value={formData.vencimiento !== 'N/A' ? formData.vencimiento : ''} onChange={handleInputChange} /></div>
   </div>
 );
 
@@ -121,8 +121,8 @@ export function InvimaItemDialog({ isOpen, onOpenChange, category, itemToEdit, o
   if (!category) return null;
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const { id, value, type } = e.target;
-    setFormData(prev => ({ ...prev, [id]: type === 'number' ? parseInt(value) : value }));
+    const { name, value, type } = e.target;
+    setFormData(prev => ({ ...prev, [name]: type === 'number' ? parseInt(value) : value }));
   };
 
   const handleValueChange = (field: string, value: string) => {
@@ -176,3 +176,5 @@ export function InvimaItemDialog({ isOpen, onOpenChange, category, itemToEdit, o
     </Dialog>
   );
 }
+
+    

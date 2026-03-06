@@ -29,3 +29,52 @@ export interface DailySupplyUsage {
     notes?: string;
     createdAt: Timestamp;
 }
+
+export interface SupplyCategory {
+  id: string;
+  name: string;
+  description: string;
+}
+
+export interface SupplyItem {
+  id: string;
+  name: string;
+  description?: string;
+  supplyCategoryId: string;
+  unitOfMeasure: string;
+  reorderLevel?: number;
+  createdAt: Timestamp;
+  updatedAt?: Timestamp;
+  // Extra fields from dialog
+  fechaRegistro?: string;
+  marca?: string;
+  serie?: string;
+  presentacionComercial?: string;
+  registroInvima?: string;
+  claseRiesgo?: string;
+  vidaUtil?: string;
+  principioActivo?: string;
+  formaFarmaceutica?: string;
+  concentracion?: string;
+}
+
+export interface InventoryLot {
+  id: string;
+  supplyItemId: string;
+  lotNumber: string;
+  expirationDate: string; // date format
+  initialQuantity: number;
+  currentQuantity: number;
+  status: string; // 'In Stock', 'Expired', 'Removed'
+  warehouseLocation?: string;
+  createdAt: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+// UI combined type
+export interface CombinedInventoryItem extends SupplyItem {
+  lotes: InventoryLot[];
+  category: string; // This will be the category NAME for the UI
+}
+
+    

@@ -16,29 +16,74 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { PlusCircle, Download } from "lucide-react";
+import { PlusCircle, Download, Loader2 } from "lucide-react";
 import { InvimaItemDialog, Category } from '@/components/auxiliary/InvimaItemDialog';
-import { InventoryItem } from '@/lib/mock-data';
-import { useInventory } from '@/contexts/InventoryContext';
 import { useToast } from '@/hooks/use-toast';
 import { getVencimientoInfo } from '@/lib/status-helper';
 import { useAuth } from '@/contexts/AuthContext';
+import { useFirebase, useCollection, useMemoFirebase } from '@/firebase';
+import { collection, doc, setDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
+import type { SupplyCategory, SupplyItem, InventoryLot, CombinedInventoryItem } from '@/lib/types';
+
 
 const tabsConfig = [
-  { value: "dispositivos", label: "Dispositivos Médicos" },
-  { value: "medicamentos", label: "Medicamentos" },
-  { value: "varios", label: "Varios" },
-  { value: "reactivos", label: "Reactivos" },
+  { value: "dispositivos", label: "Dispositivos Médicos", categoryName: "Dispositivos Medicos" },
+  { value: "medicamentos", label: "Medicamentos", categoryName: "Medicamentos" },
+  { value: "varios", label: "Varios", categoryName: "Varios" },
+  { value: "reactivos", label: "Reactivos", categoryName: "Reactivos" },
 ];
 
 
 export default function InvimaPage() {
-  const { inventory, addOrUpdateItem } = useInventory();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [currentCategory, setCurrentCategory] = useState<Category | null>(null);
-  const [editingItem, setEditingItem] = useState<any | null>(null);
+  const [editingItem, setEditingItem] = useState<CombinedInventoryItem | null>(null);
+
+  const { firestore } = useFirebase();
   const { toast } = useToast();
   const { userProfile } = useAuth();
+  
+  // Fetch data from Firestore
+  const categoriesQuery = useMemoFirebase(() => firestore ? collection(firestore, 'supply_categories') : null, [firestore]);
+  const { data: categories, isLoading: isLoadingCategories } = useCollection<SupplyCategory>(categoriesQuery);
+
+  const itemsQuery = useMemoFirebase(() => firestore ? collection(firestore, 'supply_items') : null, [firestore]);
+  const { data: supplyItems, isLoading: isLoadingItems } = useCollection<SupplyItem>(itemsQuery);
+
+  const lotsQuery = useMemoFirebase(() => firestore ? collection(firestore, 'inventory_lots') : null, [firestore]);
+  const { data: inventoryLots, isLoading: isLoadingLots } = useCollection<InventoryLot>(lotsQuery);
+
+  const isLoading = isLoadingCategories || isLoadingItems || isLoadingLots;
+
+  // Combine and group data
+  const inventory = useMemo(() => {
+    const grouped: { [key: string]: CombinedInventoryItem[] } = {
+        dispositivos: [], medicamentos: [], varios: [], reactivos: []
+    };
+
+    if (isLoading || !categories || !supplyItems || !inventoryLots) {
+        return grouped;
+    }
+    
+    const categoryMap = new Map(categories.map(c => [c.id, c.name]));
+    
+    const combinedItems = supplyItems.map(item => {
+        return {
+            ...item,
+            lotes: inventoryLots.filter(lot => lot.supplyItemId === item.id),
+            category: categoryMap.get(item.supplyCategoryId) || 'Desconocido'
+        };
+    });
+
+    for (const item of combinedItems) {
+        const tabKey = tabsConfig.find(t => t.categoryName === item.category)?.value;
+        if (tabKey) {
+            grouped[tabKey].push(item);
+        }
+    }
+
+    return grouped;
+  }, [isLoading, categories, supplyItems, inventoryLots]);
 
   const handleAddClick = (category: Category) => {
     setCurrentCategory(category);
@@ -46,32 +91,100 @@ export default function InvimaPage() {
     setIsDialogOpen(true);
   };
 
-  const handleEditClick = (item: InventoryItem, category: Category) => {
+  const handleEditClick = (item: CombinedInventoryItem, category: Category) => {
     setCurrentCategory(category);
-    // Aplanamos el item para que el dialogo de edición (que espera una estructura simple) funcione
+    // The dialog expects a flattened structure, so we pass the item and merge the first lot's details for editing
     const flatItem = {
       ...item,
-      // Pasamos las propiedades del primer lote para edición simple
-      ...(item.lotes[0] || { lote: '', cantidad: 0, vencimiento: '' }),
+      // Pass the properties of the first lot for simple, single-lot editing in the dialog
+      ...(item.lotes[0] || { lotNumber: '', currentQuantity: 0, expirationDate: '' }),
+      lote: item.lotes[0]?.lotNumber,
+      cantidad: item.lotes[0]?.currentQuantity,
+      vencimiento: item.lotes[0]?.expirationDate,
     };
-    setEditingItem(flatItem);
+    setEditingItem(flatItem as any);
     setIsDialogOpen(true);
   };
 
-  const handleSaveItem = (itemData: any, category: Category, isEditing: boolean) => {
-    addOrUpdateItem(category, itemData, isEditing);
-    toast({
-      title: `Insumo ${isEditing ? 'actualizado' : 'agregado'}`,
-      description: `El stock de "${itemData.item || itemData.descripcionDispositivo}" ha sido guardado exitosamente.`,
-    });
+  const handleSaveItem = async (itemData: any, category: Category, isEditing: boolean) => {
+    if (!firestore || !categories) {
+        toast({ variant: 'destructive', title: 'Error', description: 'La base de datos no está disponible.' });
+        return;
+    }
+
+    const categoryMap = new Map(categories.map(c => [c.name.toLowerCase().replace(/ /g, ''), c.id]));
+    const categoryNameForMap = tabsConfig.find(t => t.value === category)?.categoryName.toLowerCase().replace(/ /g, '');
+    const categoryId = categoryMap.get(categoryNameForMap || '');
+
+    if (!categoryId) {
+        toast({ variant: 'destructive', title: 'Error', description: `Categoría "${category}" no encontrada.` });
+        return;
+    }
+
+    try {
+        const supplyItemId = isEditing ? itemData.id : doc(collection(firestore, 'supply_items')).id;
+        
+        // When editing, we edit the first lot. When creating, we create a new lot.
+        const lotId = isEditing && itemData.lotes?.length > 0
+            ? itemData.lotes[0].id
+            : doc(collection(firestore, 'inventory_lots')).id;
+
+        // 1. Prepare Supply Item Payload
+        const { lote, cantidad, vencimiento, lotes, category: itemCategory, ...supplyItemData } = itemData;
+        const supplyItemRef = doc(firestore, 'supply_items', supplyItemId);
+        const supplyItemPayload: Omit<SupplyItem, 'createdAt' | 'updatedAt'> & { createdAt?: any, updatedAt?: any } = {
+            ...supplyItemData,
+            id: supplyItemId,
+            name: itemData.item, // Dialog uses 'item' for the name
+            supplyCategoryId: categoryId,
+        };
+        
+        if (isEditing) {
+            supplyItemPayload.updatedAt = serverTimestamp();
+        } else {
+            supplyItemPayload.createdAt = serverTimestamp();
+            supplyItemPayload.updatedAt = serverTimestamp();
+        }
+
+        // 2. Prepare Inventory Lot Payload
+        const inventoryLotRef = doc(firestore, 'inventory_lots', lotId);
+        const inventoryLotPayload: Omit<InventoryLot, 'createdAt' | 'updatedAt'> & { createdAt?: any, updatedAt?: any } = {
+            id: lotId,
+            supplyItemId: supplyItemId,
+            lotNumber: itemData.lote,
+            expirationDate: itemData.vencimiento || 'N/A',
+            status: 'In Stock',
+            initialQuantity: isEditing ? ((itemData.lotes[0]?.initialQuantity ?? Number(itemData.cantidad)) || 0) : (Number(itemData.cantidad) || 0),
+            currentQuantity: Number(itemData.cantidad) || 0,
+        };
+        if (isEditing) {
+            inventoryLotPayload.updatedAt = serverTimestamp();
+        } else {
+            inventoryLotPayload.createdAt = serverTimestamp();
+            inventoryLotPayload.updatedAt = serverTimestamp();
+        }
+
+        // 3. Save to Firestore
+        await setDoc(supplyItemRef, supplyItemPayload, { merge: true });
+        await setDoc(inventoryLotRef, inventoryLotPayload, { merge: true });
+
+        toast({
+            title: `Insumo ${isEditing ? 'actualizado' : 'agregado'}`,
+            description: `El stock de "${itemData.item}" ha sido guardado.`,
+        });
+    } catch (error) {
+        console.error("Error saving item:", error);
+        toast({ variant: 'destructive', title: 'Error', description: 'No se pudo guardar el insumo.' });
+    }
   };
   
-  const currentUser = userProfile;
-  // TODO: Fetch assigned vehicle from Firestore
-  const assignedVehicle = { type: 'TAB', plate: 'SGH-456', id: 'TAB-1' }; // Hardcoded for now
+  const assignedVehicle = useMemo(() => ({
+      id: userProfile?.placa || '',
+      type: userProfile?.placa?.startsWith('TAM') ? 'TAM' : 'TAB'
+  }), [userProfile]);
 
   const handleExportToExcel = async () => {
-    if (!currentUser || !assignedVehicle) {
+    if (!userProfile || !assignedVehicle.id) {
       toast({
         variant: "destructive",
         title: "Error de Exportación",
@@ -82,28 +195,14 @@ export default function InvimaPage() {
 
     try {
       const response = await fetch('/templates/INVIMA.DISPOSITIVOS.MEDICOS.xlsx');
-      if (!response.ok) {
-        toast({
-            variant: "destructive",
-            title: "Plantilla no encontrada",
-            description: "Asegúrese de que el archivo 'INVIMA.DISPOSITIVOS.MEDICOS.xlsx' exista en la carpeta 'public/templates'.",
-        });
-        return;
-      }
-      const arrayBuffer = await response.arrayBuffer();
+      if (!response.ok) throw new Error('Plantilla no encontrada');
       
+      const arrayBuffer = await response.arrayBuffer();
       const workbook = new ExcelJS.Workbook();
       await workbook.xlsx.load(arrayBuffer);
       const worksheet = workbook.worksheets[0];
 
-      if (!worksheet) {
-          toast({
-              variant: "destructive",
-              title: "Hoja de cálculo no encontrada",
-              description: "El archivo de plantilla no puede ser procesado.",
-          });
-          return;
-      }
+      if (!worksheet) throw new Error("Hoja de cálculo no encontrada en la plantilla.");
 
       const parseDate = (dateStr: string) => {
         if (!dateStr || dateStr === 'N/A') return null;
@@ -114,36 +213,28 @@ export default function InvimaPage() {
       worksheet.getCell('B7').value = format(new Date(), 'MMMM', { locale: es }).toUpperCase();
       worksheet.getCell('E7').value = new Date().getFullYear();
       worksheet.getCell('H7').value = assignedVehicle.id;
-      worksheet.getCell('K7').value = currentUser.codSds;
-      worksheet.getCell('N7').value = assignedVehicle.plate;
-      worksheet.getCell('Q7').value = `${currentUser.firstName} ${currentUser.lastName}`;
-      worksheet.getCell('U7').value = currentUser.docNumber;
+      worksheet.getCell('K7').value = userProfile.codSds;
+      worksheet.getCell('N7').value = assignedVehicle.id;
+      worksheet.getCell('Q7').value = `${userProfile.firstName} ${userProfile.lastName}`;
+      worksheet.getCell('U7').value = userProfile.docNumber;
 
-      const dispositivos = inventory.dispositivos as (InventoryItem & {
-          fechaRegistro: string;
-          marcaDispositivo: string;
-          serie: string;
-          presentacionComercial: string;
-          registroInvima: string;
-          claseRiesgo: string;
-          vidaUtil: string;
-      })[];
+      const dispositivos = inventory.dispositivos || [];
       
       dispositivos.forEach((item, index) => {
           const row = 13 + (index * 2);
           const lote = item.lotes[0] || {};
           
-          worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro);
-          worksheet.getCell(`C${row}`).value = item.item;
-          worksheet.getCell(`F${row}`).value = item.marcaDispositivo;
+          worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro || '');
+          worksheet.getCell(`C${row}`).value = item.name;
+          worksheet.getCell(`F${row}`).value = item.marca;
           worksheet.getCell(`I${row}`).value = item.serie;
           worksheet.getCell(`L${row}`).value = item.presentacionComercial;
           worksheet.getCell(`O${row}`).value = item.registroInvima;
           worksheet.getCell(`Q${row}`).value = item.claseRiesgo;
           worksheet.getCell(`R${row}`).value = item.vidaUtil;
-          worksheet.getCell(`S${row}`).value = lote.lote || '';
-          worksheet.getCell(`U${row}`).value = lote.cantidad !== undefined ? Number(lote.cantidad) : null;
-          worksheet.getCell(`V${row}`).value = parseDate(lote.vencimiento);
+          worksheet.getCell(`S${row}`).value = lote.lotNumber || '';
+          worksheet.getCell(`U${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
+          worksheet.getCell(`V${row}`).value = parseDate(lote.expirationDate);
       });
 
       const buffer = await workbook.xlsx.writeBuffer();
@@ -189,12 +280,12 @@ export default function InvimaPage() {
           <TabsContent key={tab.value} value={tab.value}>
             <div className="flex justify-end mb-4 gap-2">
               {tab.value === 'dispositivos' && (
-                <Button variant="outline" onClick={handleExportToExcel}>
+                <Button variant="outline" onClick={handleExportToExcel} disabled={isLoading}>
                   <Download className="mr-2 h-4 w-4" />
                   Exportar INVIMA
                 </Button>
               )}
-              <Button onClick={() => handleAddClick(tab.value as Category)}>
+              <Button onClick={() => handleAddClick(tab.value as Category)} disabled={isLoading}>
                 <PlusCircle className="mr-2 h-4 w-4" />
                 Agregar Insumo
               </Button>
@@ -212,27 +303,41 @@ export default function InvimaPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {inventory[tab.value as keyof typeof inventory].map((supply) => {
-                    const totalStock = supply.lotes.reduce((sum, l) => sum + l.cantidad, 0);
-                    const { variant, label, date } = getVencimientoInfo(supply.lotes);
-                    
-                    return (
-                      <TableRow key={supply.id}>
-                        <TableCell className="font-medium">{supply.item}</TableCell>
-                        <TableCell>{supply.lotes.map(l => l.lote).join(', ')}</TableCell>
-                        <TableCell>{date}</TableCell>
-                        <TableCell>{totalStock}</TableCell>
-                        <TableCell>
-                          <Badge variant={totalStock <= 0 ? 'outline' : variant}>
-                            {totalStock <= 0 ? 'FALTANTE' : label}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <Button variant="ghost" size="sm" onClick={() => handleEditClick(supply, tab.value as Category)}>Editar</Button>
+                  {isLoading ? (
+                     <TableRow>
+                        <TableCell colSpan={6} className="h-24 text-center">
+                          <Loader2 className="mx-auto h-6 w-6 animate-spin" />
                         </TableCell>
                       </TableRow>
-                    );
-                  })}
+                  ) : inventory[tab.value as keyof typeof inventory].length > 0 ? (
+                    inventory[tab.value as keyof typeof inventory].map((supply) => {
+                      const totalStock = supply.lotes.reduce((sum, l) => sum + l.currentQuantity, 0);
+                      const { variant, label, date } = getVencimientoInfo(supply.lotes);
+                      
+                      return (
+                        <TableRow key={supply.id}>
+                          <TableCell className="font-medium">{supply.name}</TableCell>
+                          <TableCell>{supply.lotes.map(l => l.lotNumber).join(', ')}</TableCell>
+                          <TableCell>{date}</TableCell>
+                          <TableCell>{totalStock}</TableCell>
+                          <TableCell>
+                            <Badge variant={totalStock <= 0 ? 'outline' : variant}>
+                              {totalStock <= 0 ? 'FALTANTE' : label}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <Button variant="ghost" size="sm" onClick={() => handleEditClick(supply, tab.value as Category)}>Editar</Button>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
+                  ) : (
+                     <TableRow>
+                        <TableCell colSpan={6} className="h-24 text-center">
+                          No hay insumos en esta categoría.
+                        </TableCell>
+                      </TableRow>
+                  )}
                 </TableBody>
               </Table>
             </div>
@@ -254,3 +359,5 @@ export default function InvimaPage() {
     </div>
   );
 }
+
+    

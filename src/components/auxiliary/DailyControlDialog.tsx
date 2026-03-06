@@ -13,12 +13,12 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useState, useEffect } from 'react';
-import { InventoryItem } from '@/lib/mock-data';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { useToast } from '@/hooks/use-toast';
+import type { CombinedInventoryItem } from '@/lib/types';
 
 type ShortageDetails = {
-  loteId: string;
+  loteId: string; // DOCUMENT ID of the lot
   quantity: number;
   reason: 'gasto' | 'vencimiento';
   historyNumber: string;
@@ -27,7 +27,7 @@ type ShortageDetails = {
 type DailyControlDialogProps = {
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
-  item: InventoryItem | null;
+  item: CombinedInventoryItem | null;
   onConfirm: (details: ShortageDetails) => void;
 };
 
@@ -55,8 +55,8 @@ export function DailyControlDialog({ isOpen, onOpenChange, item, onConfirm }: Da
       toast({ variant: "destructive", title: "Error", description: "Por favor, seleccione un lote." });
       return;
     }
-    const currentLoteData = item.lotes.find(l => l.lote === selectedLote);
-    if (!currentLoteData || isNaN(numQuantity) || numQuantity <= 0 || numQuantity > currentLoteData.cantidad) {
+    const currentLoteData = item.lotes.find(l => l.id === selectedLote);
+    if (!currentLoteData || isNaN(numQuantity) || numQuantity <= 0 || numQuantity > currentLoteData.currentQuantity) {
        toast({ variant: "destructive", title: "Error", description: "La cantidad a retirar es inválida o excede el stock del lote." });
       return;
     }
@@ -71,13 +71,13 @@ export function DailyControlDialog({ isOpen, onOpenChange, item, onConfirm }: Da
     onOpenChange(false);
   }
 
-  const currentLote = item.lotes.find(l => l.lote === selectedLote);
+  const currentLote = item.lotes.find(l => l.id === selectedLote);
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Registrar Faltante: {item.item}</DialogTitle>
+          <DialogTitle>Registrar Faltante: {item.name}</DialogTitle>
           <DialogDescription>
             Seleccione el lote y el motivo de la baja del insumo. El stock se actualizará y se generará una solicitud.
           </DialogDescription>
@@ -91,8 +91,8 @@ export function DailyControlDialog({ isOpen, onOpenChange, item, onConfirm }: Da
               </SelectTrigger>
               <SelectContent>
                 {item.lotes.map(lote => (
-                  <SelectItem key={lote.lote} value={lote.lote} disabled={lote.cantidad <= 0}>
-                    {lote.lote} (Cant: {lote.cantidad}, Vence: {lote.vencimiento})
+                  <SelectItem key={lote.id} value={lote.id} disabled={lote.currentQuantity <= 0}>
+                    {lote.lotNumber} (Cant: {lote.currentQuantity}, Vence: {lote.expirationDate})
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -134,10 +134,10 @@ export function DailyControlDialog({ isOpen, onOpenChange, item, onConfirm }: Da
                     placeholder="Ej: 5"
                     value={quantity}
                     onChange={(e) => setQuantity(e.target.value)}
-                    max={currentLote?.cantidad}
+                    max={currentLote?.currentQuantity}
                     min={1}
                   />
-                  <p className="text-xs text-muted-foreground">Stock actual del lote: {currentLote?.cantidad}</p>
+                  <p className="text-xs text-muted-foreground">Stock actual del lote: {currentLote?.currentQuantity}</p>
               </div>
             </>
           )}
@@ -150,3 +150,5 @@ export function DailyControlDialog({ isOpen, onOpenChange, item, onConfirm }: Da
     </Dialog>
   );
 }
+
+    
