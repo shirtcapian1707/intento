@@ -53,7 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const { user, isUserLoading, auth } = useFirebase();
   const firestore = useFirestore();
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isProfileLoading, setProfileLoading] = useState(true);
   const router = useRouter();
   const pathname = usePathname();
 
@@ -67,62 +67,74 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const syncUserProfile = async () => {
+      // If Firebase auth is still resolving user, we don't do anything yet.
       if (isUserLoading) {
-        setIsLoading(true);
-        return;
-      }
-
-      if (!user) {
-        setUserProfile(null);
-        setIsLoading(false);
-        if (pathname !== '/') {
-            router.push('/');
-        }
-        return;
-      }
-
-      setIsLoading(true);
-      if (!firestore) {
-        setIsLoading(false);
+        setProfileLoading(true);
         return;
       }
       
-      const userDocRef = doc(firestore, 'users', user.uid);
-      const userDocSnap = await getDoc(userDocRef);
-
-      if (userDocSnap.exists()) {
-        const userProfileData = userDocSnap.data() as UserProfile;
-
-        if (userProfileData.isActive === false) {
-          alert("Su cuenta está inactiva. Por favor, contacte a un administrador.");
-          await logout();
-          setIsLoading(false);
-          return;
-        }
-
-        if (!['admin', 'auxiliary', 'driver', 'warehouse'].includes(userProfileData.role)) {
-            console.error(`Invalid role "${userProfileData.role}" found for user ${user.uid}. Logging out.`);
-            await logout();
-            setIsLoading(false);
-            return;
-        }
-
-        setUserProfile(userProfileData);
-        
-        if (pathname === '/') {
-          router.push(`/${userProfileData.role}`);
-          return; 
-        }
-
-      } else {
-        console.error("User exists in Auth, but not in Firestore. Logging out.");
-        await logout();
+      // If no user is logged in, reset everything.
+      if (!user) {
+        setUserProfile(null);
+        setProfileLoading(false);
+        return;
       }
-      setIsLoading(false);
+
+      // If we already have the profile for this user, no need to fetch again.
+      if (userProfile?.id === user.uid) {
+        setProfileLoading(false);
+        return;
+      }
+      
+      setProfileLoading(true);
+      if (!firestore) {
+        setProfileLoading(false);
+        return;
+      }
+
+      const userDocRef = doc(firestore, 'users', user.uid);
+      try {
+        const userDocSnap = await getDoc(userDocRef);
+
+        if (userDocSnap.exists()) {
+          const userProfileData = userDocSnap.data() as UserProfile;
+
+          if (userProfileData.isActive === false) {
+            alert("Su cuenta está inactiva. Por favor, contacte a un administrador.");
+            await logout();
+            return;
+          }
+
+          if (!['admin', 'auxiliary', 'driver', 'warehouse'].includes(userProfileData.role)) {
+              console.error(`Invalid role "${userProfileData.role}" found for user ${user.uid}. Logging out.`);
+              await logout();
+              return;
+          }
+
+          setUserProfile(userProfileData);
+        } else {
+          console.error("User exists in Auth, but not in Firestore. Logging out.");
+          await logout();
+        }
+      } catch (error) {
+        console.error("Error fetching user profile:", error);
+        await logout();
+      } finally {
+        setProfileLoading(false);
+      }
     };
 
     syncUserProfile();
-  }, [user, isUserLoading, firestore, router, pathname, logout]);
+  }, [user, isUserLoading, firestore, logout, userProfile]);
+
+  // This separate effect handles redirection after the user and profile are loaded.
+  useEffect(() => {
+    if (!isProfileLoading && user && userProfile && pathname === '/') {
+      router.replace(`/${userProfile.role}`);
+    }
+  }, [user, userProfile, isProfileLoading, pathname, router]);
+
+  const isLoading = isUserLoading || isProfileLoading;
 
   return (
     <AuthContext.Provider
