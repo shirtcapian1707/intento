@@ -15,6 +15,7 @@ import { useFirebase, useCollection, useMemoFirebase } from "@/firebase";
 import { collection, doc, updateDoc, setDoc, serverTimestamp, query, where, getDocs, limit, deleteDoc } from 'firebase/firestore';
 import type { SupplyCategory, SupplyItem, InventoryLot, CombinedInventoryItem } from '@/lib/types';
 import { tabItemRowMapping, tamItemRowMapping } from '@/lib/daily-inventory-mapping';
+import { FirestorePermissionError, errorEmitter } from '@/firebase/errors';
 
 type ShortageDetails = {
   loteId: string; // This is the Document ID of the lot
@@ -80,98 +81,159 @@ export default function DailyControlPage() {
       });
       return;
     }
-    
+
     const lotToUpdate = selectedItem.lotes.find(l => l.id === details.loteId);
 
     if (!lotToUpdate) {
-        toast({ variant: "destructive", title: "Error", description: "Lote seleccionado no encontrado."});
-        return;
+      toast({ variant: "destructive", title: "Error", description: "Lote seleccionado no encontrado." });
+      return;
     }
 
     const newQuantity = lotToUpdate.currentQuantity - details.quantity;
     const lotRef = doc(firestore, 'inventory_lots', details.loteId);
-    
+
+    // Find vehicle to create supply request
+    const vehiclesRef = collection(firestore, 'vehicles');
+    const q = query(vehiclesRef, where('licensePlate', '==', userProfile.placa), limit(1));
+    let vehicleSnap;
     try {
-      // Find vehicle to create supply request
-      const vehiclesRef = collection(firestore, 'vehicles');
-      const q = query(vehiclesRef, where('licensePlate', '==', userProfile.placa), limit(1));
-      const vehicleSnap = await getDocs(q);
-      if(vehicleSnap.empty) {
-          toast({variant: "destructive", title: "Error", description: "Vehículo no encontrado para generar solicitud."});
+        vehicleSnap = await getDocs(q);
+    } catch (error) {
+        errorEmitter.emit(
+            'permission-error',
+            new FirestorePermissionError({ path: 'vehicles', operation: 'list' })
+        );
+        return;
+    }
+
+    if (vehicleSnap.empty) {
+      toast({ variant: "destructive", title: "Error", description: "Vehículo no encontrado para generar solicitud." });
+      return;
+    }
+    const vehicleId = vehicleSnap.docs[0].id;
+
+    // Create DailySupplyUsage record
+    const usageRef = doc(collection(firestore, 'daily_supply_usage'));
+    const usageData = {
+      id: usageRef.id,
+      inventoryLotId: details.loteId,
+      quantityUsed: details.quantity,
+      usageDate: new Date().toISOString().split('T')[0],
+      auxiliaryUserId: userProfile.id,
+      vehicleId: vehicleId,
+      statusIndicator: 'FALTANTE' as const,
+      notes: `Reportado por ${details.reason}. HC: ${details.historyNumber || 'N/A'}.`,
+      createdAt: serverTimestamp()
+    };
+    try {
+        await setDoc(usageRef, usageData);
+    } catch (error) {
+        errorEmitter.emit('permission-error', new FirestorePermissionError({
+            path: usageRef.path,
+            operation: 'create',
+            requestResourceData: usageData
+        }));
+        return;
+    }
+
+    // Create SupplyRequest
+    const requestRef = doc(collection(firestore, 'supply_requests'));
+    const requestData = {
+        id: requestRef.id,
+        requestedByUserId: userProfile.id,
+        vehicleId: vehicleId,
+        requestDate: serverTimestamp(),
+        status: 'Pending',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+    };
+    try {
+        await setDoc(requestRef, requestData);
+    } catch (error) {
+         errorEmitter.emit('permission-error', new FirestorePermissionError({
+            path: requestRef.path,
+            operation: 'create',
+            requestResourceData: requestData
+        }));
+        return;
+    }
+
+    // Create SupplyRequestItem
+    const requestItemRef = doc(collection(firestore, `supply_requests/${requestRef.id}/items`));
+    const requestItemData = {
+      id: requestItemRef.id,
+      supplyRequestId: requestRef.id,
+      supplyItemId: selectedItem.id,
+      requestedQuantity: details.quantity,
+      itemStatus: 'Requested',
+      createdAt: serverTimestamp()
+    };
+    try {
+        await setDoc(requestItemRef, requestItemData);
+    } catch (error) {
+        errorEmitter.emit('permission-error', new FirestorePermissionError({
+            path: requestItemRef.path,
+            operation: 'create',
+            requestResourceData: requestItemData
+        }));
+        return;
+    }
+    
+    // Now, handle the inventory update/deletion
+    if (newQuantity > 0) {
+      const lotUpdateData = {
+        currentQuantity: newQuantity,
+        updatedAt: serverTimestamp()
+      };
+      try {
+        await updateDoc(lotRef, lotUpdateData);
+      } catch (error) {
+          errorEmitter.emit('permission-error', new FirestorePermissionError({
+              path: lotRef.path,
+              operation: 'update',
+              requestResourceData: lotUpdateData
+          }));
           return;
       }
-      const vehicleId = vehicleSnap.docs[0].id;
-
-      // Create DailySupplyUsage record
-      const usageRef = doc(collection(firestore, 'daily_supply_usage'));
-      await setDoc(usageRef, {
-          id: usageRef.id,
-          inventoryLotId: details.loteId,
-          quantityUsed: details.quantity,
-          usageDate: new Date().toISOString().split('T')[0],
-          auxiliaryUserId: userProfile.id,
-          vehicleId: vehicleId,
-          statusIndicator: 'FALTANTE',
-          notes: `Reportado por ${details.reason}. HC: ${details.historyNumber || 'N/A'}.`,
-          createdAt: serverTimestamp()
+      toast({
+        title: "Stock actualizado y solicitud generada",
+        description: `Se han retirado ${details.quantity} unidad(es) de ${selectedItem.name}.`,
       });
-
-      // Create SupplyRequest
-      const requestRef = doc(collection(firestore, 'supply_requests'));
-      await setDoc(requestRef, {
-          id: requestRef.id,
-          requestedByUserId: userProfile.id,
-          vehicleId: vehicleId,
-          requestDate: serverTimestamp(),
-          status: 'Pending',
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-      });
-
-      // Create SupplyRequestItem
-      const requestItemRef = doc(collection(firestore, `supply_requests/${requestRef.id}/items`));
-      await setDoc(requestItemRef, {
-          id: requestItemRef.id,
-          supplyRequestId: requestRef.id,
-          supplyItemId: selectedItem.id,
-          requestedQuantity: details.quantity,
-          itemStatus: 'Requested',
-          createdAt: serverTimestamp()
-      });
-
-      // Now, handle the inventory update/deletion
-      if (newQuantity > 0) {
-        await updateDoc(lotRef, {
-          currentQuantity: newQuantity,
-          updatedAt: serverTimestamp()
-        });
+    } else {
+      // Quantity is 0 or less, so delete the lot.
+      try {
+        await deleteDoc(lotRef);
+      } catch(error) {
+          errorEmitter.emit('permission-error', new FirestorePermissionError({
+              path: lotRef.path,
+              operation: 'delete'
+          }));
+          return;
+      }
+      
+      const wasLastLot = selectedItem.lotes.length === 1;
+      if (wasLastLot) {
+        // This was the last lot, so delete the parent supply item as well.
+        const itemRef = doc(firestore, 'supply_items', selectedItem.id);
+        try {
+            await deleteDoc(itemRef);
+        } catch(error) {
+            errorEmitter.emit('permission-error', new FirestorePermissionError({
+                path: itemRef.path,
+                operation: 'delete'
+            }));
+            return;
+        }
         toast({
-          title: "Stock actualizado y solicitud generada",
-          description: `Se han retirado ${details.quantity} unidad(es) de ${selectedItem.name}.`,
+          title: "Insumo Agotado y Eliminado",
+          description: `${selectedItem.name} ahora tiene 0 stock y ha sido eliminado de la lista.`,
         });
       } else {
-        // Quantity is 0 or less, so delete the lot.
-        await deleteDoc(lotRef);
-        
-        const wasLastLot = selectedItem.lotes.length === 1;
-        if (wasLastLot) {
-          // This was the last lot, so delete the parent supply item as well.
-          const itemRef = doc(firestore, 'supply_items', selectedItem.id);
-          await deleteDoc(itemRef);
-          toast({
-            title: "Insumo Agotado y Eliminado",
-            description: `${selectedItem.name} ahora tiene 0 stock y ha sido eliminado de la lista.`,
-          });
-        } else {
-          toast({
-            title: "Lote Agotado",
-            description: `El lote ${lotToUpdate.lotNumber} de ${selectedItem.name} ha sido agotado y eliminado.`,
-          });
-        }
+        toast({
+          title: "Lote Agotado",
+          description: `El lote ${lotToUpdate.lotNumber} de ${selectedItem.name} ha sido agotado y eliminado.`,
+        });
       }
-    } catch (error) {
-       console.error("Error confirming shortage:", error);
-       toast({ variant: "destructive", title: "Error", description: "No se pudo completar la operación."});
     }
   };
 
