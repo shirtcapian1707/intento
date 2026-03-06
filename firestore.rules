@@ -18,8 +18,12 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function getUserData(userId) {
+       return get(/databases/$(database)/documents/users/$(userId)).data;
+    }
+
     function getUserRole(userId) {
-       return get(/databases/$(database)/documents/users/$(userId)).data.role;
+       return getUserData(userId).role;
     }
     
     function isWarehouse() {
@@ -46,6 +50,10 @@ service cloud.firestore {
       return isSignedIn() && get(/databases/$(database)/documents/supply_requests/$(requestId)).data.requestedByUserId == request.auth.uid;
     }
 
+    function isAssignedToVehicleInDocId(docId) {
+      return isSignedIn() && getUserData(request.auth.uid).placa == docId.split('_')[0];
+    }
+
     // -------------------------------------------------------------------------
     // Collection-Specific Rules
     // -------------------------------------------------------------------------
@@ -63,9 +71,8 @@ service cloud.firestore {
 
     match /users/{userId} {
       allow create: if isAdmin();
-      allow get: if isOwner(userId);
-      allow update: if isOwner(userId);
-      allow list: if request.auth == null && request.query.limit == 1;
+      allow get, update: if isOwner(userId) || isAdmin();
+      allow list: if (request.auth == null && request.query.limit == 1) || isAdmin();
     }
     
     match /system_roles_admin/{userId} {
@@ -92,44 +99,55 @@ service cloud.firestore {
     }
 
     match /daily_supply_usage/{usageId} {
-      allow get, update, delete: if isOwnerOfExisting('auxiliaryUserId');
-      allow list: if isSignedIn();
       allow create: if isOwnerOfIncoming('auxiliaryUserId');
-      allow get: if isWarehouse();
+      allow get, update, delete: if isOwnerOfExisting('auxiliaryUserId');
+      allow read: if isWarehouse() || isAuxiliary();
     }
 
     match /supply_requests/{requestId} {
-      allow get, update, delete: if isOwnerOfExisting('requestedByUserId');
-      allow list: if isSignedIn();
       allow create: if isOwnerOfIncoming('requestedByUserId');
-      allow get, update: if isWarehouse();
+      allow read, update, delete: if isOwnerOfExisting('requestedByUserId') || isWarehouse();
+      allow list: if isAuxiliary() || isWarehouse();
+
       match /items/{itemId} {
         allow read, write: if isOwnerOfParentRequest(requestId) || isWarehouse();
       }
     }
     
     match /monthly_driver_inspections/{inspectionId} {
-        allow read, write: if isOwnerOfIncoming('driverId') || isOwnerOfExisting('driverId');
+        allow get: if isDriver() && isAssignedToVehicleInDocId(inspectionId);
+        allow create: if isDriver() && isOwnerOfIncoming('driverId');
+        allow update: if isDriver() && isOwnerOfExisting('driverId');
     }
     
     match /monthly_cleaning_reports/{reportId} {
-        allow read, write: if isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId');
+        allow get: if isAuxiliary() && isAssignedToVehicleInDocId(reportId);
+        allow create: if isAuxiliary() && isOwnerOfIncoming('auxiliaryId');
+        allow update: if isAuxiliary() && isOwnerOfExisting('auxiliaryId');
     }
     
     match /monthly_oxygen_reports/{reportId} {
-        allow read, write: if isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId');
+        allow get: if isAuxiliary() && isAssignedToVehicleInDocId(reportId);
+        allow create: if isAuxiliary() && isOwnerOfIncoming('auxiliaryId');
+        allow update: if isAuxiliary() && isOwnerOfExisting('auxiliaryId');
     }
     
     match /monthly_temperature_reports/{reportId} {
-        allow read, write: if isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId');
+        allow get: if isAuxiliary() && isAssignedToVehicleInDocId(reportId);
+        allow create: if isAuxiliary() && isOwnerOfIncoming('auxiliaryId');
+        allow update: if isAuxiliary() && isOwnerOfExisting('auxiliaryId');
     }
     
     match /monthly_waste_reports/{reportId} {
-        allow read, write: if isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId');
+        allow get: if isAuxiliary() && isAssignedToVehicleInDocId(reportId);
+        allow create: if isAuxiliary() && isOwnerOfIncoming('auxiliaryId');
+        allow update: if isAuxiliary() && isOwnerOfExisting('auxiliaryId');
     }
     
     match /monthly_biomedical_reports/{reportId} {
-        allow read, write: if isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId');
+        allow get: if isAuxiliary() && isAssignedToVehicleInDocId(reportId);
+        allow create: if isAuxiliary() && isOwnerOfIncoming('auxiliaryId');
+        allow update: if isAuxiliary() && isOwnerOfExisting('auxiliaryId');
     }
 
     // Colecciones obsoletas - bloquearlas para evitar escrituras accidentales.
