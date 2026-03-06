@@ -84,9 +84,9 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
   useEffect(() => {
     if (userToEdit) {
       form.reset({
-        username: userToEdit.username || '',
-        firstName: userToEdit.firstName || '',
-        lastName: userToEdit.lastName || '',
+        username: userToEdit.username.toLowerCase() || '',
+        firstName: userToEdit.firstName.toUpperCase() || '',
+        lastName: userToEdit.lastName.toUpperCase() || '',
         docType: userToEdit.docType || '',
         docNumber: userToEdit.docNumber || '',
         role: userToEdit.role,
@@ -122,6 +122,8 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
         let userId = userToEdit?.id;
         
         const lowercasedUsername = data.username.toLowerCase();
+        const uppercasedFirstName = data.firstName.toUpperCase();
+        const uppercasedLastName = data.lastName.toUpperCase();
         const email = `${lowercasedUsername}@vom.app`;
         const placaValue = data.placa === 'unassigned' ? '' : data.placa;
 
@@ -131,6 +133,8 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
             const { username, ...updateData } = data;
             const profileData: Partial<UserProfile> = {
                 ...updateData,
+                firstName: uppercasedFirstName,
+                lastName: uppercasedLastName,
                 placa: placaValue,
                 updatedAt: serverTimestamp(),
             };
@@ -146,6 +150,8 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
             const newProfileData: UserProfile = {
                 ...profileData,
                 username: lowercasedUsername,
+                firstName: uppercasedFirstName,
+                lastName: uppercasedLastName,
                 id: userId,
                 email: email,
                 placa: placaValue,
@@ -171,7 +177,7 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
 
         toast({
             title: `Usuario ${isEditing ? 'actualizado' : 'creado'}`,
-            description: `El perfil para ${data.firstName} ${data.lastName} ha sido guardado.`,
+            description: `El perfil para ${uppercasedFirstName} ${uppercasedLastName} ha sido guardado.`,
         });
 
         onOpenChange(false);
@@ -231,7 +237,7 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Nombre</FormLabel>
-                    <FormControl><Input placeholder="Juan" {...field} /></FormControl>
+                    <FormControl><Input placeholder="JUAN" {...field} /></FormControl>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -242,7 +248,7 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Apellido</FormLabel>
-                    <FormControl><Input placeholder="Perez" {...field} /></FormControl>
+                    <FormControl><Input placeholder="PEREZ" {...field} /></FormControl>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -401,3 +407,5 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
     </Dialog>
   );
 }
+
+    
