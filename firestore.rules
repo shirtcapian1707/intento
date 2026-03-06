@@ -4,101 +4,70 @@ service cloud.firestore {
 
     /**
      * Core Philosophy:
-     * This ruleset implements a Role-Based Access Control (RBAC) model. A user's role is
-     * checked directly from their user profile document. To avoid recursive errors when checking
-     * rules on the /users collection itself, the `get` rule for a single user document is made
-     * more permissive, which allows role-checking functions like `isAdmin()` to succeed,
-     * which in turn can be used to protect more sensitive operations like `list`.
+     * This ruleset implements a Role-Based Access Control (RBAC) model.
+     * Admin role is checked via a separate collection to prevent circular dependencies.
      */
 
     // -------------------------------------------------------------------------
     // Helper Functions
     // -------------------------------------------------------------------------
 
-    /**
-     * Checks if the user is authenticated.
-     */
     function isSignedIn() {
       return request.auth != null;
     }
 
     /**
-     * Checks if the user has the 'admin' role by reading their profile.
-     * This is safe because the `get /users/{userId}` rule is less restrictive.
+     * Checks if the user has the 'admin' role by checking for their UID
+     * in the `system_roles_admin` collection. This is the recommended secure pattern.
      */
     function isAdmin() {
-      return isSignedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+      return isSignedIn() && exists(/databases/$(database)/documents/system_roles_admin/$(request.auth.uid));
     }
     
-    /**
-     * Checks if the requesting user's UID matches the provided userId.
-     */
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    /**
-     * Ensures that an update or delete operation is being performed on a document
-     * that already exists. This prevents writes to non-existent paths.
-     */
     function isExistingDoc() {
       return resource != null;
     }
-
+    
     /**
-     * Checks if the user has the 'Warehouse' role by reading their profile.
+     * Helper to safely get the user's role from their profile.
+     * This function's usability depends on the `get /users/{userId}` rule.
      */
+    function getUserRole() {
+       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
     function isWarehouse() {
-      return isSignedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'warehouse';
+      return isSignedIn() && getUserRole() == 'warehouse';
     }
 
-    /**
-     * Checks if the user has the 'Auxiliary' role by reading their profile.
-     */
     function isAuxiliary() {
-      return isSignedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'auxiliary';
+      return isSignedIn() && getUserRole() == 'auxiliary';
     }
 
-    /**
-     * Checks if the user has the 'Driver' role by reading their profile.
-     */
     function isDriver() {
-      return isSignedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'driver';
+      return isSignedIn() && getUserRole() == 'driver';
     }
 
-    /**
-     * On CREATE operations, validates that an ownership field in the new data
-     * (request.resource.data) matches the authenticated user's UID.
-     */
     function isOwnerOfIncoming(fieldName) {
       return isSignedIn() && request.resource.data[fieldName] == request.auth.uid;
     }
     
-    /**
-     * On UPDATE/DELETE operations, validates that an ownership field in the existing data
-     * (resource.data) matches the authenticated user's UID.
-     */
     function isOwnerOfExisting(fieldName) {
       return isSignedIn() && resource.data[fieldName] == request.auth.uid;
     }
 
-    /**
-     * Checks if the user is the owner of the parent DailyChecklist document.
-     */
     function isOwnerOfParentChecklist(dailyChecklistId) {
       return isSignedIn() && get(/databases/$(database)/documents/daily_checklists/$(dailyChecklistId)).data.auxiliaryUserId == request.auth.uid;
     }
 
-    /**
-     * Checks if the user is the owner of the parent SupplyRequest document.
-     */
     function isOwnerOfParentRequest(requestId) {
       return isSignedIn() && get(/databases/$(database)/documents/supply_requests/$(requestId)).data.requestedByUserId == request.auth.uid;
     }
 
-    /**
-     * Checks if the user is the owner of the parent DailyVehicleInspection document.
-     */
     function isOwnerOfParentInspection(inspectionId) {
       return isSignedIn() && get(/databases/$(database)/documents/daily_vehicle_inspections/$(inspectionId)).data.driverUserId == request.auth.uid;
     }
@@ -107,9 +76,6 @@ service cloud.firestore {
     // Collection Rules
     // -------------------------------------------------------------------------
 
-    /**
-     * @description Defines system roles. Readable by all, writable only by admins.
-     */
     match /roles/{roleId} {
       allow get: if isSignedIn();
       allow list: if isSignedIn();
@@ -118,33 +84,30 @@ service cloud.firestore {
       allow delete: if isExistingDoc() && isAdmin();
     }
 
-    /**
-     * @description Stores user profiles.
-     */
     match /users/{userId} {
-      // Allow any authenticated user to read any single user profile.
-      // This is necessary for the `isAdmin()` function to work without causing a recursive loop.
-      // The app's UI should still restrict which users are shown to whom.
-      allow get: if isSignedIn();
+      // Admins can get any user. Users can get their own profile.
+      // This is needed for the getUserRole() helper to work.
+      allow get: if isSignedIn() && (isAdmin() || isOwner(userId));
       
-      // Listing is allowed for admins (for user management) or for the login page which
-      // needs to find a single user by username (limit: 1).
-      allow list: if isAdmin() || request.query.limit == 1;
+      // Admins can list all users. Login page can query for one user (unauthenticated).
+      allow list: if isAdmin() || (request.query.limit == 1 && request.auth == null);
       
-      // A new user can be created by an Admin. A user cannot create their own profile directly through rules,
-      // this is handled by the UserDialog which uses admin privileges.
+      // Only admins can create new users.
       allow create: if isAdmin();
       
-      // A user can update their own profile. An admin can update any profile.
-      allow update: if isExistingDoc() && (isOwner(userId) || isAdmin());
+      // Admins can update any user. Users can update their own profile.
+      allow update: if isExistingDoc() && (isAdmin() || isOwner(userId));
       
-      // Only an admin can delete a user.
+      // Only admins can delete users.
       allow delete: if isExistingDoc() && isAdmin();
     }
+    
+    // This collection securely grants admin privileges.
+    match /system_roles_admin/{userId} {
+        allow read: if isAdmin();
+        allow write: if isAdmin();
+    }
 
-    /**
-     * @description Stores vehicle information. Readable by all for login, writable only by admins.
-     */
     match /vehicles/{vehicleId} {
       allow get: if true;
       allow list: if true;
@@ -153,9 +116,6 @@ service cloud.firestore {
       allow delete: if isExistingDoc() && isAdmin();
     }
 
-    /**
-     * @description Stores supply categories. Readable by all, writable only by admins.
-     */
     match /supply_categories/{categoryId} {
       allow get: if isSignedIn();
       allow list: if isSignedIn();
@@ -164,9 +124,6 @@ service cloud.firestore {
       allow delete: if isExistingDoc() && isAdmin();
     }
 
-    /**
-     * @description Stores definitions of supply items. Readable by all, writable only by admins.
-     */
     match /supply_items/{itemId} {
       allow get: if isSignedIn();
       allow list: if isSignedIn();
@@ -175,9 +132,6 @@ service cloud.firestore {
       allow delete: if isExistingDoc() && isAdmin();
     }
 
-    /**
-     * @description Tracks inventory lots. Readable by relevant staff, writable only by Warehouse.
-     */
     match /inventory_lots/{lotId} {
       allow get: if isAuxiliary() || isWarehouse() || isAdmin();
       allow list: if isAuxiliary() || isWarehouse() || isAdmin();
@@ -186,9 +140,6 @@ service cloud.firestore {
       allow delete: if isExistingDoc() && (isWarehouse() || isAdmin());
     }
 
-    /**
-     * @description Records daily supply usage by Auxiliary personnel.
-     */
     match /daily_supply_usage/{usageId} {
       allow get: if isOwnerOfExisting('auxiliaryUserId') || isWarehouse() || isAdmin();
       allow list: if isSignedIn();
@@ -197,9 +148,6 @@ service cloud.firestore {
       allow delete: if isExistingDoc() && (isOwnerOfExisting('auxiliaryUserId') || isAdmin());
     }
 
-    /**
-     * @description Defines checklist templates. Readable by Auxiliaries, writable by admins.
-     */
     match /checklist_types/{checklistTypeId} {
       allow get: if isAuxiliary() || isAdmin();
       allow list: if isAuxiliary() || isAdmin();
@@ -207,9 +155,6 @@ service cloud.firestore {
       allow update: if isExistingDoc() && isAdmin();
       allow delete: if isExistingDoc() && isAdmin();
 
-      /**
-       * @description Defines questions within a checklist template.
-       */
       match /questions/{questionId} {
         allow get: if isAuxiliary() || isAdmin();
         allow list: if isAuxiliary() || isAdmin();
@@ -219,9 +164,6 @@ service cloud.firestore {
       }
     }
 
-    /**
-     * @description Instances of checklists filled out by Auxiliary personnel.
-     */
     match /daily_checklists/{dailyChecklistId} {
       allow get: if isOwnerOfExisting('auxiliaryUserId') || isAdmin();
       allow list: if isSignedIn();
@@ -229,9 +171,6 @@ service cloud.firestore {
       allow update: if isExistingDoc() && (isOwnerOfExisting('auxiliaryUserId') || isAdmin());
       allow delete: if isExistingDoc() && (isOwnerOfExisting('auxiliaryUserId') || isAdmin());
 
-      /**
-       * @description Answers for a specific daily checklist.
-       */
       match /answers/{answerId} {
         allow get: if isOwnerOfParentChecklist(dailyChecklistId) || isAdmin();
         allow list: if isOwnerOfParentChecklist(dailyChecklistId) || isAdmin();
@@ -241,9 +180,6 @@ service cloud.firestore {
       }
     }
 
-    /**
-     * @description Supply requests from Auxiliary personnel.
-     */
     match /supply_requests/{requestId} {
       allow get: if isOwnerOfExisting('requestedByUserId') || isWarehouse() || isAdmin();
       allow list: if isSignedIn();
@@ -251,9 +187,6 @@ service cloud.firestore {
       allow update: if isExistingDoc() && (isOwnerOfExisting('requestedByUserId') || isWarehouse() || isAdmin());
       allow delete: if isExistingDoc() && (isOwnerOfExisting('requestedByUserId') || isAdmin());
 
-      /**
-       * @description Items within a specific supply request.
-       */
       match /items/{itemId} {
         allow get: if isOwnerOfParentRequest(requestId) || isWarehouse() || isAdmin();
         allow list: if isOwnerOfParentRequest(requestId) || isWarehouse() || isAdmin();
@@ -263,9 +196,6 @@ service cloud.firestore {
       }
     }
 
-    /**
-     * @description Defines vehicle inspection templates. Readable by Drivers, writable by admins.
-     */
     match /inspection_types/{inspectionTypeId} {
       allow get: if isDriver() || isAdmin();
       allow list: if isDriver() || isAdmin();
@@ -273,9 +203,6 @@ service cloud.firestore {
       allow update: if isExistingDoc() && isAdmin();
       allow delete: if isExistingDoc() && isAdmin();
 
-      /**
-       * @description Defines questions within an inspection template.
-       */
       match /questions/{questionId} {
         allow get: if isDriver() || isAdmin();
         allow list: if isDriver() || isAdmin();
@@ -285,72 +212,46 @@ service cloud.firestore {
       }
     }
 
-    /**
-     * @description DEPRECATED. Instances of vehicle inspections filled out by Drivers.
-     * Replaced by monthly_driver_inspections.
-     */
     match /daily_vehicle_inspections/{inspectionId} {
       allow read, write: if false;
     }
     
-    /**
-     * @description Monthly aggregated inspection data for a vehicle.
-     */
     match /monthly_driver_inspections/{inspectionId} {
         allow read, write: if isSignedIn() && (
             (isOwnerOfIncoming('driverId') || isOwnerOfExisting('driverId')) || isAdmin()
         );
     }
     
-    /**
-     * @description Monthly aggregated cleaning reports for a vehicle.
-     */
     match /monthly_cleaning_reports/{reportId} {
         allow read, write: if isSignedIn() && (
             (isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId')) || isAdmin()
         );
     }
     
-    /**
-     * @description Monthly aggregated oxygen reports for a vehicle.
-     */
     match /monthly_oxygen_reports/{reportId} {
         allow read, write: if isSignedIn() && (
             (isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId')) || isAdmin()
         );
     }
     
-    /**
-     * @description Monthly aggregated temperature reports for a vehicle.
-     */
     match /monthly_temperature_reports/{reportId} {
         allow read, write: if isSignedIn() && (
             (isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId')) || isAdmin()
         );
     }
     
-    /**
-     * @description Monthly aggregated waste reports for a vehicle.
-     */
     match /monthly_waste_reports/{reportId} {
         allow read, write: if isSignedIn() && (
             (isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId')) || isAdmin()
         );
     }
     
-    /**
-     * @description Monthly aggregated biomedical reports for a vehicle.
-     */
     match /monthly_biomedical_reports/{reportId} {
         allow read, write: if isSignedIn() && (
             (isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId')) || isAdmin()
         );
     }
 
-
-    /**
-     * @description Stores report templates. Readable by users with applicable roles.
-     */
     match /report_templates/{templateId} {
       function getUserRoleFromProfile() {
           return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
@@ -364,5 +265,3 @@ service cloud.firestore {
 
   }
 }
-
-    
