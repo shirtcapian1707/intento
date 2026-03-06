@@ -17,9 +17,11 @@ service cloud.firestore {
     }
 
     /**
-     * Checks if the user has the 'admin' role by checking for their UID
-     * in the `system_roles_admin` collection. This is the recommended secure pattern.
-     * For this to work, a document with the user's UID must exist in that collection.
+     * Checks if the user is an admin.
+     * CRITICAL: This function does NOT look at the 'role' field in the /users/{userId} document.
+     * It ONLY checks for the existence of a document in the `system_roles_admin` collection.
+     * The document ID in that collection must be the user's UID.
+     * This is a secure pattern to prevent circular rule dependencies when listing documents.
      */
     function isAdmin() {
       return isSignedIn() && exists(/databases/$(database)/documents/system_roles_admin/$(request.auth.uid));
@@ -83,19 +85,21 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      // Admins can get any user. Users can read their own profile.
+      // READ (GET): Admin can read any user. A user can read their own profile.
       allow get: if isSignedIn() && (isAdmin() || isOwner(userId));
       
-      // Admins can list all users. The login page can query for one user (unauthenticated).
+      // READ (LIST): Only an admin can get the full list of users.
+      // The second part of the rule allows the login page (unauthenticated) to check if a username exists.
       allow list: if isAdmin() || (request.query.limit == 1 && request.auth == null);
       
-      // CREATE RULE: Only a user who passes the isAdmin() check can create a new user document.
+      // CREATE: Only an admin can create a new user document.
+      // This requires the calling user to pass the isAdmin() check.
       allow create: if isAdmin();
       
-      // Admins can update any user. Users can update their own profile.
+      // UPDATE: Admin can update any user. A user can update their own profile.
       allow update: if isExistingDoc() && (isAdmin() || isOwner(userId));
       
-      // Only admins can delete users.
+      // DELETE: Only an admin can delete users.
       allow delete: if isExistingDoc() && isAdmin();
     }
     
