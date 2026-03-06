@@ -4,7 +4,7 @@ import { useEffect, useState, useMemo } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { doc, serverTimestamp, collection, setDoc } from 'firebase/firestore';
+import { doc, serverTimestamp, collection, setDoc, deleteDoc } from 'firebase/firestore';
 import { useFirebase, useCollection, useMemoFirebase } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
 import { createUserWithEmailAndPassword } from 'firebase/auth';
@@ -28,7 +28,6 @@ import {
 } from '@/components/ui/select';
 import { UserProfile } from '@/contexts/AuthContext';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '../ui/form';
-import { setDocumentNonBlocking } from '@/firebase/non-blocking-updates';
 import { Loader2, Eye, EyeOff } from 'lucide-react';
 import type { Vehicle } from '@/lib/types';
 
@@ -135,7 +134,7 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
                 placa: placaValue,
                 updatedAt: serverTimestamp(),
             };
-            setDocumentNonBlocking(userDocRef, profileData, { merge: true });
+            await setDoc(userDocRef, profileData, { merge: true });
             
         } else {
             const userCredential = await createUserWithEmailAndPassword(auth, email, data.password);
@@ -156,6 +155,19 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
             
             await setDoc(userDocRef, newProfileData);
         }
+
+        // Manage admin role in `system_roles_admin` collection
+        if (userId) {
+            const adminRoleDocRef = doc(firestore, 'system_roles_admin', userId);
+            if (data.role === 'admin') {
+                // For new or edited admin, create/ensure the role document exists.
+                await setDoc(adminRoleDocRef, {}); // Empty doc is sufficient for `exists()` check.
+            } else if (isEditing && userToEdit.role === 'admin') {
+                // If editing and the role is changed *from* admin, remove the role doc.
+                await deleteDoc(adminRoleDocRef);
+            }
+        }
+
 
         toast({
             title: `Usuario ${isEditing ? 'actualizado' : 'creado'}`,
