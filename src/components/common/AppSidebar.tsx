@@ -20,7 +20,6 @@ import {
   HeartPulse,
   Package,
   Truck,
-  FileText,
   Thermometer,
   Trash2,
   SprayCan,
@@ -35,7 +34,6 @@ const adminNav = [
   { href: '/admin', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/admin/vehicles', label: 'Vehículos', icon: Car },
   { href: '/admin/users', label: 'Usuarios', icon: Users },
-  { href: '/admin/reports', label: 'Reportes', icon: FileText, isDisabled: false },
 ];
 
 const auxiliaryNav = [
@@ -87,7 +85,7 @@ export function AppSidebar() {
                 <SidebarMenuButton
                   isActive={pathname === item.href}
                   tooltip={item.label}
-                  disabled={item.isDisabled}
+                  disabled={(item as any).isDisabled}
                 >
                   <item.icon />
                   <span>{item.label}</span>
