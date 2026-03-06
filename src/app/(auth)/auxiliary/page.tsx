@@ -2,6 +2,7 @@
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Package, ClipboardPenLine, ArrowRight } from "lucide-react";
 import Link from "next/link";
+import { AuxiliaryOperationalSummary } from "@/components/auxiliary/AuxiliaryOperationalSummary";
 
 const quickAccess = [
   {
@@ -25,6 +26,9 @@ export default function AuxiliaryDashboard() {
         <h1 className="text-3xl font-bold font-headline">Bienvenido, Auxiliar</h1>
         <p className="text-muted-foreground">Seleccione una tarea para comenzar.</p>
       </div>
+
+      <AuxiliaryOperationalSummary />
+
       <div className="grid gap-6 md:grid-cols-2">
         {quickAccess.map((item) => (
           <Link href={item.href} key={item.title} className="group">
