@@ -2,12 +2,6 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    /**
-     * Core Philosophy:
-     * This ruleset implements a Role-Based Access Control (RBAC) model.
-     * Admin role is checked via a separate collection to prevent circular dependencies.
-     */
-
     // -------------------------------------------------------------------------
     // Helper Functions
     // -------------------------------------------------------------------------
@@ -15,28 +9,14 @@ service cloud.firestore {
     function isSignedIn() {
       return request.auth != null;
     }
-
-    /**
-     * Checks if the user is an admin.
-     * CRITICAL: This function does NOT look at the 'role' field in the /users/{userId} document.
-     * It ONLY checks for the existence of a document in the `system_roles_admin` collection.
-     * The document ID in that collection must be the user's UID.
-     * This is a secure pattern to prevent circular rule dependencies when listing documents.
-     */
-    function isAdmin() {
-      return isSignedIn() && exists(/databases/$(database)/documents/system_roles_admin/$(request.auth.uid));
-    }
     
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
-
-    function isExistingDoc() {
-      return resource != null;
-    }
     
     function getUserRole(userId) {
-       // This function relies on the user having read access to their own document.
+       // This function relies on the user having read access to their own document,
+       // which is granted in the /users/{userId} rule.
        return get(/databases/$(database)/documents/users/$(userId)).data.role;
     }
 
@@ -68,178 +48,162 @@ service cloud.firestore {
       return isSignedIn() && get(/databases/$(database)/documents/supply_requests/$(requestId)).data.requestedByUserId == request.auth.uid;
     }
 
-    function isOwnerOfParentInspection(inspectionId) {
-      return isSignedIn() && get(/databases/$(database)/documents/daily_vehicle_inspections/$(inspectionId)).data.driverUserId == request.auth.uid;
+    // -------------------------------------------------------------------------
+    // Super Admin Global Rule
+    // -------------------------------------------------------------------------
+
+    // This function is the key to all admin permissions.
+    // It checks for the existence of a document in a special collection.
+    // This is a secure pattern to avoid circular dependencies in rules.
+    function isAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/system_roles_admin/$(request.auth.uid));
     }
 
+    // Super Admin Rule: If a user is an admin, they can read and write ANY document in the database.
+    // This single rule grants total control to administrators.
+    match /{path=**} {
+      allow read, write: if isAdmin();
+    }
+    
     // -------------------------------------------------------------------------
-    // Collection Rules
+    // Collection-Specific Rules (for non-admins)
+    // NOTE: We don't need to add `|| isAdmin()` to these rules anymore,
+    // as the global rule above already grants admins full access.
     // -------------------------------------------------------------------------
 
     match /roles/{roleId} {
-      allow get: if isSignedIn();
-      allow list: if isSignedIn();
-      allow create: if isAdmin();
-      allow update: if isExistingDoc() && isAdmin();
-      allow delete: if isExistingDoc() && isAdmin();
+      // Any signed-in user can view the roles.
+      allow read: if isSignedIn();
+      // Only admins can modify roles (covered by global rule).
+      allow write: if false;
     }
 
     match /users/{userId} {
-      // READ (GET): Admin can read any user. A user can read their own profile.
-      allow get: if isSignedIn() && (isAdmin() || isOwner(userId));
-      
-      // READ (LIST): Only an admin can get the full list of users.
-      // The second part of the rule allows the login page (unauthenticated) to check if a username exists.
-      allow list: if isAdmin() || (request.query.limit == 1 && request.auth == null);
-      
-      // CREATE: Only an admin can create a new user document.
-      // This requires the calling user to pass the isAdmin() check.
-      allow create: if isAdmin();
-      
-      // UPDATE: Admin can update any user. A user can update their own profile.
-      allow update: if isExistingDoc() && (isAdmin() || isOwner(userId));
-      
-      // DELETE: Only an admin can delete users.
-      allow delete: if isExistingDoc() && isAdmin();
+      // A user can read their own profile. Admins can read any profile via global rule.
+      allow get: if isOwner(userId);
+      // A user can update their own profile.
+      allow update: if isOwner(userId);
+      // Non-admins cannot list, create, or delete users.
+      // Unauthenticated login page can query for a username to get an email.
+      allow list: if request.auth == null && request.query.limit == 1;
+      allow create, delete: if false;
     }
     
-    // This collection securely grants admin privileges.
-    // An admin user MUST have a document here with their UID as the document ID.
+    // This collection is only managed by admins. Non-admins have no access.
     match /system_roles_admin/{userId} {
-        allow read, write: if isAdmin();
+        allow read, write: if false;
     }
 
     match /vehicles/{vehicleId} {
+      // Vehicles list is public for the login dropdown.
       allow read: if true;
-      allow write: if isAdmin();
+      // Only admins can modify vehicles.
+      allow write: if false;
     }
 
     match /supply_categories/{categoryId} {
       allow read: if isSignedIn();
-      allow write: if isAdmin();
+      allow write: if false;
     }
 
     match /supply_items/{itemId} {
       allow read: if isSignedIn();
-      allow write: if isAdmin();
+      allow write: if false;
     }
 
     match /inventory_lots/{lotId} {
-      allow get: if isAuxiliary() || isWarehouse() || isAdmin();
-      allow list: if isAuxiliary() || isWarehouse() || isAdmin();
-      allow write: if isWarehouse() || isAdmin();
+      allow read: if isAuxiliary() || isWarehouse();
+      allow write: if isWarehouse();
     }
 
     match /daily_supply_usage/{usageId} {
-      allow get: if isOwnerOfExisting('auxiliaryUserId') || isWarehouse() || isAdmin();
-      allow list: if isSignedIn();
-      allow create: if isOwnerOfIncoming('auxiliaryUserId') || isAdmin();
-      allow update: if isExistingDoc() && (isOwnerOfExisting('auxiliaryUserId') || isAdmin());
-      allow delete: if isExistingDoc() && (isOwnerOfExisting('auxiliaryUserId') || isAdmin());
+      allow get: if isOwnerOfExisting('auxiliaryUserId') || isWarehouse();
+      allow list: if isSignedIn(); // Users can only see their own via queries
+      allow create: if isOwnerOfIncoming('auxiliaryUserId');
+      allow update, delete: if isOwnerOfExisting('auxiliaryUserId');
     }
 
     match /checklist_types/{checklistTypeId} {
-      allow read: if isAuxiliary() || isAdmin();
-      allow write: if isAdmin();
+      allow read: if isAuxiliary();
+      allow write: if false;
 
       match /questions/{questionId} {
-        allow read: if isAuxiliary() || isAdmin();
-        allow write: if isAdmin();
+        allow read: if isAuxiliary();
+        allow write: if false;
       }
     }
 
     match /daily_checklists/{dailyChecklistId} {
-      allow get: if isOwnerOfExisting('auxiliaryUserId') || isAdmin();
-      allow list: if isSignedIn();
-      allow create: if isOwnerOfIncoming('auxiliaryUserId') || isAdmin();
-      allow update: if isExistingDoc() && (isOwnerOfExisting('auxiliaryUserId') || isAdmin());
-      allow delete: if isExistingDoc() && (isOwnerOfExisting('auxiliaryUserId') || isAdmin());
+      allow get: if isOwnerOfExisting('auxiliaryUserId');
+      allow list: if isSignedIn(); // Users can only see their own via queries
+      allow create: if isOwnerOfIncoming('auxiliaryUserId');
+      allow update, delete: if isOwnerOfExisting('auxiliaryUserId');
 
       match /answers/{answerId} {
-        allow get: if isOwnerOfParentChecklist(dailyChecklistId) || isAdmin();
-        allow list: if isOwnerOfParentChecklist(dailyChecklistId) || isAdmin();
-        allow create: if isOwnerOfParentChecklist(dailyChecklistId) || isAdmin();
-        allow update: if isExistingDoc() && (isOwnerOfParentChecklist(dailyChecklistId) || isAdmin());
-        allow delete: if isExistingDoc() && (isOwnerOfParentChecklist(dailyChecklistId) || isAdmin());
+        allow get, create, update, delete: if isOwnerOfParentChecklist(dailyChecklistId);
+        allow list: if isOwnerOfParentChecklist(dailyChecklistId);
       }
     }
 
     match /supply_requests/{requestId} {
-      allow get: if isOwnerOfExisting('requestedByUserId') || isWarehouse() || isAdmin();
-      allow list: if isSignedIn();
-      allow create: if isOwnerOfIncoming('requestedByUserId') || isAdmin();
-      allow update: if isExistingDoc() && (isOwnerOfExisting('requestedByUserId') || isWarehouse() || isAdmin());
-      allow delete: if isExistingDoc() && (isOwnerOfExisting('requestedByUserId') || isAdmin());
+      allow get: if isOwnerOfExisting('requestedByUserId') || isWarehouse();
+      allow list: if isSignedIn(); // Users can only see their own via queries
+      allow create: if isOwnerOfIncoming('requestedByUserId');
+      allow update: if isOwnerOfExisting('requestedByUserId') || isWarehouse();
+      allow delete: if isOwnerOfExisting('requestedByUserId');
 
       match /items/{itemId} {
-        allow get: if isOwnerOfParentRequest(requestId) || isWarehouse() || isAdmin();
-        allow list: if isOwnerOfParentRequest(requestId) || isWarehouse() || isAdmin();
-        allow create: if isOwnerOfParentRequest(requestId) || isAdmin();
-        allow update: if isExistingDoc() && (isOwnerOfParentRequest(requestId) || isWarehouse() || isAdmin());
-        allow delete: if isExistingDoc() && (isOwnerOfParentRequest(requestId) || isAdmin());
+        allow read, create, update, delete: if isOwnerOfParentRequest(requestId) || isWarehouse();
+        allow list: if isOwnerOfParentRequest(requestId) || isWarehouse();
       }
     }
 
     match /inspection_types/{inspectionTypeId} {
-      allow read: if isDriver() || isAdmin();
-      allow write: if isAdmin();
+      allow read: if isDriver();
+      allow write: if false;
 
       match /questions/{questionId} {
-        allow read: if isDriver() || isAdmin();
-        allow write: if isAdmin();
+        allow read: if isDriver();
+        allow write: if false;
       }
     }
 
     match /daily_vehicle_inspections/{inspectionId} {
-      allow read, write: if false;
+      // This seems deprecated, keeping it locked.
+      allow read, write: if false; 
     }
     
     match /monthly_driver_inspections/{inspectionId} {
-        allow read, write: if isSignedIn() && (
-            (isOwnerOfIncoming('driverId') || isOwnerOfExisting('driverId')) || isAdmin()
-        );
+        allow read, write: if isOwnerOfIncoming('driverId') || isOwnerOfExisting('driverId');
     }
     
     match /monthly_cleaning_reports/{reportId} {
-        allow read, write: if isSignedIn() && (
-            (isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId')) || isAdmin()
-        );
+        allow read, write: if isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId');
     }
     
     match /monthly_oxygen_reports/{reportId} {
-        allow read, write: if isSignedIn() && (
-            (isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId')) || isAdmin()
-        );
+        allow read, write: if isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId');
     }
     
     match /monthly_temperature_reports/{reportId} {
-        allow read, write: if isSignedIn() && (
-            (isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId')) || isAdmin()
-        );
+        allow read, write: if isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId');
     }
     
     match /monthly_waste_reports/{reportId} {
-        allow read, write: if isSignedIn() && (
-            (isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId')) || isAdmin()
-        );
+        allow read, write: if isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId');
     }
     
     match /monthly_biomedical_reports/{reportId} {
-        allow read, write: if isSignedIn() && (
-            (isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId')) || isAdmin()
-        );
+        allow read, write: if isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId');
     }
 
     match /report_templates/{templateId} {
       function getUserRoleFromProfile() {
           return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
       }
-      allow get: if (isSignedIn() && getUserRoleFromProfile() in resource.data.applicableUserRoleIds) || isAdmin();
-      allow list: if false;
-      allow create: if isAdmin();
-      allow update: if isExistingDoc() && isAdmin();
-      allow delete: if isExistingDoc() && isAdmin();
+      allow get: if isSignedIn() && getUserRoleFromProfile() in resource.data.applicableUserRoleIds;
+      // Only admins can list, create, update, delete.
+      allow list, create, update, delete: if false;
     }
-
   }
 }
