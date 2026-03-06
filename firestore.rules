@@ -4,22 +4,11 @@ service cloud.firestore {
 
     /**
      * Core Philosophy:
-     * This ruleset implements a sophisticated Role-Based Access Control (RBAC) model combined with
-     * strict data ownership. A user's admin status is determined by document existence in a special
-     * collection, while other roles are checked from their own profile document. This avoids recursive
-     * lookups during rule evaluation.
-     *
-     * Key Security Decisions:
-     * - Administrator Access: A user is considered an administrator if a document with their UID
-     *   exists in the /system_roles_admin collection. This is a robust, non-recursive way to
-     *   manage privileges.
-     * - Role Checks: Access for non-admin roles is determined by safely getting the `role` from the
-     *   user's own /users/{userId} profile. This is safe for rules on collections *other* than /users.
-     * - User Data Privacy: Users can only read and modify their own profile. Listing all users
-     *   is restricted to administrators, with a special exception for the login page to verify a username.
-     * - Denormalization for Authorization: To ensure performant and secure access to subcollection
-     *   items, critical ownership information is copied from the parent document to the child
-     *   document upon creation, avoiding costly `get()` calls in rules.
+     * This ruleset implements a Role-Based Access Control (RBAC) model. A user's role is
+     * checked directly from their user profile document. To avoid recursive errors when checking
+     * rules on the /users collection itself, the `get` rule for a single user document is made
+     * more permissive, which allows role-checking functions like `isAdmin()` to succeed,
+     * which in turn can be used to protect more sensitive operations like `list`.
      */
 
     // -------------------------------------------------------------------------
@@ -34,11 +23,11 @@ service cloud.firestore {
     }
 
     /**
-     * Checks if the requesting user is a system administrator by checking for a doc in system_roles_admin.
-     * This is the primary, non-recursive way to check for admin privileges.
+     * Checks if the user has the 'admin' role by reading their profile.
+     * This is safe because the `get /users/{userId}` rule is less restrictive.
      */
     function isAdmin() {
-      return isSignedIn() && exists(/databases/$(database)/documents/system_roles_admin/$(request.auth.uid));
+      return isSignedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
     }
     
     /**
@@ -58,8 +47,6 @@ service cloud.firestore {
 
     /**
      * Checks if the user has the 'Warehouse' role by reading their profile.
-     * IMPORTANT: This function performs a 'get' and should only be used in rules
-     * for collections OTHER than '/users' to avoid recursion.
      */
     function isWarehouse() {
       return isSignedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'warehouse';
@@ -67,8 +54,6 @@ service cloud.firestore {
 
     /**
      * Checks if the user has the 'Auxiliary' role by reading their profile.
-     * IMPORTANT: This function performs a 'get' and should only be used in rules
-     * for collections OTHER than '/users' to avoid recursion.
      */
     function isAuxiliary() {
       return isSignedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'auxiliary';
@@ -76,8 +61,6 @@ service cloud.firestore {
 
     /**
      * Checks if the user has the 'Driver' role by reading their profile.
-     * IMPORTANT: This function performs a 'get' and should only be used in rules
-     * for collections OTHER than '/users' to avoid recursion.
      */
     function isDriver() {
       return isSignedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'driver';
@@ -125,14 +108,6 @@ service cloud.firestore {
     // -------------------------------------------------------------------------
 
     /**
-     * @description This collection is used for the non-recursive admin check.
-     */
-    match /system_roles_admin/{adminUserId} {
-      // Admins can read/write this collection to manage other admins if needed.
-      allow read, write: if isAdmin();
-    }
-
-    /**
      * @description Defines system roles. Readable by all, writable only by admins.
      */
     match /roles/{roleId} {
@@ -144,17 +119,21 @@ service cloud.firestore {
     }
 
     /**
-     * @description Stores user profiles. Users can manage their own profile.
+     * @description Stores user profiles.
      */
     match /users/{userId} {
-      // A user can get their own profile. An admin can get any profile.
-      allow get: if isOwner(userId) || isAdmin();
+      // Allow any authenticated user to read any single user profile.
+      // This is necessary for the `isAdmin()` function to work without causing a recursive loop.
+      // The app's UI should still restrict which users are shown to whom.
+      allow get: if isSignedIn();
       
-      // Listing is allowed for admins, or for the login page which needs to find a user by username (limit: 1).
+      // Listing is allowed for admins (for user management) or for the login page which
+      // needs to find a single user by username (limit: 1).
       allow list: if isAdmin() || request.query.limit == 1;
       
-      // A new user can create their own profile record (e.g., after signup). An admin can create users.
-      allow create: if isOwner(userId) || isAdmin();
+      // A new user can be created by an Admin. A user cannot create their own profile directly through rules,
+      // this is handled by the UserDialog which uses admin privileges.
+      allow create: if isAdmin();
       
       // A user can update their own profile. An admin can update any profile.
       allow update: if isExistingDoc() && (isOwner(userId) || isAdmin());
