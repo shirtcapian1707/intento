@@ -121,17 +121,23 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
 
     try {
         let userId = userToEdit?.id;
+        
+        // --- Data Standardization ---
         const lowercasedUsername = data.username.toLowerCase();
         const email = `${lowercasedUsername}@vom.app`;
+        const uppercasedFirstName = data.firstName.toUpperCase();
+        const uppercasedLastName = data.lastName.toUpperCase();
+        const placaValue = data.placa === 'unassigned' ? '' : data.placa;
 
         if (isEditing && userId) {
             const userDocRef = doc(firestore, 'users', userId);
             
-            // Omit username from data sent for update, as it shouldn't be changed.
             const { username, ...updateData } = data;
             const profileData: Partial<UserProfile> = {
                 ...updateData,
-                placa: data.placa === 'unassigned' ? undefined : data.placa,
+                firstName: uppercasedFirstName,
+                lastName: uppercasedLastName,
+                placa: placaValue,
                 updatedAt: serverTimestamp(),
             };
             setDocumentNonBlocking(userDocRef, profileData, { merge: true });
@@ -146,9 +152,11 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
             const newProfileData: UserProfile = {
                 ...profileData,
                 username: lowercasedUsername,
+                firstName: uppercasedFirstName,
+                lastName: uppercasedLastName,
                 id: userId,
                 email: email,
-                placa: data.placa === 'unassigned' ? undefined : data.placa,
+                placa: placaValue,
                 createdAt: serverTimestamp(),
                 updatedAt: serverTimestamp(),
             };
@@ -158,7 +166,7 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
 
         toast({
             title: `Usuario ${isEditing ? 'actualizado' : 'creado'}`,
-            description: `El perfil para ${data.firstName} ${data.lastName} ha sido guardado.`,
+            description: `El perfil para ${uppercasedFirstName} ${uppercasedLastName} ha sido guardado.`,
         });
 
         onOpenChange(false);
