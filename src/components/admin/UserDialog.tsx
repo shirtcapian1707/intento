@@ -7,7 +7,9 @@ import { z } from 'zod';
 import { doc, serverTimestamp, collection, setDoc, deleteDoc } from 'firebase/firestore';
 import { useFirebase, useCollection, useMemoFirebase } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
-import { createUserWithEmailAndPassword } from 'firebase/auth';
+import { getAuth, createUserWithEmailAndPassword } from 'firebase/auth';
+import { initializeApp, deleteApp } from 'firebase/app';
+import { firebaseConfig } from '@/firebase/config';
 
 import {
   Dialog,
@@ -141,25 +143,38 @@ export function UserDialog({ isOpen, onOpenChange, userToEdit }: UserDialogProps
             await setDoc(userDocRef, profileData, { merge: true });
             
         } else {
-            const userCredential = await createUserWithEmailAndPassword(auth, email, data.password);
-            userId = userCredential.user.uid;
+            // Create a temporary app instance to create the user without signing out the admin
+            const tempAppName = `user-creation-${Date.now()}`;
+            const tempApp = initializeApp(firebaseConfig, tempAppName);
+            const tempAuth = getAuth(tempApp);
 
-            const userDocRef = doc(firestore, 'users', userId);
+            try {
+                const userCredential = await createUserWithEmailAndPassword(tempAuth, email, data.password);
+                userId = userCredential.user.uid;
 
-            const { password, ...profileData } = data; 
-            const newProfileData: UserProfile = {
-                ...profileData,
-                username: lowercasedUsername,
-                firstName: uppercasedFirstName,
-                lastName: uppercasedLastName,
-                id: userId,
-                email: email,
-                placa: placaValue,
-                createdAt: serverTimestamp(),
-                updatedAt: serverTimestamp(),
-            };
-            
-            await setDoc(userDocRef, newProfileData);
+                const userDocRef = doc(firestore, 'users', userId);
+
+                const { password, ...profileData } = data; 
+                const newProfileData: UserProfile = {
+                    ...profileData,
+                    username: lowercasedUsername,
+                    firstName: uppercasedFirstName,
+                    lastName: uppercasedLastName,
+                    id: userId,
+                    email: email,
+                    placa: placaValue,
+                    createdAt: serverTimestamp(),
+                    updatedAt: serverTimestamp(),
+                };
+                
+                await setDoc(userDocRef, newProfileData);
+            } catch (creationError) {
+                // Re-throw to be caught by the outer catch block which shows the toast.
+                throw creationError;
+            } finally {
+                // Clean up the temporary app instance
+                await deleteApp(tempApp);
+            }
         }
 
         // Manage admin role in `system_roles_admin` collection
