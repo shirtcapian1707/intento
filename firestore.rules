@@ -12,11 +12,17 @@ service cloud.firestore {
 
     /**
      * Checks if the currently authenticated user has the 'admin' role.
-     * It does this by checking for the existence of a document with the user's UID
-     * in the `system_roles_admin` collection. This is a secure and recommended pattern.
+     * This is the master check for all administrative privileges.
      *
-     * To make a user an admin, create a document in `/system_roles_admin/{user_uid}`.
-     * The document can be empty.
+     * How it works:
+     * It securely checks for the *existence* of a document with the user's UID
+     * in the `system_roles_admin` collection. The content of the document does not matter.
+     *
+     * To make a user an admin, you MUST create a document in this collection:
+     *   Collection: /system_roles_admin
+     *   Document ID: {the_user_id_to_make_admin}
+     *
+     * This is the recommended secure pattern to avoid circular dependencies.
      */
     function isAdmin() {
       return isSignedIn() && exists(/databases/$(database)/documents/system_roles_admin/$(request.auth.uid));
@@ -26,21 +32,25 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    // Role-based helpers using the `role` field in the user's profile.
-    // These are safe to use when the rule already allows reading the user document.
+    // This helper reads the user's profile. It should only be used in rules
+    // where read access to the user's own profile is already granted,
+    // or when guarded by an isAdmin() check.
+    function getUserRole(userId) {
+       return get(/databases/$(database)/documents/users/$(userId)).data.role;
+    }
+    
     function isWarehouse() {
-      return isSignedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'warehouse';
+      return isSignedIn() && getUserRole(request.auth.uid) == 'warehouse';
     }
 
     function isAuxiliary() {
-      return isSignedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'auxiliary';
+      return isSignedIn() && getUserRole(request.auth.uid) == 'auxiliary';
     }
 
     function isDriver() {
-      return isSignedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'driver';
+      return isSignedIn() && getUserRole(request.auth.uid) == 'driver';
     }
-    
-    // Ownership helpers for incoming (create/update) and existing (read/delete) documents.
+
     function isOwnerOfIncoming(fieldName) {
       return isSignedIn() && request.resource.data[fieldName] == request.auth.uid;
     }
@@ -48,148 +58,144 @@ service cloud.firestore {
     function isOwnerOfExisting(fieldName) {
       return isSignedIn() && resource.data[fieldName] == request.auth.uid;
     }
-    
-    // Helpers to check ownership of parent documents in subcollections.
+
     function isOwnerOfParentChecklist(dailyChecklistId) {
-      return get(/databases/$(database)/documents/daily_checklists/$(dailyChecklistId)).data.auxiliaryUserId == request.auth.uid;
+      return isSignedIn() && get(/databases/$(database)/documents/daily_checklists/$(dailyChecklistId)).data.auxiliaryUserId == request.auth.uid;
     }
 
     function isOwnerOfParentRequest(requestId) {
-      return get(/databases/$(database)/documents/supply_requests/$(requestId)).data.requestedByUserId == request.auth.uid;
+      return isSignedIn() && get(/databases/$(database)/documents/supply_requests/$(requestId)).data.requestedByUserId == request.auth.uid;
+    }
+
+    function isOwnerOfParentInspection(inspectionId) {
+      return isSignedIn() && get(/databases/$(database)/documents/daily_vehicle_inspections/$(inspectionId)).data.driverUserId == request.auth.uid;
     }
 
     // -------------------------------------------------------------------------
     // Collection-Specific Rules
     // -------------------------------------------------------------------------
 
+    // /system_roles_admin/{userId}
+    // This collection securely grants admin privileges. Only other admins can manage it.
+    match /system_roles_admin/{userId} {
+        allow read, write: if isAdmin();
+    }
+
+    // GLOBAL ADMIN RULE: Admins have full access to everything.
+    // This rule is checked first. If the user is an admin, they are granted access
+    // and the more specific rules below are effectively skipped for them.
+    match /{document=**} {
+      allow read, write: if isAdmin();
+    }
+    
+    // NON-ADMIN RULES: Specific permissions for non-admin users.
+    // These rules only apply if the user is NOT an admin.
+    // -------------------------------------------------------------------------
+    
     match /roles/{roleId} {
       allow read: if isSignedIn();
-      allow write: if isAdmin(); // Only admins can modify roles
+      // Write is admin-only (covered by global rule).
     }
 
     match /users/{userId} {
-      // Admins can get any user. Users can only get their own profile.
-      allow get: if isAdmin() || isOwner(userId);
-      // Admins can list all users. Unauthenticated requests can query for a single user for login purposes.
-      allow list: if isAdmin() || (request.auth == null && request.query.limit == 1);
-      // Admins can create, update, and delete users. Users can only update their own profile.
-      allow create: if isAdmin();
-      allow update: if isAdmin() || isOwner(userId);
-      allow delete: if isAdmin();
+      // A user can get their own profile.
+      allow get: if isOwner(userId);
+      // A user can update their own profile.
+      allow update: if isOwner(userId);
+      // Allow unauthenticated query for login check.
+      allow list: if request.auth == null && request.query.limit == 1;
+      // Create/Delete/List all is admin-only.
     }
     
-    // Secure collection for granting admin privileges.
-    match /system_roles_admin/{userId} {
-      // Only admins can read or write to this collection to manage other admins.
-      allow read, write: if isAdmin();
+    match /vehicles/{vehicleId} {
+      // Publicly readable for the login page dropdown.
+      allow read: if true;
+      // Write is admin-only.
     }
 
-    match /vehicles/{vehicleId} {
-      // Public read for login dropdown.
-      allow read: if true;
-      // Only admins can modify vehicles.
-      allow write: if isAdmin();
-    }
-    
     match /supply_categories/{categoryId} {
       allow read: if isSignedIn();
-      allow write: if isAdmin();
     }
 
     match /supply_items/{itemId} {
       allow read: if isSignedIn();
-      allow write: if isAdmin();
     }
 
     match /inventory_lots/{lotId} {
-      allow read: if isAuxiliary() || isWarehouse() || isAdmin();
-      allow write: if isWarehouse() || isAdmin();
+      allow read: if isAuxiliary() || isWarehouse();
+      allow write: if isWarehouse(); // Only warehouse can change lots.
     }
 
     match /daily_supply_usage/{usageId} {
-      allow get: if isOwnerOfExisting('auxiliaryUserId') || isWarehouse() || isAdmin();
-      allow list: if isSignedIn(); // Users can only see their own via queries
-      allow create: if isOwnerOfIncoming('auxiliaryUserId') || isAdmin();
-      allow update, delete: if isOwnerOfExisting('auxiliaryUserId') || isAdmin();
+      allow get, update, delete: if isOwnerOfExisting('auxiliaryUserId');
+      allow list: if isSignedIn(); // Users query their own data.
+      allow create: if isOwnerOfIncoming('auxiliaryUserId');
+      // Broader read for warehouse.
+      allow get: if isWarehouse();
     }
 
     match /checklist_types/{checklistTypeId} {
-      allow read: if isAuxiliary() || isAdmin();
-      allow write: if isAdmin();
-
+      allow read: if isAuxiliary();
       match /questions/{questionId} {
-        allow read: if isAuxiliary() || isAdmin();
-        allow write: if isAdmin();
+        allow read: if isAuxiliary();
       }
     }
 
     match /daily_checklists/{dailyChecklistId} {
-      allow get: if isOwnerOfExisting('auxiliaryUserId') || isAdmin();
-      allow list: if isSignedIn(); // Users can only see their own via queries
-      allow create: if isOwnerOfIncoming('auxiliaryUserId') || isAdmin();
-      allow update, delete: if isOwnerOfExisting('auxiliaryUserId') || isAdmin();
-
+      allow get, update, delete: if isOwnerOfExisting('auxiliaryUserId');
+      allow list: if isSignedIn();
+      allow create: if isOwnerOfIncoming('auxiliaryUserId');
       match /answers/{answerId} {
-        allow get, create, update, delete: if isOwnerOfParentChecklist(dailyChecklistId) || isAdmin();
-        allow list: if isOwnerOfParentChecklist(dailyChecklistId) || isAdmin();
+        allow read, write: if isOwnerOfParentChecklist(dailyChecklistId);
       }
     }
 
     match /supply_requests/{requestId} {
-      allow get: if isOwnerOfExisting('requestedByUserId') || isWarehouse() || isAdmin();
-      allow list: if isSignedIn(); // Users can only see their own via queries
-      allow create: if isOwnerOfIncoming('requestedByUserId') || isAdmin();
-      allow update: if isOwnerOfExisting('requestedByUserId') || isWarehouse() || isAdmin();
-      allow delete: if isOwnerOfExisting('requestedByUserId') || isAdmin();
-
+      allow get, update, delete: if isOwnerOfExisting('requestedByUserId');
+      allow list: if isSignedIn();
+      allow create: if isOwnerOfIncoming('requestedByUserId');
+      // Warehouse can also read/update all requests.
+      allow get, update: if isWarehouse();
       match /items/{itemId} {
-        allow read, create, update, delete: if isOwnerOfParentRequest(requestId) || isWarehouse() || isAdmin();
-        allow list: if isOwnerOfParentRequest(requestId) || isWarehouse() || isAdmin();
+        allow read, write: if isOwnerOfParentRequest(requestId) || isWarehouse();
       }
     }
 
     match /inspection_types/{inspectionTypeId} {
-      allow read: if isDriver() || isAdmin();
-      allow write: if isAdmin();
-
+      allow read: if isDriver();
       match /questions/{questionId} {
-        allow read: if isDriver() || isAdmin();
-        allow write: if isAdmin();
+        allow read: if isDriver();
       }
     }
     
     match /monthly_driver_inspections/{inspectionId} {
-        allow read, write: if (isOwnerOfIncoming('driverId') || isOwnerOfExisting('driverId')) || isAdmin();
+        allow read, write: if isOwnerOfIncoming('driverId') || isOwnerOfExisting('driverId');
     }
     
     match /monthly_cleaning_reports/{reportId} {
-        allow read, write: if (isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId')) || isAdmin();
+        allow read, write: if isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId');
     }
     
     match /monthly_oxygen_reports/{reportId} {
-        allow read, write: if (isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId')) || isAdmin();
+        allow read, write: if isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId');
     }
     
     match /monthly_temperature_reports/{reportId} {
-        allow read, write: if (isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId')) || isAdmin();
+        allow read, write: if isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId');
     }
     
     match /monthly_waste_reports/{reportId} {
-        allow read, write: if (isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId')) || isAdmin();
+        allow read, write: if isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId');
     }
     
     match /monthly_biomedical_reports/{reportId} {
-        allow read, write: if (isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId')) || isAdmin();
+        allow read, write: if isOwnerOfIncoming('auxiliaryId') || isOwnerOfExisting('auxiliaryId');
     }
 
     match /report_templates/{templateId} {
-      function getUserRoleFromProfile() {
-          return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
-      }
-      allow get: if isSignedIn() && getUserRoleFromProfile() in resource.data.applicableUserRoleIds || isAdmin();
-      allow list, create, update, delete: if isAdmin();
+      allow get: if isSignedIn() && getUserRole(request.auth.uid) in resource.data.applicableUserRoleIds;
     }
-
+    
     // Deprecated collections - lock them down.
     match /daily_vehicle_inspections/{inspectionId} {
       allow read, write: if false; 
