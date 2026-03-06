@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import * as ExcelJS from 'exceljs';
 import { es } from 'date-fns/locale';
 import { format } from 'date-fns';
@@ -8,13 +8,14 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter }
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
-import { AlertCircle, Clock, Download, Save, Loader2 } from 'lucide-react';
+import { AlertCircle, Clock, Download, Loader2, Check } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { useFirestore } from '@/firebase';
 import { doc, getDoc, setDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { debounce } from '@/lib/utils';
 
 
 const TEMP_MIN = 5;
@@ -55,16 +56,17 @@ export default function TemperaturePage() {
   const { toast } = useToast();
   const { userProfile } = useAuth();
   const firestore = useFirestore();
+  const isInitialLoad = useRef(true);
 
   const [observations, setObservations] = useState('');
   const [amReading, setAmReading] = useState<Reading>({ temp: '', hum: '', time: null, tempError: false, humError: false });
   const [pmReading, setPmReading] = useState<Reading>({ temp: '', hum: '', time: null, tempError: false, humError: false });
 
   const [isLoading, setIsLoading] = useState(true);
-  const [isSaving, setIsSaving] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [isExporting, setIsExporting] = useState(false);
   
-  const today = useMemo(() => new Date(), []);
+  const today = new Date();
   const currentDay = today.getDate();
   const currentMonthId = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
   
@@ -73,6 +75,62 @@ export default function TemperaturePage() {
   const assignedVehicle = useMemo(() => ({
       id: userProfile?.placa || ''
   }), [userProfile]);
+
+  const handleAutoSave = useCallback(debounce(async (
+    currentAmReading: Reading,
+    currentPmReading: Reading,
+    currentObservations: string
+  ) => {
+    if (!firestore || !userProfile || !assignedVehicle.id) {
+      setSaveStatus('error');
+      return;
+    }
+    setSaveStatus('saving');
+    const docId = getDocId(assignedVehicle.id);
+    if (!docId) {
+        setSaveStatus('error');
+        return;
+    };
+    
+    const docRef = doc(firestore, 'monthly_temperature_reports', docId);
+    
+    try {
+        const docSnap = await getDoc(docRef);
+        const existingData = docSnap.exists() ? docSnap.data() as MonthlyTemperatureDoc : null;
+
+        const dailyEntry: DailyTemperatureEntry = { am: currentAmReading, pm: currentPmReading, observations: currentObservations, timestamp: serverTimestamp() as Timestamp };
+
+        const dataToSave: Partial<MonthlyTemperatureDoc> = {
+            id: docId,
+            vehiclePlate: assignedVehicle.id,
+            monthId: currentMonthId,
+            auxiliaryId: userProfile.id,
+            updatedAt: serverTimestamp(),
+            dailyEntries: {
+                ...(existingData?.dailyEntries || {}),
+                [currentDay]: dailyEntry
+            }
+        };
+
+        if (!existingData) {
+            dataToSave.createdAt = serverTimestamp();
+            dataToSave.headerData = {
+                responsableName: `${userProfile.firstName} ${userProfile.lastName}`,
+                responsableDocType: userProfile.docType,
+                responsableDocNumber: userProfile.docNumber,
+                responsableRole: userProfile.role,
+                vehicleId: assignedVehicle.id,
+            };
+        }
+
+        await setDoc(docRef, dataToSave, { merge: true });
+        setSaveStatus('saved');
+    } catch (error) {
+        console.error("Error auto-saving temperature data:", error);
+        setSaveStatus('error');
+    }
+  }, 2000), [firestore, userProfile, assignedVehicle, currentMonthId, currentDay]);
+
 
   useEffect(() => {
     async function fetchDailyData() {
@@ -102,7 +160,17 @@ export default function TemperaturePage() {
         setIsLoading(false);
     }
     fetchDailyData();
-  }, [firestore, assignedVehicle.id, currentDay, currentMonthId]);
+  }, [firestore, userProfile]);
+
+  useEffect(() => {
+    if (isLoading) return;
+    if (isInitialLoad.current) {
+        isInitialLoad.current = false;
+        return;
+    }
+    setSaveStatus('idle');
+    handleAutoSave(amReading, pmReading, observations);
+  }, [amReading, pmReading, observations, isLoading, handleAutoSave]);
 
 
   const handleInputChange = (period: 'am' | 'pm', field: 'temp' | 'hum', value: string) => {
@@ -124,60 +192,6 @@ export default function TemperaturePage() {
       time: new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', hour12: true }),
     }));
   };
-  
-  const handleSave = async () => {
-    if (!firestore || !userProfile || !assignedVehicle.id) {
-      toast({ variant: 'destructive', title: 'Error', description: 'Faltan datos de usuario o vehículo.' });
-      return;
-    }
-    setIsSaving(true);
-    const docId = getDocId(assignedVehicle.id);
-    if (!docId) {
-        setIsSaving(false);
-        return;
-    };
-    
-    const docRef = doc(firestore, 'monthly_temperature_reports', docId);
-    
-    try {
-        const docSnap = await getDoc(docRef);
-        const existingData = docSnap.exists() ? docSnap.data() as MonthlyTemperatureDoc : null;
-
-        const dailyEntry: DailyTemperatureEntry = { am: amReading, pm: pmReading, observations, timestamp: serverTimestamp() as Timestamp };
-
-        const dataToSave: Partial<MonthlyTemperatureDoc> = {
-            id: docId,
-            vehiclePlate: assignedVehicle.id,
-            monthId: currentMonthId,
-            auxiliaryId: userProfile.id,
-            updatedAt: serverTimestamp(),
-            dailyEntries: {
-                ...(existingData?.dailyEntries || {}),
-                [currentDay]: dailyEntry
-            }
-        };
-
-        if (!existingData) {
-            dataToSave.createdAt = serverTimestamp();
-            dataToSave.headerData = {
-                responsableName: `${userProfile.firstName} ${userProfile.lastName}`,
-                responsableDocType: userProfile.docType,
-                responsableDocNumber: userProfile.docNumber,
-                responsableRole: userProfile.role,
-                vehicleId: assignedVehicle.id,
-            };
-        }
-
-        await setDoc(docRef, dataToSave, { merge: true });
-        toast({ title: 'Datos Guardados', description: 'Los registros de temperatura y humedad del día han sido guardados.' });
-    } catch (error) {
-        console.error("Error saving temperature data:", error);
-        toast({ variant: 'destructive', title: 'Error al Guardar' });
-    } finally {
-        setIsSaving(false);
-    }
-  };
-
 
   const handleExport = async () => {
     if (!firestore || !userProfile || !assignedVehicle.id) {
@@ -341,10 +355,16 @@ export default function TemperaturePage() {
   
 
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-bold font-headline">Control de Temperatura y Humedad</h1>
-        <p className="text-muted-foreground">Realice los registros para los turnos de AM y PM.</p>
+    <div className="flex flex-col gap-6 pb-20">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+            <h1 className="text-2xl font-bold font-headline">Control de Temperatura y Humedad</h1>
+            <p className="text-muted-foreground">Realice los registros para los turnos de AM y PM. Los datos se guardan automáticamente.</p>
+        </div>
+        <Button size="lg" variant="outline" onClick={handleExport} disabled={isExporting}>
+            {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+            Exportar Reporte Mensual
+        </Button>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
@@ -362,15 +382,13 @@ export default function TemperaturePage() {
         </CardContent>
       </Card>
 
-      <div className="flex justify-end mt-4 gap-4">
-        <Button size="lg" variant="outline" onClick={handleExport} disabled={isExporting}>
-            {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
-            Exportar Reporte Mensual
-        </Button>
-        <Button size="lg" onClick={handleSave} disabled={isSaving}>
-            {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
-            Guardar Controles del Día
-        </Button>
+      <div className="fixed bottom-4 right-4 z-50">
+        <div className="p-3 bg-card border rounded-lg shadow-lg">
+        {saveStatus === 'saving' && <div className="flex items-center gap-2 text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /><span>Guardando...</span></div>}
+        {saveStatus === 'saved' && <div className="flex items-center gap-2 text-green-600"><Check className="h-4 w-4" /><span>Guardado</span></div>}
+        {saveStatus === 'error' && <div className="flex items-center gap-2 text-destructive"><AlertCircle className="h-4 w-4" /><span>Error</span></div>}
+        {saveStatus === 'idle' && <div className="flex items-center gap-2 text-muted-foreground"><Check className="h-4 w-4" /><span>Listo</span></div>}
+        </div>
       </div>
     </div>
   );

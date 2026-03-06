@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import * as ExcelJS from 'exceljs';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
@@ -8,11 +8,12 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
-import { Download, Save, Loader2 } from 'lucide-react';
+import { Download, Loader2, Check, AlertCircle } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { useFirestore } from '@/firebase';
 import { doc, getDoc, setDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { debounce } from '@/lib/utils';
 
 
 const wasteCategories = {
@@ -58,12 +59,13 @@ export default function WastePage() {
   const { toast } = useToast();
   const { userProfile } = useAuth();
   const firestore = useFirestore();
+  const isInitialLoad = useRef(true);
 
   const [isLoading, setIsLoading] = useState(true);
-  const [isSaving, setIsSaving] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [isExporting, setIsExporting] = useState(false);
   
-  const today = useMemo(() => new Date(), []);
+  const today = new Date();
   const currentDay = today.getDate();
   const currentMonthId = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
   
@@ -72,6 +74,57 @@ export default function WastePage() {
   const assignedVehicle = useMemo(() => ({
       id: userProfile?.placa || ''
   }), [userProfile]);
+
+  const handleAutoSave = useCallback(debounce(async (
+    currentWasteValues: WasteValues
+  ) => {
+    if (!firestore || !userProfile || !assignedVehicle.id) {
+      setSaveStatus('error');
+      return;
+    }
+    setSaveStatus('saving');
+    const docId = getDocId(assignedVehicle.id);
+    if (!docId) {
+        setSaveStatus('error');
+        return;
+    }
+
+    const docRef = doc(firestore, 'monthly_waste_reports', docId);
+    
+    try {
+        const docSnap = await getDoc(docRef);
+        const existingData = docSnap.exists() ? docSnap.data() as MonthlyWasteDoc : null;
+        
+        const dailyEntry: DailyWasteEntry = { values: currentWasteValues, timestamp: serverTimestamp() as Timestamp };
+
+        const dataToSave: Partial<MonthlyWasteDoc> = {
+            id: docId,
+            vehiclePlate: assignedVehicle.id,
+            monthId: currentMonthId,
+            auxiliaryId: userProfile.id,
+            updatedAt: serverTimestamp(),
+            dailyEntries: {
+                ...(existingData?.dailyEntries || {}),
+                [currentDay]: dailyEntry
+            }
+        };
+
+        if (!existingData) {
+            dataToSave.createdAt = serverTimestamp();
+            dataToSave.headerData = { 
+                vehicleId: assignedVehicle.id,
+                responsableName: `${userProfile.firstName} ${userProfile.lastName}`
+            };
+        }
+        
+        await setDoc(docRef, dataToSave, { merge: true });
+        setSaveStatus('saved');
+    } catch (error) {
+        console.error("Error auto-saving waste data:", error);
+        setSaveStatus('error');
+    }
+  }, 2000), [firestore, userProfile, assignedVehicle, currentMonthId, currentDay]);
+
 
   useEffect(() => {
     async function fetchDailyData() {
@@ -99,63 +152,21 @@ export default function WastePage() {
         setIsLoading(false);
     }
     fetchDailyData();
-  }, [firestore, assignedVehicle.id, currentDay, currentMonthId]);
+  }, [firestore, userProfile]);
 
+  useEffect(() => {
+    if (isLoading) return;
+    if (isInitialLoad.current) {
+        isInitialLoad.current = false;
+        return;
+    }
+    setSaveStatus('idle');
+    handleAutoSave(wasteValues);
+  }, [wasteValues, isLoading, handleAutoSave]);
 
   const handleInputChange = (id: string, value: string) => {
     setWasteValues(prev => ({ ...prev, [id]: value }));
   };
-
-  const handleSave = async () => {
-    if (!firestore || !userProfile || !assignedVehicle.id) {
-      toast({ variant: 'destructive', title: 'Error', description: 'Faltan datos de usuario o vehículo.' });
-      return;
-    }
-    setIsSaving(true);
-    const docId = getDocId(assignedVehicle.id);
-    if (!docId) {
-        setIsSaving(false);
-        return;
-    }
-
-    const docRef = doc(firestore, 'monthly_waste_reports', docId);
-    
-    try {
-        const docSnap = await getDoc(docRef);
-        const existingData = docSnap.exists() ? docSnap.data() as MonthlyWasteDoc : null;
-        
-        const dailyEntry: DailyWasteEntry = { values: wasteValues, timestamp: serverTimestamp() as Timestamp };
-
-        const dataToSave: Partial<MonthlyWasteDoc> = {
-            id: docId,
-            vehiclePlate: assignedVehicle.id,
-            monthId: currentMonthId,
-            auxiliaryId: userProfile.id,
-            updatedAt: serverTimestamp(),
-            dailyEntries: {
-                ...(existingData?.dailyEntries || {}),
-                [currentDay]: dailyEntry
-            }
-        };
-
-        if (!existingData) {
-            dataToSave.createdAt = serverTimestamp();
-            dataToSave.headerData = { 
-                vehicleId: assignedVehicle.id,
-                responsableName: `${userProfile.firstName} ${userProfile.lastName}`
-            };
-        }
-        
-        await setDoc(docRef, dataToSave, { merge: true });
-        toast({ title: 'Datos Guardados', description: 'El registro de residuos del día ha sido guardado.' });
-    } catch (error) {
-        console.error("Error saving waste data:", error);
-        toast({ variant: 'destructive', title: 'Error al Guardar' });
-    } finally {
-        setIsSaving(false);
-    }
-  };
-
 
   const handleExport = async () => {
     if (!firestore || !userProfile || !assignedVehicle.id) {
@@ -240,11 +251,11 @@ export default function WastePage() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-6 pb-20">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold font-headline">Registro de Residuos</h1>
-          <p className="text-muted-foreground">Registre el peso en kilogramos para cada tipo de residuo generado hoy.</p>
+          <p className="text-muted-foreground">Registre el peso en KG para cada tipo de residuo. Los datos se guardan automáticamente.</p>
         </div>
          <Button onClick={handleExport} disabled={isExporting}>
             {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
@@ -278,11 +289,13 @@ export default function WastePage() {
         ))}
       </div>
       
-      <div className="flex justify-end mt-4">
-        <Button size="lg" onClick={handleSave} disabled={isSaving}>
-            {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
-            Guardar Registro del Día
-        </Button>
+      <div className="fixed bottom-4 right-4 z-50">
+        <div className="p-3 bg-card border rounded-lg shadow-lg">
+        {saveStatus === 'saving' && <div className="flex items-center gap-2 text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /><span>Guardando...</span></div>}
+        {saveStatus === 'saved' && <div className="flex items-center gap-2 text-green-600"><Check className="h-4 w-4" /><span>Guardado</span></div>}
+        {saveStatus === 'error' && <div className="flex items-center gap-2 text-destructive"><AlertCircle className="h-4 w-4" /><span>Error</span></div>}
+        {saveStatus === 'idle' && <div className="flex items-center gap-2 text-muted-foreground"><Check className="h-4 w-4" /><span>Listo</span></div>}
+        </div>
       </div>
     </div>
   );

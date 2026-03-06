@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, useEffect } from 'react';
+import { useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import * as ExcelJS from 'exceljs';
 import {
   Accordion,
@@ -17,10 +17,11 @@ import { tabChecklist, tamChecklist, Equipment, ChecklistItem as ChecklistItemTy
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useToast } from '@/hooks/use-toast';
 import { Textarea } from '@/components/ui/textarea';
-import { Download, Save, Loader2 } from 'lucide-react';
+import { Download, Loader2, Check, AlertCircle } from 'lucide-react';
 import { tabBiomedicalMapping, tamBiomedicalMapping } from '@/lib/biomedical-export-mapping';
 import { useFirestore } from '@/firebase';
 import { doc, getDoc, setDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { debounce } from '@/lib/utils';
 
 
 type ChecklistValue = 'si' | 'no';
@@ -102,27 +103,86 @@ export default function BiomedicalPage() {
     const { userProfile } = useAuth();
     const { toast } = useToast();
     const firestore = useFirestore();
+    const isInitialLoad = useRef(true);
 
     const [equipmentDetails, setEquipmentDetails] = useState<EquipmentDetailState>({});
     const [checklistValues, setChecklistValues] = useState<ChecklistValueState>({});
     const [observations, setObservations] = useState('');
     
     const [isLoading, setIsLoading] = useState(true);
-    const [isSaving, setIsSaving] = useState(false);
+    const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
     const [isExporting, setIsExporting] = useState(false);
 
-    // TODO: This should come from user's assigned vehicle in their profile
     const assignedVehicle = useMemo(() => ({
         type: userProfile?.placa?.startsWith('TAM') ? 'TAM' : 'TAB',
         plate: userProfile?.placa || '',
-        id: userProfile?.placa || '' // Assuming plate is used as ID for now
+        id: userProfile?.placa || ''
     }), [userProfile]);
 
-    const today = useMemo(() => new Date(), []);
+    const today = new Date();
     const currentDay = today.getDate();
     const currentMonthId = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
   
     const getDocId = (plate: string) => plate ? `${plate}_${currentMonthId}` : null;
+    
+    const handleAutoSave = useCallback(debounce(async (
+        currentChecklistValues: ChecklistValueState,
+        currentEquipmentDetails: EquipmentDetailState,
+        currentObservations: string
+    ) => {
+        if (!firestore || !userProfile || !assignedVehicle.plate) {
+            setSaveStatus('error');
+            return;
+        }
+        setSaveStatus('saving');
+        const docId = getDocId(assignedVehicle.plate);
+        if (!docId) {
+            setSaveStatus('error');
+            return;
+        }
+
+        const docRef = doc(firestore, 'monthly_biomedical_reports', docId);
+
+        try {
+            const docSnap = await getDoc(docRef);
+            const existingData = docSnap.exists() ? docSnap.data() as MonthlyBiomedicalDoc : null;
+            
+            const dailyEntry: DailyBiomedicalEntry = {
+                checklistValues: currentChecklistValues,
+                observations: currentObservations,
+                timestamp: serverTimestamp() as Timestamp,
+            };
+
+            const dataToSave: Partial<MonthlyBiomedicalDoc> = {
+                id: docId,
+                vehiclePlate: assignedVehicle.plate,
+                monthId: currentMonthId,
+                auxiliaryId: userProfile.id,
+                equipmentDetails: currentEquipmentDetails,
+                updatedAt: serverTimestamp(),
+                dailyEntries: {
+                    ...(existingData?.dailyEntries || {}),
+                    [currentDay]: dailyEntry
+                }
+            };
+            
+            if (!existingData) {
+                dataToSave.createdAt = serverTimestamp();
+                dataToSave.headerData = {
+                     responsable: `${userProfile.firstName} ${userProfile.lastName}`,
+                     sds: userProfile.codSds,
+                     codInt: userProfile.codInt,
+                     placas: assignedVehicle.plate,
+                }
+            }
+
+            await setDoc(docRef, dataToSave, { merge: true });
+            setSaveStatus('saved');
+        } catch (error) {
+            console.error("Error auto-saving biomedical checklist:", error);
+            setSaveStatus('error');
+        }
+    }, 2000), [firestore, userProfile, assignedVehicle, currentMonthId, currentDay]);
     
     useEffect(() => {
         async function fetchMonthlyData() {
@@ -152,7 +212,17 @@ export default function BiomedicalPage() {
             setIsLoading(false);
         }
         fetchMonthlyData();
-    }, [firestore, assignedVehicle.plate, currentDay, currentMonthId]);
+    }, [firestore, userProfile]);
+
+    useEffect(() => {
+        if (isLoading) return;
+        if (isInitialLoad.current) {
+            isInitialLoad.current = false;
+            return;
+        }
+        setSaveStatus('idle');
+        handleAutoSave(checklistValues, equipmentDetails, observations);
+    }, [checklistValues, equipmentDetails, observations, isLoading, handleAutoSave]);
 
 
     const handleDetailChange = (equipmentId: string, field: string, value: string) => {
@@ -176,64 +246,6 @@ export default function BiomedicalPage() {
     };
     
     const checklistData = assignedVehicle.type === 'TAM' ? tamChecklist : tabChecklist;
-    
-     const handleSave = async () => {
-        if (!firestore || !userProfile || !assignedVehicle.plate) {
-            toast({ variant: 'destructive', title: 'Error', description: 'Faltan datos de usuario o vehículo.' });
-            return;
-        }
-        setIsSaving(true);
-        const docId = getDocId(assignedVehicle.plate);
-        if (!docId) {
-            setIsSaving(false);
-            return;
-        }
-
-        const docRef = doc(firestore, 'monthly_biomedical_reports', docId);
-
-        try {
-            const docSnap = await getDoc(docRef);
-            const existingData = docSnap.exists() ? docSnap.data() as MonthlyBiomedicalDoc : null;
-            
-            const dailyEntry: DailyBiomedicalEntry = {
-                checklistValues,
-                observations,
-                timestamp: serverTimestamp() as Timestamp,
-            };
-
-            const dataToSave: Partial<MonthlyBiomedicalDoc> = {
-                id: docId,
-                vehiclePlate: assignedVehicle.plate,
-                monthId: currentMonthId,
-                auxiliaryId: userProfile.id,
-                equipmentDetails, // Save the latest details
-                updatedAt: serverTimestamp(),
-                dailyEntries: {
-                    ...(existingData?.dailyEntries || {}),
-                    [currentDay]: dailyEntry
-                }
-            };
-            
-            if (!existingData) {
-                dataToSave.createdAt = serverTimestamp();
-                dataToSave.headerData = { // Can be filled with more data if needed
-                     responsable: `${userProfile.firstName} ${userProfile.lastName}`,
-                     sds: userProfile.codSds,
-                     codInt: userProfile.codInt,
-                     placas: assignedVehicle.plate,
-                }
-            }
-
-
-            await setDoc(docRef, dataToSave, { merge: true });
-            toast({ title: 'Checklist Guardado', description: 'El checklist biomédico del día ha sido guardado.' });
-        } catch (error) {
-            console.error("Error saving biomedical checklist:", error);
-            toast({ variant: 'destructive', title: 'Error al Guardar', description: 'No se pudo guardar el checklist.' });
-        } finally {
-            setIsSaving(false);
-        }
-    };
 
     const handleExportBiomedical = async () => {
         if (!firestore || !userProfile || !assignedVehicle.plate) {
@@ -350,11 +362,11 @@ export default function BiomedicalPage() {
     }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-6 pb-20">
        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold font-headline">Checklist de Equipos Biomédicos (Móvil {assignedVehicle.type})</h1>
-            <p className="text-muted-foreground">Complete el checklist para cada equipo. Marque 'SI' o 'NO' para cada ítem de inspección.</p>
+            <p className="text-muted-foreground">Complete el checklist para cada equipo. Los cambios se guardan automáticamente.</p>
           </div>
           <Button onClick={handleExportBiomedical} disabled={isExporting}>
             {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
@@ -410,12 +422,13 @@ export default function BiomedicalPage() {
         </CardContent>
       </Card>
 
-
-      <div className="flex justify-end">
-        <Button size="lg" onClick={handleSave} disabled={isSaving}>
-            {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
-            Guardar Checklist del Día
-        </Button>
+      <div className="fixed bottom-4 right-4 z-50">
+        <div className="p-3 bg-card border rounded-lg shadow-lg">
+        {saveStatus === 'saving' && <div className="flex items-center gap-2 text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /><span>Guardando...</span></div>}
+        {saveStatus === 'saved' && <div className="flex items-center gap-2 text-green-600"><Check className="h-4 w-4" /><span>Guardado</span></div>}
+        {saveStatus === 'error' && <div className="flex items-center gap-2 text-destructive"><AlertCircle className="h-4 w-4" /><span>Error</span></div>}
+        {saveStatus === 'idle' && <div className="flex items-center gap-2 text-muted-foreground"><Check className="h-4 w-4" /><span>Listo</span></div>}
+        </div>
       </div>
     </div>
   );

@@ -1,24 +1,25 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import * as ExcelJS from 'exceljs';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Download, Upload, Save, Loader2 } from 'lucide-react';
+import { Download, Upload, Loader2, Check, AlertCircle } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { inspectionSections } from '@/lib/driver-inspection-data';
-import { headerMapping, dayColumns, itemRowMapping, observationsMapping, signaturesMapping } from '@/lib/driver-inspection-mapping';
+import { headerMapping, dayColumns, itemRowMapping } from '@/lib/driver-inspection-mapping';
 import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { useFirestore } from '@/firebase';
 import { doc, getDoc, setDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { debounce } from '@/lib/utils';
 
 
 type Status = 'VIGENTE' | 'NO VIGENTE' | null;
@@ -113,6 +114,7 @@ export default function InspectionPage() {
   const { toast } = useToast();
   const { userProfile } = useAuth();
   const firestore = useFirestore();
+  const isInitialLoad = useRef(true);
 
   const [headerData, setHeaderData] = useState<HeaderData>({
     placa: '', marca: '', linea: '', modelo: '', cilindraje: '', servicio: '', claseVehiculo: '', combustible: '',
@@ -129,14 +131,66 @@ export default function InspectionPage() {
   const [tecnomecanicaStatus, setTecnomecanicaStatus] = useState<Status>(null);
   
   const [isLoading, setIsLoading] = useState(true);
-  const [isSaving, setIsSaving] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [isExporting, setIsExporting] = useState(false);
 
-  const today = useMemo(() => new Date(), []);
+  const today = new Date();
   const currentDay = today.getDate();
   const currentMonthId = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
 
   const getDocId = (plate: string) => plate ? `${plate}_${currentMonthId}` : null;
+
+  const handleAutoSave = useCallback(debounce(async (
+    currentHeaderData: HeaderData,
+    currentInspectionValues: InspectionValues,
+    currentKm: string,
+    currentObs: string
+  ) => {
+    if (!userProfile || !firestore || !currentHeaderData.placa) {
+      setSaveStatus('error');
+      return;
+    }
+    setSaveStatus('saving');
+    const docId = getDocId(currentHeaderData.placa);
+    if (!docId) {
+      setSaveStatus('error');
+      return;
+    }
+
+    const docRef = doc(firestore, 'monthly_driver_inspections', docId);
+
+    try {
+        const docSnap = await getDoc(docRef);
+        const existingData = docSnap.exists() ? docSnap.data() as MonthlyInspectionDoc : null;
+
+        const dataToSave: Partial<MonthlyInspectionDoc> = {
+            headerData: currentHeaderData,
+            driverId: userProfile.id,
+            vehiclePlate: currentHeaderData.placa,
+            monthId: currentMonthId,
+            updatedAt: serverTimestamp(),
+            dailyEntries: {
+                ...(existingData?.dailyEntries || {}),
+                [currentDay]: {
+                    values: currentInspectionValues,
+                    km: currentKm,
+                    observation: currentObs,
+                    timestamp: serverTimestamp() as Timestamp
+                }
+            }
+        };
+
+        if (!existingData) {
+            dataToSave.createdAt = serverTimestamp();
+        }
+
+        await setDoc(docRef, dataToSave, { merge: true });
+        setSaveStatus('saved');
+    } catch (error) {
+        console.error("Error auto-saving inspection:", error);
+        setSaveStatus('error');
+    }
+  }, 2000), [firestore, userProfile, currentMonthId, currentDay]);
 
   useEffect(() => {
     async function fetchInspectionData() {
@@ -179,7 +233,20 @@ export default function InspectionPage() {
       setIsLoading(false);
     }
     fetchInspectionData();
-  }, [firestore, userProfile, currentDay, currentMonthId]);
+  }, [firestore, userProfile]);
+
+
+  useEffect(() => {
+    if (isLoading) {
+      return;
+    }
+    if (isInitialLoad.current) {
+        isInitialLoad.current = false;
+        return;
+    }
+    setSaveStatus('idle');
+    handleAutoSave(headerData, inspectionValues, kmInicioTurno, observation);
+  }, [headerData, inspectionValues, kmInicioTurno, observation, isLoading, handleAutoSave]);
 
 
   const handleHeaderChange = (field: keyof HeaderData, value: string) => {
@@ -205,60 +272,6 @@ export default function InspectionPage() {
   useEffect(() => {
     setTecnomecanicaStatus(checkDateStatus(headerData.vencimientoTecno));
   }, [headerData.vencimientoTecno]);
-
-  const handleSaveInspection = async () => {
-    if (!userProfile || !firestore || !headerData.placa) {
-      toast({
-        variant: 'destructive',
-        title: 'Error',
-        description: 'Faltan datos de usuario o placa para guardar.',
-      });
-      return;
-    }
-    setIsSaving(true);
-    const docId = getDocId(headerData.placa);
-    if (!docId) return;
-
-    const docRef = doc(firestore, 'monthly_driver_inspections', docId);
-
-    try {
-        const docSnap = await getDoc(docRef);
-        const existingData = docSnap.exists() ? docSnap.data() as MonthlyInspectionDoc : null;
-
-        const dataToSave: Partial<MonthlyInspectionDoc> = {
-            headerData,
-            driverId: userProfile.id,
-            vehiclePlate: headerData.placa,
-            monthId: currentMonthId,
-            updatedAt: serverTimestamp(),
-            dailyEntries: {
-                ...(existingData?.dailyEntries || {}),
-                [currentDay]: {
-                    values: inspectionValues,
-                    km: kmInicioTurno,
-                    observation: observation,
-                    timestamp: serverTimestamp() as Timestamp
-                }
-            }
-        };
-
-        if (!existingData) {
-            dataToSave.createdAt = serverTimestamp();
-        }
-
-        await setDoc(docRef, dataToSave, { merge: true });
-        
-        toast({
-          title: 'Inspección Guardada',
-          description: 'La inspección del día ha sido guardada en la base de datos.',
-        });
-    } catch (error) {
-        console.error("Error saving inspection:", error);
-        toast({ variant: 'destructive', title: 'Error al Guardar', description: 'No se pudo guardar la inspección.' });
-    } finally {
-        setIsSaving(false);
-    }
-  };
 
   const handleExport = async () => {
     if (!firestore || !headerData.placa) {
@@ -317,10 +330,9 @@ export default function InspectionPage() {
           }
       }
 
-      // Fill Observations and Signatures
       const adminName = 'ADMINISTRADOR'; 
-      worksheet.getCell(signaturesMapping.conductor).value = monthlyData.headerData.nombreConductor ? `FIRMADO: ${monthlyData.headerData.nombreConductor} - ${monthlyData.headerData.identificacionConductor}`: '';
-      worksheet.getCell(signaturesMapping.administrador).value = `FIRMADO: ${adminName}`;
+      worksheet.getCell('A114').value = monthlyData.headerData.nombreConductor ? `FIRMADO: ${monthlyData.headerData.nombreConductor} - ${monthlyData.headerData.identificacionConductor}`: '';
+      worksheet.getCell('AA114').value = `FIRMADO: ${adminName}`;
 
       const buffer = await workbook.xlsx.writeBuffer();
       const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
@@ -353,7 +365,7 @@ export default function InspectionPage() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-6 pb-20">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold font-headline">Inspección Preoperacional de Vehículo</h1>
@@ -477,11 +489,13 @@ export default function InspectionPage() {
           </Card>
         </TabsContent>
       </Tabs>
-      <div className="flex justify-end mt-6">
-        <Button type="button" size="lg" onClick={handleSaveInspection} disabled={isSaving}>
-            {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
-            Enviar Inspección
-        </Button>
+      <div className="fixed bottom-4 right-4 z-50">
+        <div className="p-3 bg-card border rounded-lg shadow-lg">
+        {saveStatus === 'saving' && <div className="flex items-center gap-2 text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /><span>Guardando...</span></div>}
+        {saveStatus === 'saved' && <div className="flex items-center gap-2 text-green-600"><Check className="h-4 w-4" /><span>Guardado</span></div>}
+        {saveStatus === 'error' && <div className="flex items-center gap-2 text-destructive"><AlertCircle className="h-4 w-4" /><span>Error</span></div>}
+        {saveStatus === 'idle' && <div className="flex items-center gap-2 text-muted-foreground"><Check className="h-4 w-4" /><span>Listo</span></div>}
+        </div>
       </div>
     </div>
   );

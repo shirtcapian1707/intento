@@ -1,15 +1,15 @@
 'use client';
 
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import * as ExcelJS from 'exceljs';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
-import { Download, Save, Loader2, PlusCircle, Trash2 } from 'lucide-react';
+import { Download, Loader2, PlusCircle, Trash2, Check, AlertCircle } from 'lucide-react';
 import {
   Table,
   TableBody,
@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/table";
 import { useFirestore } from '@/firebase';
 import { doc, getDoc, setDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { debounce } from '@/lib/utils';
 
 
 interface OxygenRecord {
@@ -27,7 +28,7 @@ interface OxygenRecord {
   balaPortatil: string;
   balaCentral: string;
   observaciones: string;
-  timestamp: Timestamp;
+  timestamp: Timestamp | Date; // Allow Date for local state
   responsable: string;
 }
 
@@ -53,12 +54,13 @@ export default function OxygenPage() {
   const { toast } = useToast();
   const { userProfile } = useAuth();
   const firestore = useFirestore();
+  const isInitialLoad = useRef(true);
 
   const [isLoading, setIsLoading] = useState(true);
-  const [isSaving, setIsSaving] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [isExporting, setIsExporting] = useState(false);
   
-  const today = useMemo(() => new Date(), []);
+  const today = new Date();
   const currentDay = today.getDate();
   const currentMonthId = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
   
@@ -68,6 +70,52 @@ export default function OxygenPage() {
       type: userProfile?.placa?.startsWith('TAM') ? 'TAM' : 'BÁSICA',
       plate: userProfile?.placa || '',
   }), [userProfile]);
+
+  const handleAutoSave = useCallback(debounce(async (
+    recordsToSave: OxygenRecord[]
+  ) => {
+    if (!firestore || !userProfile || !assignedVehicle.plate) {
+      setSaveStatus('error');
+      return;
+    }
+    setSaveStatus('saving');
+    const docId = getDocId(assignedVehicle.plate);
+    if (!docId) {
+        setSaveStatus('error');
+        return;
+    }
+    const docRef = doc(firestore, 'monthly_oxygen_reports', docId);
+    
+    try {
+      const docSnap = await getDoc(docRef);
+      const existingData = docSnap.exists() ? docSnap.data() as MonthlyOxygenDoc : null;
+      
+      const firestoreRecords = recordsToSave.map(r => ({...r, timestamp: serverTimestamp()}));
+
+      const dataToSave: Partial<MonthlyOxygenDoc> = {
+        id: docId,
+        vehiclePlate: assignedVehicle.plate,
+        monthId: currentMonthId,
+        auxiliaryId: userProfile.id,
+        updatedAt: serverTimestamp(),
+        dailyEntries: {
+          ...(existingData?.dailyEntries || {}),
+          [currentDay]: firestoreRecords
+        }
+      };
+
+      if (!existingData) {
+        dataToSave.createdAt = serverTimestamp();
+        dataToSave.headerData = { vehicleType: assignedVehicle.type, vehiclePlate: assignedVehicle.plate, sds: userProfile.codSds };
+      }
+
+      await setDoc(docRef, dataToSave, { merge: true });
+      setSaveStatus('saved');
+    } catch(error) {
+      console.error("Error auto-saving oxygen records:", error);
+      setSaveStatus('error');
+    }
+  }, 2000), [firestore, userProfile, assignedVehicle, currentMonthId, currentDay]);
 
 
   useEffect(() => {
@@ -94,7 +142,19 @@ export default function OxygenPage() {
       setIsLoading(false);
     }
     fetchDailyData();
-  }, [firestore, assignedVehicle.plate, currentDay, currentMonthId]);
+  }, [firestore, userProfile]);
+
+  useEffect(() => {
+    if (isLoading) {
+      return;
+    }
+    if (isInitialLoad.current) {
+      isInitialLoad.current = false;
+      return;
+    }
+    setSaveStatus('idle');
+    handleAutoSave(todayRecords);
+  }, [todayRecords, isLoading, handleAutoSave]);
 
 
   const handleAddRecord = () => {
@@ -109,7 +169,7 @@ export default function OxygenPage() {
         balaPortatil,
         balaCentral,
         observaciones,
-        timestamp: new Date() as any, // Will be converted by Firestore
+        timestamp: new Date(),
         responsable: `${userProfile.firstName} ${userProfile.lastName}`
     };
 
@@ -117,59 +177,12 @@ export default function OxygenPage() {
     setBalaPortatil('');
     setBalaCentral('');
     setObservaciones('');
-    toast({ title: "Registro Añadido", description: "El registro se ha añadido. Guarde para confirmar." });
+    toast({ title: "Registro Añadido", description: "Guardando automáticamente..." });
   };
   
   const handleRemoveRecord = (id: string) => {
     setTodayRecords(prev => prev.filter(r => r.id !== id));
   };
-  
-  const handleSave = async () => {
-    if (!firestore || !userProfile || !assignedVehicle.plate) {
-      toast({ variant: 'destructive', title: 'Error', description: 'Faltan datos de usuario o vehículo.' });
-      return;
-    }
-    setIsSaving(true);
-    const docId = getDocId(assignedVehicle.plate);
-    if (!docId) {
-        setIsSaving(false);
-        return;
-    }
-    const docRef = doc(firestore, 'monthly_oxygen_reports', docId);
-    
-    try {
-      const docSnap = await getDoc(docRef);
-      const existingData = docSnap.exists() ? docSnap.data() as MonthlyOxygenDoc : null;
-      
-      const firestoreRecords = todayRecords.map(r => ({...r, timestamp: serverTimestamp()}));
-
-      const dataToSave: Partial<MonthlyOxygenDoc> = {
-        id: docId,
-        vehiclePlate: assignedVehicle.plate,
-        monthId: currentMonthId,
-        auxiliaryId: userProfile.id,
-        updatedAt: serverTimestamp(),
-        dailyEntries: {
-          ...(existingData?.dailyEntries || {}),
-          [currentDay]: firestoreRecords
-        }
-      };
-
-      if (!existingData) {
-        dataToSave.createdAt = serverTimestamp();
-        dataToSave.headerData = { vehicleType: assignedVehicle.type, vehiclePlate: assignedVehicle.plate, sds: userProfile.codSds };
-      }
-
-      await setDoc(docRef, dataToSave, { merge: true });
-      toast({ title: 'Registros Guardados', description: 'Los registros de oxígeno del día han sido guardados.' });
-    } catch(error) {
-      console.error("Error saving oxygen records:", error);
-      toast({ variant: 'destructive', title: 'Error al Guardar' });
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
 
   const handleExport = async () => {
     if (!firestore || !userProfile || !assignedVehicle.plate) {
@@ -203,12 +216,10 @@ export default function OxygenPage() {
       await workbook.xlsx.load(arrayBuffer);
       const worksheet = workbook.worksheets[0];
 
-      // Fill header
       worksheet.getCell('C8').value = monthlyData.headerData?.vehicleType || assignedVehicle.type;
       worksheet.getCell('E8').value = monthlyData.headerData?.vehiclePlate || assignedVehicle.plate;
       worksheet.getCell('G8').value = monthlyData.headerData?.sds || userProfile.codSds;
       
-      // Clear existing rows
        for (let i = worksheet.rowCount; i >= 11; i--) {
         worksheet.spliceRows(i, 1);
       }
@@ -217,11 +228,11 @@ export default function OxygenPage() {
       Object.entries(monthlyData.dailyEntries).forEach(([day, records]) => {
           records.forEach(r => allRecords.push({ ...r, day: parseInt(day) }));
       });
-      allRecords.sort((a,b) => (a.timestamp as any).toDate() - (b.timestamp as any).toDate());
+      allRecords.sort((a,b) => ((a.timestamp as any)?.toDate() || new Date(a.timestamp)).getTime() - ((b.timestamp as any)?.toDate() || new Date(b.timestamp)).getTime());
 
       allRecords.forEach((record, index) => {
           const row = 11 + index;
-          const recordDate = (record.timestamp as any)?.toDate() || new Date();
+          const recordDate = (record.timestamp as any)?.toDate() || new Date(record.timestamp);
           worksheet.getCell(`A${row}`).value = recordDate;
           worksheet.getCell(`B${row}`).value = recordDate;
           worksheet.getCell(`C${row}`).value = Number(record.balaCentral);
@@ -264,7 +275,7 @@ export default function OxygenPage() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-6 pb-20">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold font-headline">Control de Oxígeno</h1>
@@ -279,6 +290,7 @@ export default function OxygenPage() {
       <Card>
         <CardHeader>
           <CardTitle>Añadir Nuevo Registro para Hoy</CardTitle>
+          <CardDescription>Los registros se guardan automáticamente al añadirlos.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -308,7 +320,7 @@ export default function OxygenPage() {
           <Card>
               <CardHeader>
                   <CardTitle>Registros de Hoy</CardTitle>
-                  <CardDescription>{`Hay ${todayRecords.length} registro(s) para hoy. Presione 'Guardar' para confirmarlos.`}</CardDescription>
+                  <CardDescription>{`Hay ${todayRecords.length} registro(s) para hoy.`}</CardDescription>
               </CardHeader>
               <CardContent>
                   <div className="border rounded-lg">
@@ -325,7 +337,7 @@ export default function OxygenPage() {
                           <TableBody>
                               {todayRecords.map((record) => (
                                   <TableRow key={record.id}>
-                                      <TableCell>{new Date(record.timestamp as any).toLocaleTimeString()}</TableCell>
+                                      <TableCell>{new Date(record.timestamp).toLocaleTimeString()}</TableCell>
                                       <TableCell>{record.balaCentral}</TableCell>
                                       <TableCell>{record.balaPortatil}</TableCell>
                                       <TableCell>{record.observaciones || '-'}</TableCell>
@@ -343,11 +355,13 @@ export default function OxygenPage() {
           </Card>
       )}
       
-      <div className="flex justify-end mt-2">
-        <Button size="lg" onClick={handleSave} disabled={isSaving || todayRecords.length === 0}>
-           {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
-            Guardar Registros del Día
-        </Button>
+      <div className="fixed bottom-4 right-4 z-50">
+        <div className="p-3 bg-card border rounded-lg shadow-lg">
+        {saveStatus === 'saving' && <div className="flex items-center gap-2 text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /><span>Guardando...</span></div>}
+        {saveStatus === 'saved' && <div className="flex items-center gap-2 text-green-600"><Check className="h-4 w-4" /><span>Guardado</span></div>}
+        {saveStatus === 'error' && <div className="flex items-center gap-2 text-destructive"><AlertCircle className="h-4 w-4" /><span>Error</span></div>}
+        {saveStatus === 'idle' && <div className="flex items-center gap-2 text-muted-foreground"><Check className="h-4 w-4" /><span>Listo</span></div>}
+        </div>
       </div>
     </div>
   );

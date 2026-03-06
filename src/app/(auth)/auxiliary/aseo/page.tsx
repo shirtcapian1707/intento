@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import * as ExcelJS from 'exceljs';
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,9 +10,10 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
-import { Download, Save, Loader2 } from 'lucide-react';
+import { Download, Loader2, Check, AlertCircle } from 'lucide-react';
 import { useFirestore } from '@/firebase';
 import { doc, getDoc, setDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { debounce } from '@/lib/utils';
 
 const cleaningTasks = [
     { id: "parcial", label: "Desinfección parcial" },
@@ -55,14 +56,73 @@ export default function AseoPage() {
   const firestore = useFirestore();
 
   const [isLoading, setIsLoading] = useState(true);
-  const [isSaving, setIsSaving] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [isExporting, setIsExporting] = useState(false);
+  const isInitialLoad = useRef(true);
   
-  const today = useMemo(() => new Date(), []);
+  const today = new Date();
   const currentDay = today.getDate();
   const currentMonthId = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
   
   const getDocId = (plate: string) => plate ? `${plate}_${currentMonthId}` : null;
+
+  const handleAutoSave = useCallback(debounce(async (
+    currentFechaProgramada: string,
+    currentFechaEjecucion: string,
+    currentCheckedTasks: Record<string, boolean>,
+    currentObservaciones: string
+  ) => {
+    if (!firestore || !userProfile || !userProfile.placa) {
+      setSaveStatus('error');
+      return;
+    }
+    setSaveStatus('saving');
+    const docId = getDocId(userProfile.placa);
+    if (!docId) {
+        setSaveStatus('error');
+        return;
+    }
+    
+    const docRef = doc(firestore, 'monthly_cleaning_reports', docId);
+
+    try {
+      const docSnap = await getDoc(docRef);
+      const existingData = docSnap.exists() ? docSnap.data() as MonthlyCleaningDoc : null;
+
+      const dailyEntry: DailyCleaningEntry = {
+        fechaProgramada: currentFechaProgramada,
+        fechaEjecucion: currentFechaEjecucion,
+        tasks: currentCheckedTasks,
+        observaciones: currentObservaciones,
+        responsableId: userProfile.id,
+        responsableName: `${userProfile.firstName} ${userProfile.lastName}`,
+        timestamp: serverTimestamp() as Timestamp
+      };
+
+      const dataToSave: Partial<MonthlyCleaningDoc> = {
+        id: docId,
+        vehiclePlate: userProfile.placa,
+        monthId: currentMonthId,
+        auxiliaryId: userProfile.id,
+        updatedAt: serverTimestamp(),
+        dailyEntries: {
+          ...(existingData?.dailyEntries || {}),
+          [currentDay]: dailyEntry
+        }
+      };
+
+      if (!existingData) {
+        dataToSave.createdAt = serverTimestamp();
+      }
+
+      await setDoc(docRef, dataToSave, { merge: true });
+      setSaveStatus('saved');
+    } catch(error) {
+      console.error("Error auto-saving cleaning report:", error);
+      setSaveStatus('error');
+    }
+  }, 2000), [firestore, userProfile, currentMonthId, currentDay]);
+
 
   useEffect(() => {
     async function fetchDailyData() {
@@ -93,74 +153,24 @@ export default function AseoPage() {
       setIsLoading(false);
     }
     fetchDailyData();
-  }, [firestore, userProfile, currentDay, currentMonthId]);
+  }, [firestore, userProfile]);
+
+  useEffect(() => {
+    if (isLoading) {
+      return;
+    }
+    if (isInitialLoad.current) {
+        isInitialLoad.current = false;
+        return;
+    }
+    setSaveStatus('idle');
+    handleAutoSave(fechaProgramada, fechaEjecucion, checkedTasks, observaciones);
+  }, [fechaProgramada, fechaEjecucion, checkedTasks, observaciones, isLoading, handleAutoSave]);
 
 
   const handleCheckboxChange = (taskId: string) => {
     setCheckedTasks(prev => ({ ...prev, [taskId]: !prev[taskId] }));
   };
-
-  const handleSave = async () => {
-     if (!fechaEjecucion || !fechaProgramada || Object.keys(checkedTasks).length === 0) {
-        toast({
-            variant: "destructive",
-            title: "Campos Incompletos",
-            description: "Por favor, complete las fechas y seleccione al menos una tarea.",
-        });
-        return;
-    }
-    if (!firestore || !userProfile || !userProfile.placa) {
-      toast({ variant: "destructive", title: "Error", description: "No se puede guardar, falta información de usuario o vehículo." });
-      return;
-    }
-    setIsSaving(true);
-    const docId = getDocId(userProfile.placa);
-    if (!docId) {
-        setIsSaving(false);
-        return;
-    }
-    
-    const docRef = doc(firestore, 'monthly_cleaning_reports', docId);
-
-    try {
-      const docSnap = await getDoc(docRef);
-      const existingData = docSnap.exists() ? docSnap.data() as MonthlyCleaningDoc : null;
-
-      const dailyEntry: DailyCleaningEntry = {
-        fechaProgramada,
-        fechaEjecucion,
-        tasks: checkedTasks,
-        observaciones,
-        responsableId: userProfile.id,
-        responsableName: `${userProfile.firstName} ${userProfile.lastName}`,
-        timestamp: serverTimestamp() as Timestamp
-      };
-
-      const dataToSave: Partial<MonthlyCleaningDoc> = {
-        id: docId,
-        vehiclePlate: userProfile.placa,
-        monthId: currentMonthId,
-        auxiliaryId: userProfile.id,
-        updatedAt: serverTimestamp(),
-        dailyEntries: {
-          ...(existingData?.dailyEntries || {}),
-          [currentDay]: dailyEntry
-        }
-      };
-
-      if (!existingData) {
-        dataToSave.createdAt = serverTimestamp();
-      }
-
-      await setDoc(docRef, dataToSave, { merge: true });
-      toast({ title: "Registro Guardado", description: "El registro de aseo del día ha sido guardado." });
-    } catch(error) {
-      console.error("Error saving cleaning report:", error);
-      toast({ variant: "destructive", title: "Error al Guardar", description: "No se pudo guardar el registro." });
-    } finally {
-      setIsSaving(false);
-    }
-  }
 
   const handleExport = async () => {
     if (!firestore || !userProfile || !userProfile.placa) {
@@ -247,7 +257,7 @@ export default function AseoPage() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-6 pb-20">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold font-headline">Registro de Aseo y Desinfección</h1>
@@ -262,7 +272,7 @@ export default function AseoPage() {
       <Card>
         <CardHeader>
             <CardTitle>Detalles del Registro del Día</CardTitle>
-            <CardDescription>Los datos guardados se agregarán al reporte mensual.</CardDescription>
+            <CardDescription>Los datos se guardan automáticamente a medida que los ingresa.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -308,11 +318,13 @@ export default function AseoPage() {
         </CardContent>
       </Card>
       
-      <div className="flex justify-end mt-2">
-        <Button size="lg" onClick={handleSave} disabled={isSaving}>
-            {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
-            Guardar Registro del Día
-        </Button>
+      <div className="fixed bottom-4 right-4 z-50">
+        <div className="p-3 bg-card border rounded-lg shadow-lg">
+        {saveStatus === 'saving' && <div className="flex items-center gap-2 text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /><span>Guardando...</span></div>}
+        {saveStatus === 'saved' && <div className="flex items-center gap-2 text-green-600"><Check className="h-4 w-4" /><span>Guardado</span></div>}
+        {saveStatus === 'error' && <div className="flex items-center gap-2 text-destructive"><AlertCircle className="h-4 w-4" /><span>Error</span></div>}
+        {saveStatus === 'idle' && <div className="flex items-center gap-2 text-muted-foreground"><Check className="h-4 w-4" /><span>Listo</span></div>}
+        </div>
       </div>
     </div>
   );
