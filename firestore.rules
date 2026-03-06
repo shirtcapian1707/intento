@@ -10,6 +10,11 @@ service cloud.firestore {
       return request.auth != null;
     }
     
+    // NEW: Function to identify the one and only Super Admin by their UID.
+    function isTheSuperAdmin() {
+      return isSignedIn() && request.auth.uid == 'Oq9nU1UDqhO1kE3Kv7lXYhXajBY2';
+    }
+
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
@@ -52,23 +57,16 @@ service cloud.firestore {
     // Super Admin Global Rule
     // -------------------------------------------------------------------------
 
-    // This function is the key to all admin permissions.
-    // It checks for the existence of a document in a special collection.
-    // This is a secure pattern to avoid circular dependencies in rules.
-    function isAdmin() {
-      return isSignedIn() && exists(/databases/$(database)/documents/system_roles_admin/$(request.auth.uid));
-    }
-
-    // Super Admin Rule: If a user is an admin, they can read and write ANY document in the database.
-    // This single rule grants total control to administrators.
+    // Super Admin Rule: If a user is THE Super Admin, they can read and write ANY document.
+    // This single rule grants total control to the specified user UID.
     match /{path=**} {
-      allow read, write: if isAdmin();
+      allow read, write: if isTheSuperAdmin();
     }
     
     // -------------------------------------------------------------------------
     // Collection-Specific Rules (for non-admins)
-    // NOTE: We don't need to add `|| isAdmin()` to these rules anymore,
-    // as the global rule above already grants admins full access.
+    // The global rule above grants the Super Admin full access, so these rules
+    // define permissions for everyone else.
     // -------------------------------------------------------------------------
 
     match /roles/{roleId} {
@@ -83,13 +81,14 @@ service cloud.firestore {
       allow get: if isOwner(userId);
       // A user can update their own profile.
       allow update: if isOwner(userId);
-      // Non-admins cannot list, create, or delete users.
       // Unauthenticated login page can query for a username to get an email.
+      // Admins can list all users via global rule.
       allow list: if request.auth == null && request.query.limit == 1;
-      allow create, delete: if false;
+      allow create, delete: if false; // Only the Super Admin can do this now.
     }
     
-    // This collection is only managed by admins. Non-admins have no access.
+    // This collection is no longer needed for admin checks with the hardcoded UID.
+    // Only the Super Admin should be able to touch this, which is handled by the global rule.
     match /system_roles_admin/{userId} {
         allow read, write: if false;
     }
