@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { useFirebase, useCollection, useMemoFirebase } from "@/firebase";
-import { collection, doc, updateDoc, setDoc, serverTimestamp, query, where, getDocs, limit } from 'firebase/firestore';
+import { collection, doc, updateDoc, setDoc, serverTimestamp, query, where, getDocs, limit, deleteDoc } from 'firebase/firestore';
 import type { SupplyCategory, SupplyItem, InventoryLot, CombinedInventoryItem } from '@/lib/types';
 import { tabItemRowMapping, tamItemRowMapping } from '@/lib/daily-inventory-mapping';
 
@@ -57,7 +57,7 @@ export default function DailyControlPage() {
         ...item,
         lotes: inventoryLots.filter(lot => lot.supplyItemId === item.id),
         category: categoryMap.get(item.supplyCategoryId) || 'Desconocido'
-    }));
+    })).filter(item => item.lotes.length > 0);
   }, [isLoading, supplyItems, inventoryLots, categories]);
 
   const categoryLabels: Record<string, string> = useMemo(() => {
@@ -92,12 +92,6 @@ export default function DailyControlPage() {
     const lotRef = doc(firestore, 'inventory_lots', details.loteId);
     
     try {
-      // Update inventory lot quantity
-      await updateDoc(lotRef, {
-          currentQuantity: newQuantity,
-          updatedAt: serverTimestamp()
-      });
-
       // Find vehicle to create supply request
       const vehiclesRef = collection(firestore, 'vehicles');
       const q = query(vehiclesRef, where('licensePlate', '==', userProfile.placa), limit(1));
@@ -145,10 +139,36 @@ export default function DailyControlPage() {
           createdAt: serverTimestamp()
       });
 
-      toast({
-        title: "Stock actualizado y solicitud generada",
-        description: `Se han retirado ${details.quantity} unidad(es) de ${selectedItem.name}. Se ha enviado una solicitud de reposición a almacén.`,
-      });
+      // Now, handle the inventory update/deletion
+      if (newQuantity > 0) {
+        await updateDoc(lotRef, {
+          currentQuantity: newQuantity,
+          updatedAt: serverTimestamp()
+        });
+        toast({
+          title: "Stock actualizado y solicitud generada",
+          description: `Se han retirado ${details.quantity} unidad(es) de ${selectedItem.name}.`,
+        });
+      } else {
+        // Quantity is 0 or less, so delete the lot.
+        await deleteDoc(lotRef);
+        
+        const wasLastLot = selectedItem.lotes.length === 1;
+        if (wasLastLot) {
+          // This was the last lot, so delete the parent supply item as well.
+          const itemRef = doc(firestore, 'supply_items', selectedItem.id);
+          await deleteDoc(itemRef);
+          toast({
+            title: "Insumo Agotado y Eliminado",
+            description: `${selectedItem.name} ahora tiene 0 stock y ha sido eliminado de la lista.`,
+          });
+        } else {
+          toast({
+            title: "Lote Agotado",
+            description: `El lote ${lotToUpdate.lotNumber} de ${selectedItem.name} ha sido agotado y eliminado.`,
+          });
+        }
+      }
     } catch (error) {
        console.error("Error confirming shortage:", error);
        toast({ variant: "destructive", title: "Error", description: "No se pudo completar la operación."});
