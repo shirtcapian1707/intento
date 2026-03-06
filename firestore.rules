@@ -102,77 +102,59 @@ service cloud.firestore {
     // This collection securely grants admin privileges.
     // An admin user MUST have a document here with their UID as the document ID.
     match /system_roles_admin/{userId} {
-        allow read: if isAdmin();
-        allow write: if isAdmin();
+        allow read, write: if isAdmin();
     }
 
     match /vehicles/{vehicleId} {
-      allow get: if true;
-      allow list: if true;
-      allow create: if isAdmin();
-      allow update: if isExistingDoc() && isAdmin();
-      allow delete: if isExistingDoc() && isAdmin();
+      allow read: if true;
+      allow write: if isAdmin();
     }
 
     match /supply_categories/{categoryId} {
-      allow get: if isSignedIn();
-      allow list: if isSignedIn();
-      allow create: if isAdmin();
-      allow update: if isExistingDoc() && isAdmin();
-      allow delete: if isExistingDoc() && isAdmin();
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
     }
 
     match /supply_items/{itemId} {
-      allow get: if isSignedIn();
-      allow list: if isSignedIn();
-      allow create: if isAdmin();
-      allow update: if isExistingDoc() && isAdmin();
-      allow delete: if isExistingDoc() && isAdmin();
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
     }
 
     match /inventory_lots/{lotId} {
       allow get: if isAuxiliary() || isWarehouse() || isAdmin();
       allow list: if isAuxiliary() || isWarehouse() || isAdmin();
-      allow create: if isWarehouse() || isAdmin();
-      allow update: if isExistingDoc() && (isWarehouse() || isAdmin());
-      allow delete: if isExistingDoc() && (isWarehouse() || isAdmin());
+      allow write: if isWarehouse() || isAdmin();
     }
 
     match /daily_supply_usage/{usageId} {
       allow get: if isOwnerOfExisting('auxiliaryUserId') || isWarehouse() || isAdmin();
       allow list: if isSignedIn();
-      allow create: if isOwnerOfIncoming('auxiliaryUserId');
+      allow create: if isOwnerOfIncoming('auxiliaryUserId') || isAdmin();
       allow update: if isExistingDoc() && (isOwnerOfExisting('auxiliaryUserId') || isAdmin());
       allow delete: if isExistingDoc() && (isOwnerOfExisting('auxiliaryUserId') || isAdmin());
     }
 
     match /checklist_types/{checklistTypeId} {
-      allow get: if isAuxiliary() || isAdmin();
-      allow list: if isAuxiliary() || isAdmin();
-      allow create: if isAdmin();
-      allow update: if isExistingDoc() && isAdmin();
-      allow delete: if isExistingDoc() && isAdmin();
+      allow read: if isAuxiliary() || isAdmin();
+      allow write: if isAdmin();
 
       match /questions/{questionId} {
-        allow get: if isAuxiliary() || isAdmin();
-        allow list: if isAuxiliary() || isAdmin();
-        allow create: if isAdmin();
-        allow update: if isExistingDoc() && isAdmin();
-        allow delete: if isExistingDoc() && isAdmin();
+        allow read: if isAuxiliary() || isAdmin();
+        allow write: if isAdmin();
       }
     }
 
     match /daily_checklists/{dailyChecklistId} {
       allow get: if isOwnerOfExisting('auxiliaryUserId') || isAdmin();
       allow list: if isSignedIn();
-      allow create: if isOwnerOfIncoming('auxiliaryUserId');
+      allow create: if isOwnerOfIncoming('auxiliaryUserId') || isAdmin();
       allow update: if isExistingDoc() && (isOwnerOfExisting('auxiliaryUserId') || isAdmin());
       allow delete: if isExistingDoc() && (isOwnerOfExisting('auxiliaryUserId') || isAdmin());
 
       match /answers/{answerId} {
         allow get: if isOwnerOfParentChecklist(dailyChecklistId) || isAdmin();
         allow list: if isOwnerOfParentChecklist(dailyChecklistId) || isAdmin();
-        allow create: if isOwnerOfParentChecklist(dailyChecklistId);
+        allow create: if isOwnerOfParentChecklist(dailyChecklistId) || isAdmin();
         allow update: if isExistingDoc() && (isOwnerOfParentChecklist(dailyChecklistId) || isAdmin());
         allow delete: if isExistingDoc() && (isOwnerOfParentChecklist(dailyChecklistId) || isAdmin());
       }
@@ -181,32 +163,26 @@ service cloud.firestore {
     match /supply_requests/{requestId} {
       allow get: if isOwnerOfExisting('requestedByUserId') || isWarehouse() || isAdmin();
       allow list: if isSignedIn();
-      allow create: if isOwnerOfIncoming('requestedByUserId');
+      allow create: if isOwnerOfIncoming('requestedByUserId') || isAdmin();
       allow update: if isExistingDoc() && (isOwnerOfExisting('requestedByUserId') || isWarehouse() || isAdmin());
       allow delete: if isExistingDoc() && (isOwnerOfExisting('requestedByUserId') || isAdmin());
 
       match /items/{itemId} {
         allow get: if isOwnerOfParentRequest(requestId) || isWarehouse() || isAdmin();
         allow list: if isOwnerOfParentRequest(requestId) || isWarehouse() || isAdmin();
-        allow create: if isOwnerOfParentRequest(requestId);
+        allow create: if isOwnerOfParentRequest(requestId) || isAdmin();
         allow update: if isExistingDoc() && (isOwnerOfParentRequest(requestId) || isWarehouse() || isAdmin());
         allow delete: if isExistingDoc() && (isOwnerOfParentRequest(requestId) || isAdmin());
       }
     }
 
     match /inspection_types/{inspectionTypeId} {
-      allow get: if isDriver() || isAdmin();
-      allow list: if isDriver() || isAdmin();
-      allow create: if isAdmin();
-      allow update: if isExistingDoc() && isAdmin();
-      allow delete: if isExistingDoc() && isAdmin();
+      allow read: if isDriver() || isAdmin();
+      allow write: if isAdmin();
 
       match /questions/{questionId} {
-        allow get: if isDriver() || isAdmin();
-        allow list: if isDriver() || isAdmin();
-        allow create: if isAdmin();
-        allow update: if isExistingDoc() && isAdmin();
-        allow delete: if isExistingDoc() && isAdmin();
+        allow read: if isDriver() || isAdmin();
+        allow write: if isAdmin();
       }
     }
 
