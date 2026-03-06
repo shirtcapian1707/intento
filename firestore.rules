@@ -5,32 +5,21 @@ service cloud.firestore {
     /**
      * Core Philosophy:
      * This ruleset implements a sophisticated Role-Based Access Control (RBAC) model combined with
-     * strict data ownership. User roles are checked from their own profile document. Most data is
-     * either global reference data (readable by authenticated users with specific roles, writable
-     * only by admins) or user-generated operational data, where creators (e.g., Drivers, Auxiliaries)
-     * have full control over their own documents.
-     *
-     * Data Structure:
-     * The structure uses a mix of top-level collections for primary entities (users, vehicles, etc.)
-     * and nested subcollections for closely related child data (e.g., answers within a checklist).
+     * strict data ownership. A user's admin status is determined by document existence in a special
+     * collection, while other roles are checked from their own profile document. This avoids recursive
+     * lookups during rule evaluation.
      *
      * Key Security Decisions:
      * - Administrator Access: A user is considered an administrator if a document with their UID
      *   exists in the /system_roles_admin collection. This is a robust, non-recursive way to
-     *   manage privileges and avoids issues with checking the user's own profile during access checks.
-     * - Role Checks: Access for non-admin roles (Warehouse, Auxiliary, Driver) is determined by
-     *   looking up the `role` on the user's own `/users/{userId}` profile document. This is safe
-     *   for rules on collections *other* than /users.
-     * - User Data Privacy: Users can only read and modify their own profile in the `/users`
-     *   collection. Listing all users is restricted to administrators.
+     *   manage privileges.
+     * - Role Checks: Access for non-admin roles is determined by safely getting the `role` from the
+     *   user's own /users/{userId} profile. This is safe for rules on collections *other* than /users.
+     * - User Data Privacy: Users can only read and modify their own profile. Listing all users
+     *   is restricted to administrators, with a special exception for the login page to verify a username.
      * - Denormalization for Authorization: To ensure performant and secure access to subcollection
-     *   items (like checklist answers or supply request items), critical ownership information
-     *   (e.g., `auxiliaryUserId`, `driverUserId`) is copied from the parent document to the child
-     *   document upon creation. This avoids costly `get()` calls in rules, especially for `list`
-     *   operations and transactions.
-     * - Write Security: All write operations (`create`, `update`, `delete`) are strictly controlled.
-     *   There are no public write rules. Writes are restricted to document owners, users with
-     *   specific roles, or system administrators.
+     *   items, critical ownership information is copied from the parent document to the child
+     *   document upon creation, avoiding costly `get()` calls in rules.
      */
 
     // -------------------------------------------------------------------------
@@ -44,30 +33,6 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    /**
-     * Retrieves the authenticated user's profile data document.
-     * This function is safe to use in rules for collections OTHER THAN /users.
-     * Using it in rules for /users can cause recursive loops.
-     */
-    function getUserData() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
-    }
-
-    /**
-     * Retrieves the role ID from the user's profile.
-     * Handles both lowercase 'role' and uppercase 'ROL' for flexibility.
-     */
-    function getUserRole() {
-      let userData = getUserData();
-      if ('role' in userData) {
-        return userData.role;
-      }
-      if ('ROL' in userData) {
-          return userData.ROL;
-      }
-      return null;
-    }
-    
     /**
      * Checks if the requesting user is a system administrator by checking for a doc in system_roles_admin.
      * This is the primary, non-recursive way to check for admin privileges.
@@ -93,23 +58,29 @@ service cloud.firestore {
 
     /**
      * Checks if the user has the 'Warehouse' role by reading their profile.
+     * IMPORTANT: This function performs a 'get' and should only be used in rules
+     * for collections OTHER than '/users' to avoid recursion.
      */
     function isWarehouse() {
-      return isSignedIn() && getUserRole() == 'warehouse';
+      return isSignedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'warehouse';
     }
 
     /**
      * Checks if the user has the 'Auxiliary' role by reading their profile.
+     * IMPORTANT: This function performs a 'get' and should only be used in rules
+     * for collections OTHER than '/users' to avoid recursion.
      */
     function isAuxiliary() {
-      return isSignedIn() && getUserRole() == 'auxiliary';
+      return isSignedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'auxiliary';
     }
 
     /**
      * Checks if the user has the 'Driver' role by reading their profile.
+     * IMPORTANT: This function performs a 'get' and should only be used in rules
+     * for collections OTHER than '/users' to avoid recursion.
      */
     function isDriver() {
-      return isSignedIn() && getUserRole() == 'driver';
+      return isSignedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'driver';
     }
 
     /**
@@ -402,7 +373,10 @@ service cloud.firestore {
      * @description Stores report templates. Readable by users with applicable roles.
      */
     match /report_templates/{templateId} {
-      allow get: if (isSignedIn() && getUserRole() in resource.data.applicableUserRoleIds) || isAdmin();
+      function getUserRoleFromProfile() {
+          return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+      }
+      allow get: if (isSignedIn() && getUserRoleFromProfile() in resource.data.applicableUserRoleIds) || isAdmin();
       allow list: if false;
       allow create: if isAdmin();
       allow update: if isExistingDoc() && isAdmin();
@@ -411,4 +385,5 @@ service cloud.firestore {
 
   }
 }
+
     
