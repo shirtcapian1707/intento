@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import * as ExcelJS from 'exceljs';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
@@ -112,12 +112,17 @@ export default function InvimaPage() {
         return;
     }
 
-    const categoryMap = new Map(categories.map(c => [c.name.toLowerCase().replace(/ /g, ''), c.id]));
-    const categoryNameForMap = tabsConfig.find(t => t.value === category)?.categoryName.toLowerCase().replace(/ /g, '');
-    const categoryId = categoryMap.get(categoryNameForMap || '');
+    const categoryInfo = tabsConfig.find(t => t.value === category);
+    if (!categoryInfo) {
+        toast({ variant: 'destructive', title: 'Error de Configuración', description: `La configuración para la pestaña "${category}" no fue encontrada.` });
+        return;
+    }
+
+    const foundCategory = categories.find(c => c.name === categoryInfo.categoryName);
+    const categoryId = foundCategory?.id;
 
     if (!categoryId) {
-        toast({ variant: 'destructive', title: 'Error', description: `Categoría "${category}" no encontrada.` });
+        toast({ variant: 'destructive', title: 'Error de Base de Datos', description: `La categoría "${categoryInfo.categoryName}" no existe en la base de datos. Por favor, asegúrese de que las categorías estén creadas.` });
         return;
     }
 
@@ -137,6 +142,7 @@ export default function InvimaPage() {
             id: supplyItemId,
             name: itemData.item, // Dialog uses 'item' for the name
             supplyCategoryId: categoryId,
+            unitOfMeasure: itemData.unitOfMeasure || 'units',
         };
         
         if (isEditing) {
@@ -154,7 +160,7 @@ export default function InvimaPage() {
             lotNumber: itemData.lote,
             expirationDate: itemData.vencimiento || 'N/A',
             status: 'In Stock',
-            initialQuantity: isEditing ? ((itemData.lotes[0]?.initialQuantity ?? Number(itemData.cantidad)) || 0) : (Number(itemData.cantidad) || 0),
+            initialQuantity: (isEditing ? (itemData.lotes[0]?.initialQuantity ?? Number(itemData.cantidad)) : (Number(itemData.cantidad))) || 0,
             currentQuantity: Number(itemData.cantidad) || 0,
         };
         if (isEditing) {
