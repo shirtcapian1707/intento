@@ -85,7 +85,7 @@ service cloud.firestore {
 
     match /supply_categories/{categoryId} {
       allow read: if isSignedIn();
-      allow write: if isWarehouse() || isAdmin();
+      allow write: if isWarehouse() || isAuxiliary() || isAdmin();
     }
 
     match /supply_items/{itemId} {
@@ -100,14 +100,16 @@ service cloud.firestore {
 
     match /daily_supply_usage/{usageId} {
       allow create: if isOwnerOfIncoming('auxiliaryUserId');
-      allow get, update, delete: if isOwnerOfExisting('auxiliaryUserId');
-      allow read: if isWarehouse() || isAuxiliary();
+      allow get: if isOwnerOfExisting('auxiliaryUserId') || isWarehouse();
+      allow update, delete: if isOwnerOfExisting('auxiliaryUserId');
+      allow list: if isSignedIn();
     }
 
     match /supply_requests/{requestId} {
       allow create: if isOwnerOfIncoming('requestedByUserId');
-      allow read, update, delete: if isOwnerOfExisting('requestedByUserId') || isWarehouse();
-      allow list: if isAuxiliary() || isWarehouse();
+      allow get, update: if isOwnerOfExisting('requestedByUserId') || isWarehouse();
+      allow delete: if isOwnerOfExisting('requestedByUserId');
+      allow list: if isSignedIn();
 
       match /items/{itemId} {
         allow read, write: if isOwnerOfParentRequest(requestId) || isWarehouse();
