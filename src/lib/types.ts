@@ -77,4 +77,30 @@ export interface CombinedInventoryItem extends SupplyItem {
   category: string; // This will be the category NAME for the UI
 }
 
+export interface SupplyRequest {
+  id: string;
+  requestedByUserId: string;
+  processedByUserId?: string;
+  vehicleId: string;
+  requestDate: Timestamp;
+  processDate?: Timestamp;
+  status: 'Pending' | 'Ready' | 'Fulfilled' | 'Rejected';
+  notes?: string;
+  createdAt: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface SupplyRequestItem {
+  id: string;
+  supplyRequestId: string;
+  supplyItemId: string;
+  requestedByUserId: string;
+  requestedQuantity: number;
+  fulfilledQuantity?: number;
+  itemStatus: 'Requested' | 'Fulfilled' | 'Unavailable';
+  notes?: string;
+  createdAt: Timestamp;
+  updatedAt?: Timestamp;
+  loteEntregado?: string;
+}
     
