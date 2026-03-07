@@ -14,16 +14,16 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PlusCircle, Download, Loader2 } from "lucide-react";
 import { InvimaItemDialog, Category } from '@/components/auxiliary/InvimaItemDialog';
 import { useToast } from '@/hooks/use-toast';
-import { getVencimientoInfo } from '@/lib/status-helper';
+import { getVencimientoInfo, type BadgeVariant } from '@/lib/status-helper';
 import { useAuth } from '@/contexts/AuthContext';
 import { useFirebase, useCollection, useMemoFirebase } from '@/firebase';
 import { collection, doc, setDoc, serverTimestamp, Timestamp, getDoc } from 'firebase/firestore';
 import type { SupplyCategory, SupplyItem, InventoryLot, CombinedInventoryItem } from '@/lib/types';
+import { cn } from '@/lib/utils';
 
 
 const tabsConfig = [
@@ -54,6 +54,15 @@ export default function InvimaPage() {
   const { data: inventoryLots, isLoading: isLoadingLots } = useCollection<InventoryLot>(lotsQuery);
 
   const isLoading = isLoadingCategories || isLoadingItems || isLoadingLots;
+
+  // Status color mapping for the semaphore
+  const statusColorMap: Record<BadgeVariant, string> = {
+    success: 'bg-chart-2',
+    warning: 'bg-chart-4',
+    orange: 'bg-chart-5',
+    destructive: 'bg-destructive',
+    secondary: 'bg-muted-foreground',
+  };
 
   // Combine and group data
   const inventory = useMemo(() => {
@@ -341,6 +350,7 @@ export default function InvimaPage() {
                     inventory[tab.value as keyof typeof inventory].map((supply) => {
                       const totalStock = supply.lotes.reduce((sum, l) => sum + l.currentQuantity, 0);
                       const { variant, label, date } = getVencimientoInfo(supply.lotes);
+                      const statusColor = totalStock <= 0 ? statusColorMap.destructive : statusColorMap[variant];
                       
                       return (
                         <TableRow key={supply.id}>
@@ -349,9 +359,10 @@ export default function InvimaPage() {
                           <TableCell>{date}</TableCell>
                           <TableCell>{totalStock}</TableCell>
                           <TableCell>
-                            <Badge variant={totalStock <= 0 ? 'outline' : variant}>
-                              {totalStock <= 0 ? 'FALTANTE' : label}
-                            </Badge>
+                            <div className="flex items-center gap-2">
+                              <span className={cn("h-2.5 w-2.5 rounded-full", statusColor)} />
+                              <span className="text-xs font-medium">{totalStock <= 0 ? 'FALTANTE' : label}</span>
+                            </div>
                           </TableCell>
                           <TableCell className="text-right">
                             <Button variant="ghost" size="sm" onClick={() => handleEditClick(supply, tab.value as Category)}>Editar</Button>
@@ -387,5 +398,3 @@ export default function InvimaPage() {
     </div>
   );
 }
-
-    
