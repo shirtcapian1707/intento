@@ -24,6 +24,7 @@ import {
   Trash2,
   SprayCan,
   FlaskConical,
+  FileDown,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -34,6 +35,7 @@ const adminNav = [
   { href: '/admin', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/admin/vehicles', label: 'Vehículos', icon: Car },
   { href: '/admin/users', label: 'Usuarios', icon: Users },
+  { href: '/admin/reports', label: 'Reportes', icon: FileDown },
 ];
 
 const auxiliaryNav = [

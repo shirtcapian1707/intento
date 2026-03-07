@@ -17,13 +17,10 @@ import { PlusCircle, Search, Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { VehicleDialog } from '@/components/admin/VehicleDialog';
 import type { Vehicle, UserProfile } from '@/lib/types';
-import { ReportDialog } from '@/components/admin/ReportDialog';
-import { FileDown } from 'lucide-react';
 
 
 export default function VehiclesPage() {
   const [isVehicleDialogOpen, setIsVehicleDialogOpen] = useState(false);
-  const [isReportDialogOpen, setIsReportDialogOpen] = useState(false);
   const [editingVehicle, setEditingVehicle] = useState<Vehicle | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   
@@ -78,10 +75,6 @@ export default function VehiclesPage() {
           <p className="text-muted-foreground">Crea y administra la flota de vehículos.</p>
         </div>
         <div className="flex gap-2">
-           <Button variant="outline" onClick={() => setIsReportDialogOpen(true)}>
-            <FileDown className="mr-2 h-4 w-4" />
-            Generar Reporte
-          </Button>
           <Button onClick={handleAddNew}>
             <PlusCircle className="mr-2 h-4 w-4" />
             Añadir Vehículo
@@ -152,7 +145,6 @@ export default function VehiclesPage() {
         onOpenChange={setIsVehicleDialogOpen} 
         vehicleToEdit={editingVehicle}
       />
-      <ReportDialog isOpen={isReportDialogOpen} onOpenChange={setIsReportDialogOpen} vehicles={vehicles || []} />
     </div>
   );
 }
