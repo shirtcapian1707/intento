@@ -263,6 +263,10 @@
         },
         "concentracion": {
           "type": "string"
+        },
+        "placa": {
+          "type": "string",
+          "description": "The license plate of the vehicle this supply item belongs to."
         }
       },
       "required": [
@@ -321,6 +325,10 @@
           "type": "string",
           "description": "Timestamp when the inventory lot record was last updated.",
           "format": "date-time"
+        },
+        "placa": {
+          "type": "string",
+          "description": "The license plate of the vehicle this inventory lot belongs to."
         }
       },
       "required": [

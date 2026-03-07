@@ -45,6 +45,7 @@ export interface SupplyItem {
   reorderLevel?: number;
   createdAt: Timestamp;
   updatedAt?: Timestamp;
+  placa?: string;
   // Extra fields from dialog
   fechaRegistro?: string;
   marca?: string;
@@ -69,6 +70,7 @@ export interface InventoryLot {
   warehouseLocation?: string;
   createdAt: Timestamp;
   updatedAt?: Timestamp;
+  placa?: string;
 }
 
 // UI combined type

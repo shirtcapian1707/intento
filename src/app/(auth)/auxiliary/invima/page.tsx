@@ -21,7 +21,7 @@ import { useToast } from '@/hooks/use-toast';
 import { getVencimientoInfo } from '@/lib/status-helper';
 import { useAuth } from '@/contexts/AuthContext';
 import { useFirebase, useCollection, useMemoFirebase } from '@/firebase';
-import { collection, doc, setDoc, serverTimestamp, Timestamp, getDoc } from 'firebase/firestore';
+import { collection, doc, setDoc, serverTimestamp, Timestamp, getDoc, query, where } from 'firebase/firestore';
 import type { SupplyCategory, SupplyItem, InventoryLot, CombinedInventoryItem } from '@/lib/types';
 import { Badge } from '@/components/ui/badge';
 
@@ -48,10 +48,16 @@ export default function InvimaPage() {
   const categoriesQuery = useMemoFirebase(() => firestore ? collection(firestore, 'supply_categories') : null, [firestore]);
   const { data: categories, isLoading: isLoadingCategories } = useCollection<SupplyCategory>(categoriesQuery);
 
-  const itemsQuery = useMemoFirebase(() => firestore ? collection(firestore, 'supply_items') : null, [firestore]);
+  const itemsQuery = useMemoFirebase(() => {
+    if (!firestore || !userProfile?.placa) return null;
+    return query(collection(firestore, 'supply_items'), where('placa', '==', userProfile.placa));
+  }, [firestore, userProfile?.placa]);
   const { data: supplyItems, isLoading: isLoadingItems } = useCollection<SupplyItem>(itemsQuery);
 
-  const lotsQuery = useMemoFirebase(() => firestore ? collection(firestore, 'inventory_lots') : null, [firestore]);
+  const lotsQuery = useMemoFirebase(() => {
+    if (!firestore || !userProfile?.placa) return null;
+    return query(collection(firestore, 'inventory_lots'), where('placa', '==', userProfile.placa));
+  }, [firestore, userProfile?.placa]);
   const { data: inventoryLots, isLoading: isLoadingLots } = useCollection<InventoryLot>(lotsQuery);
 
   const isLoading = isLoadingCategories || isLoadingItems || isLoadingLots;
@@ -110,8 +116,8 @@ export default function InvimaPage() {
   };
 
   const handleSaveItem = async (itemData: any, category: Category, isEditing: boolean) => {
-    if (!firestore || !categories) {
-        toast({ variant: 'destructive', title: 'Error', description: 'La base de datos no está disponible.' });
+    if (!firestore || !categories || !userProfile?.placa) {
+        toast({ variant: 'destructive', title: 'Error', description: 'La base de datos no está disponible o no tiene un vehículo asignado.' });
         return;
     }
 
@@ -168,6 +174,7 @@ export default function InvimaPage() {
             name: itemData.item,
             supplyCategoryId: categoryId,
             unitOfMeasure: itemData.unitOfMeasure || 'units',
+            placa: userProfile.placa,
         };
         
         if (isEditing) {
@@ -186,6 +193,7 @@ export default function InvimaPage() {
             status: 'In Stock',
             initialQuantity: (isEditing ? (itemData.lotes[0]?.initialQuantity ?? Number(itemData.cantidad)) : (Number(itemData.cantidad))) || 0,
             currentQuantity: Number(itemData.cantidad) || 0,
+            placa: userProfile.placa,
         };
         if (isEditing) {
             inventoryLotPayload.updatedAt = serverTimestamp();

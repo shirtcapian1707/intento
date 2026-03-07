@@ -33,14 +33,21 @@ export default function DailyControlPage() {
   const { toast } = useToast();
 
   // Fetch data
-  const itemsQuery = useMemoFirebase(() => firestore ? collection(firestore, 'supply_items') : null, [firestore]);
+  const itemsQuery = useMemoFirebase(() => {
+    if (!firestore || !userProfile?.placa) return null;
+    return query(collection(firestore, 'supply_items'), where('placa', '==', userProfile.placa))
+  }, [firestore, userProfile?.placa]);
   const { data: supplyItems, isLoading: isLoadingItems } = useCollection<SupplyItem>(itemsQuery);
 
-  const lotsQuery = useMemoFirebase(() => firestore ? collection(firestore, 'inventory_lots') : null, [firestore]);
+  const lotsQuery = useMemoFirebase(() => {
+    if (!firestore || !userProfile?.placa) return null;
+    return query(collection(firestore, 'inventory_lots'), where('placa', '==', userProfile.placa))
+  }, [firestore, userProfile?.placa]);
   const { data: inventoryLots, isLoading: isLoadingLots } = useCollection<InventoryLot>(lotsQuery);
 
   const categoriesQuery = useMemoFirebase(() => firestore ? collection(firestore, 'supply_categories') : null, [firestore]);
   const { data: categories, isLoading: isLoadingCategories } = useCollection<SupplyCategory>(categoriesQuery);
+
 
   const isLoading = isLoadingItems || isLoadingLots || isLoadingCategories;
   

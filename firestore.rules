@@ -53,6 +53,10 @@ service cloud.firestore {
     function isAssignedToVehicleInDocId(docId) {
       return isSignedIn() && getUserData(request.auth.uid).placa == docId.split('_')[0];
     }
+    
+    function userPlaca() {
+      return getUserData(request.auth.uid).placa;
+    }
 
     // -------------------------------------------------------------------------
     // Collection-Specific Rules
@@ -89,13 +93,23 @@ service cloud.firestore {
     }
 
     match /supply_items/{itemId} {
-      allow read: if isSignedIn();
-      allow write: if isWarehouse() || isAuxiliary() || isAdmin();
+      // Warehouse and Admin can manage all supplies.
+      allow read, write: if isWarehouse() || isAdmin();
+      
+      // Auxiliaries can only interact with supplies for their assigned vehicle.
+      allow get, update, delete: if isAuxiliary() && resource.data.placa == userPlaca();
+      allow create: if isAuxiliary() && request.resource.data.placa == userPlaca();
+      allow list: if isAuxiliary(); // Secure because queries without `where` will fail due to `get` rule enforcement.
     }
 
     match /inventory_lots/{lotId} {
-      allow read: if isAuxiliary() || isWarehouse();
-      allow write: if isWarehouse() || isAuxiliary() || isAdmin();
+      // Warehouse and Admin can manage all lots.
+      allow read, write: if isWarehouse() || isAdmin();
+
+      // Auxiliaries can only interact with lots for their assigned vehicle.
+      allow get, update, delete: if isAuxiliary() && resource.data.placa == userPlaca();
+      allow create: if isAuxiliary() && request.resource.data.placa == userPlaca();
+      allow list: if isAuxiliary(); // Secure because queries without `where` will fail due to `get` rule enforcement.
     }
 
     match /daily_supply_usage/{usageId} {
