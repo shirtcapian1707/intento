@@ -344,7 +344,7 @@ export default function InspectionPage() {
             toast({ 
                 variant: 'destructive', 
                 title: 'Error de Subida', 
-                description: description
+                description: `${description} (Código: ${error.code})`
             });
             setUploadProgress(prev => {
                 const newProgress = [...prev];
