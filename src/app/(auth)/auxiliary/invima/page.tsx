@@ -22,7 +22,7 @@ import { useToast } from '@/hooks/use-toast';
 import { getVencimientoInfo } from '@/lib/status-helper';
 import { useAuth } from '@/contexts/AuthContext';
 import { useFirebase, useCollection, useMemoFirebase } from '@/firebase';
-import { collection, doc, setDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { collection, doc, setDoc, serverTimestamp, Timestamp, getDoc } from 'firebase/firestore';
 import type { SupplyCategory, SupplyItem, InventoryLot, CombinedInventoryItem } from '@/lib/types';
 
 
@@ -96,6 +96,8 @@ export default function InvimaPage() {
     // The dialog expects a flattened structure, so we pass the item and merge the first lot's details for editing
     const flatItem = {
       ...item,
+      // The dialog's input for name is bound to 'item', not 'name'. Add 'item' property for compatibility.
+      item: item.name,
       // Pass the properties of the first lot for simple, single-lot editing in the dialog
       ...(item.lotes[0] || { lotNumber: '', currentQuantity: 0, expirationDate: '' }),
       lote: item.lotes[0]?.lotNumber,
@@ -118,29 +120,51 @@ export default function InvimaPage() {
         return;
     }
 
-    const foundCategory = categories.find(c => c.name === categoryInfo.categoryName);
-    const categoryId = foundCategory?.id;
+    let categoryId = categories.find(c => c.name === categoryInfo.categoryName)?.id;
+
+    // If category does not exist, create it.
+    if (!categoryId) {
+        try {
+            const newCatId = categoryInfo.categoryName.toLowerCase().replace(/\s/g, '_').replace(/[^\w-]/g, '');
+            const categoryRef = doc(firestore, 'supply_categories', newCatId);
+            
+            const freshSnap = await getDoc(categoryRef);
+            if (freshSnap.exists()) {
+                categoryId = freshSnap.id;
+            } else {
+                const newCategoryData = {
+                    id: newCatId,
+                    name: categoryInfo.categoryName,
+                    description: `Categoría para ${categoryInfo.categoryName}. Creada automáticamente.`
+                };
+                await setDoc(categoryRef, newCategoryData);
+                categoryId = newCatId;
+            }
+        } catch (error) {
+            console.error("Error creating category:", error);
+            toast({ variant: 'destructive', title: 'Error de Permisos', description: 'No se pudo crear la categoría necesaria. Pida a un administrador que la cree.' });
+            return; // Stop execution if category creation fails
+        }
+    }
 
     if (!categoryId) {
-        toast({ variant: 'destructive', title: 'Error de Base de Datos', description: `La categoría "${categoryInfo.categoryName}" no existe en la base de datos. Por favor, asegúrese de que las categorías estén creadas.` });
-        return;
+      toast({ variant: 'destructive', title: 'Error Crítico', description: 'No se pudo obtener o crear el ID de la categoría.' });
+      return;
     }
 
     try {
         const supplyItemId = isEditing ? itemData.id : doc(collection(firestore, 'supply_items')).id;
         
-        // When editing, we edit the first lot. When creating, we create a new lot.
         const lotId = isEditing && itemData.lotes?.length > 0
             ? itemData.lotes[0].id
             : doc(collection(firestore, 'inventory_lots')).id;
 
-        // 1. Prepare Supply Item Payload
         const { lote, cantidad, vencimiento, lotes, category: itemCategory, ...supplyItemData } = itemData;
         const supplyItemRef = doc(firestore, 'supply_items', supplyItemId);
         const supplyItemPayload: Omit<SupplyItem, 'createdAt' | 'updatedAt'> & { createdAt?: any, updatedAt?: any } = {
             ...supplyItemData,
             id: supplyItemId,
-            name: itemData.item, // Dialog uses 'item' for the name
+            name: itemData.item,
             supplyCategoryId: categoryId,
             unitOfMeasure: itemData.unitOfMeasure || 'units',
         };
@@ -152,7 +176,6 @@ export default function InvimaPage() {
             supplyItemPayload.updatedAt = serverTimestamp();
         }
 
-        // 2. Prepare Inventory Lot Payload
         const inventoryLotRef = doc(firestore, 'inventory_lots', lotId);
         const inventoryLotPayload: Omit<InventoryLot, 'createdAt' | 'updatedAt'> & { createdAt?: any, updatedAt?: any } = {
             id: lotId,
@@ -170,7 +193,6 @@ export default function InvimaPage() {
             inventoryLotPayload.updatedAt = serverTimestamp();
         }
 
-        // 3. Save to Firestore
         await setDoc(supplyItemRef, supplyItemPayload, { merge: true });
         await setDoc(inventoryLotRef, inventoryLotPayload, { merge: true });
 

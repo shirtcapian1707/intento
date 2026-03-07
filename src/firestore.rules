@@ -78,7 +78,8 @@ service cloud.firestore {
 
     match /supply_categories/{categoryId} {
       allow read: if isSignedIn();
-      allow write: if isWarehouse() || isAdmin();
+      allow create: if isAuxiliary() || isWarehouse() || isAdmin();
+      allow update, delete: if isWarehouse() || isAdmin();
     }
 
     match /supply_items/{itemId} {
