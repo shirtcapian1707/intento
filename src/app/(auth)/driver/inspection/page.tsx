@@ -2,22 +2,30 @@
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import * as ExcelJS from 'exceljs';
+import Image from 'next/image';
+import {
+  ref as storageRef,
+  uploadBytesResumable,
+  getDownloadURL,
+  deleteObject,
+} from 'firebase/storage';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Download, Upload, Loader2, Check, AlertCircle } from 'lucide-react';
+import { Download, Upload, Loader2, Check, AlertCircle, Trash2 } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { Progress } from '@/components/ui/progress';
 import { inspectionSections } from '@/lib/driver-inspection-data';
 import { headerMapping, dayColumns, itemRowMapping } from '@/lib/driver-inspection-mapping';
 import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
-import { useFirestore } from '@/firebase';
+import { useFirestore, useStorage } from '@/firebase';
 import { doc, getDoc, setDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { debounce } from '@/lib/utils';
 
@@ -51,6 +59,14 @@ interface HeaderData {
   cda: string;
 }
 
+interface DailyEntry {
+    values: InspectionValues,
+    km: string;
+    observation: string;
+    timestamp: Timestamp;
+    imageUrls?: (string | null)[];
+}
+
 interface InspectionValues {
   [itemId: string]: InspectionValue | '';
 }
@@ -61,12 +77,7 @@ interface MonthlyInspectionDoc {
     vehiclePlate: string;
     monthId: string;
     dailyEntries: {
-        [day: number]: {
-            values: InspectionValues,
-            km: string;
-            observation: string;
-            timestamp: Timestamp;
-        }
+        [day: number]: DailyEntry;
     };
     createdAt?: Timestamp;
     updatedAt?: Timestamp;
@@ -97,23 +108,57 @@ const InspectionRadioGroup = ({ label, value, onChange }: { label: string, value
   );
 };
 
-const PhotoUploadSlot = ({ id }: { id: number }) => (
-  <div className="aspect-square w-full">
-    <Label
-      htmlFor={`file-upload-${id}`}
-      className="flex h-full w-full cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-input bg-card hover:bg-muted"
-    >
-      <Upload className="h-8 w-8 text-muted-foreground" />
-      <span className="mt-2 text-xs text-muted-foreground text-center">SUBIR FOTO</span>
-      <Input id={`file-upload-${id}`} type="file" className="sr-only" accept="image/*" />
-    </Label>
-  </div>
-);
+const PhotoUploadSlot = ({ id, imageUrl, progress, onFileSelect, onRemove }: { id: number, imageUrl: string | null, progress: number | null, onFileSelect: (file: File) => void, onRemove: () => void }) => {
+  const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (file) {
+      onFileSelect(file);
+    }
+  };
+
+  return (
+    <div className="aspect-square w-full relative group/upload">
+      <Label
+        htmlFor={`file-upload-${id}`}
+        className="flex h-full w-full cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-input bg-card hover:bg-muted"
+      >
+        {imageUrl ? (
+          <Image src={imageUrl} alt={`Evidencia ${id + 1}`} fill className="object-cover rounded-md" />
+        ) : progress !== null ? (
+          <div className="flex flex-col items-center justify-center w-full h-full p-2">
+            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+            <Progress value={progress} className="w-full mt-2 h-2" />
+            <span className="mt-1 text-xs text-muted-foreground">{Math.round(progress)}%</span>
+          </div>
+        ) : (
+          <>
+            <Upload className="h-8 w-8 text-muted-foreground" />
+            <span className="mt-2 text-xs text-muted-foreground text-center">SUBIR FOTO</span>
+          </>
+        )}
+      </Label>
+      {imageUrl && (
+        <Button
+          type="button"
+          variant="destructive"
+          size="icon"
+          className="absolute top-1 right-1 h-6 w-6 opacity-0 group-hover/upload:opacity-100 transition-opacity"
+          onClick={onRemove}
+        >
+          <Trash2 className="h-4 w-4" />
+        </Button>
+      )}
+      <Input id={`file-upload-${id}`} type="file" className="sr-only" accept="image/*" onChange={handleFileChange} disabled={progress !== null || !!imageUrl} />
+    </div>
+  );
+};
+
 
 export default function InspectionPage() {
   const { toast } = useToast();
   const { userProfile } = useAuth();
   const firestore = useFirestore();
+  const storage = useStorage();
   const isInitialLoad = useRef(true);
 
   const [headerData, setHeaderData] = useState<HeaderData>({
@@ -126,6 +171,8 @@ export default function InspectionPage() {
   const [inspectionValues, setInspectionValues] = useState<InspectionValues>({});
   const [kmInicioTurno, setKmInicioTurno] = useState('');
   const [observation, setObservation] = useState('');
+  const [imageUrls, setImageUrls] = useState<(string | null)[]>(Array(6).fill(null));
+  const [uploadProgress, setUploadProgress] = useState<(number | null)[]>(Array(6).fill(null));
 
   const [soatStatus, setSoatStatus] = useState<Status>(null);
   const [tecnomecanicaStatus, setTecnomecanicaStatus] = useState<Status>(null);
@@ -144,7 +191,8 @@ export default function InspectionPage() {
     currentHeaderData: HeaderData,
     currentInspectionValues: InspectionValues,
     currentKm: string,
-    currentObs: string
+    currentObs: string,
+    currentImageUrls: (string | null)[]
   ) => {
     if (!userProfile || !firestore || !currentHeaderData.placa) {
       setSaveStatus('error');
@@ -175,6 +223,7 @@ export default function InspectionPage() {
                     values: currentInspectionValues,
                     km: currentKm,
                     observation: currentObs,
+                    imageUrls: currentImageUrls,
                     timestamp: serverTimestamp() as Timestamp
                 }
             }
@@ -216,6 +265,7 @@ export default function InspectionPage() {
           setInspectionValues(todayEntry.values || {});
           setKmInicioTurno(todayEntry.km || '');
           setObservation(todayEntry.observation || '');
+          setImageUrls(todayEntry.imageUrls || Array(6).fill(null));
         }
       } else {
          setHeaderData(prev => ({
@@ -245,8 +295,8 @@ export default function InspectionPage() {
         return;
     }
     setSaveStatus('idle');
-    handleAutoSave(headerData, inspectionValues, kmInicioTurno, observation);
-  }, [headerData, inspectionValues, kmInicioTurno, observation, isLoading, handleAutoSave]);
+    handleAutoSave(headerData, inspectionValues, kmInicioTurno, observation, imageUrls);
+  }, [headerData, inspectionValues, kmInicioTurno, observation, imageUrls, isLoading, handleAutoSave]);
 
 
   const handleHeaderChange = (field: keyof HeaderData, value: string) => {
@@ -255,6 +305,68 @@ export default function InspectionPage() {
 
   const handleInspectionChange = (itemId: string, value: InspectionValue) => {
     setInspectionValues(prev => ({ ...prev, [itemId]: value }));
+  };
+  
+  const handleImageUpload = async (file: File, index: number) => {
+    if (!storage || !userProfile?.placa) return;
+    
+    const filePath = `inspections/${userProfile.placa}/${currentMonthId}/${currentDay}/${file.name}_${Date.now()}`;
+    const fileRef = storageRef(storage, filePath);
+    const uploadTask = uploadBytesResumable(fileRef, file);
+    
+    uploadTask.on('state_changed',
+        (snapshot) => {
+            const progress = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
+            setUploadProgress(prev => {
+                const newProgress = [...prev];
+                newProgress[index] = progress;
+                return newProgress;
+            });
+        },
+        (error) => {
+            console.error("Upload failed:", error);
+            toast({ variant: 'destructive', title: 'Error de Subida', description: 'No se pudo subir la imagen.' });
+            setUploadProgress(prev => {
+                const newProgress = [...prev];
+                newProgress[index] = null;
+                return newProgress;
+            });
+        },
+        () => {
+            getDownloadURL(uploadTask.snapshot.ref).then((downloadURL) => {
+                setImageUrls(prev => {
+                    const newUrls = [...prev];
+                    newUrls[index] = downloadURL;
+                    return newUrls;
+                });
+                setUploadProgress(prev => {
+                    const newProgress = [...prev];
+                    newProgress[index] = null;
+                    return newProgress;
+                });
+            });
+        }
+    );
+  };
+
+  const handleImageRemove = async (index: number) => {
+    const url = imageUrls[index];
+    if (!url || !storage) return;
+
+    try {
+        const imageRef = storageRef(storage, url);
+        await deleteObject(imageRef);
+    } catch (error: any) {
+        if (error.code !== 'storage/object-not-found') {
+          console.warn("Could not delete image from storage, it may have already been deleted:", error);
+        }
+    }
+    
+    setImageUrls(prev => {
+        const newUrls = [...prev];
+        newUrls[index] = null;
+        return newUrls;
+    });
   };
 
   const checkDateStatus = (dateString: string): Status => {
@@ -482,7 +594,16 @@ export default function InspectionPage() {
               <div>
                 <Label>FOTOS (MÁXIMO 6)</Label>
                 <div className="mt-2 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-                   {[...Array(6)].map((_, i) => <PhotoUploadSlot key={i} id={i + 1} />)}
+                   {[...Array(6)].map((_, i) => (
+                    <PhotoUploadSlot
+                      key={i}
+                      id={i}
+                      imageUrl={imageUrls[i]}
+                      progress={uploadProgress[i]}
+                      onFileSelect={(file) => handleImageUpload(file, i)}
+                      onRemove={() => handleImageRemove(i)}
+                    />
+                  ))}
                 </div>
               </div>
             </CardContent>
