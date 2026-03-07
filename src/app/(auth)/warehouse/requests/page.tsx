@@ -130,7 +130,7 @@ export default function RequestsPage() {
   const handleSave = async (itemToSave: EnrichedRequestItem) => {
     if (!firestore) return;
     
-    const { id, supplyRequestId, fulfilledQuantity, loteEntregado, itemStatus } = itemToSave;
+    const { id, supplyRequestId, fulfilledQuantity, loteEntregado, itemStatus, vencimientoEntregado } = itemToSave;
     const itemRef = doc(firestore, `supply_requests/${supplyRequestId}/items`, id);
 
     try {
@@ -138,6 +138,7 @@ export default function RequestsPage() {
         fulfilledQuantity: Number(fulfilledQuantity) || 0,
         loteEntregado: loteEntregado || '',
         itemStatus: itemStatus,
+        vencimientoEntregado: vencimientoEntregado || '',
         updatedAt: serverTimestamp(),
       });
       
@@ -231,7 +232,6 @@ export default function RequestsPage() {
         const worksheet = workbook.worksheets[0];
         if (!worksheet) throw new Error('La plantilla de Excel parece estar vacía.');
 
-        // --- DATA POPULATION ---
         const firstItem = itemsToExport[0];
         const requesterName = firstItem.requesterName;
         const requesterRole = "Auxiliar";
@@ -239,61 +239,59 @@ export default function RequestsPage() {
         const warehouseRole = "Almacén";
         const deliveryDate = new Date();
 
-        // Header
         worksheet.getCell('B4').value = format(firstItem.requestDateObject || new Date(), 'dd/MM/yyyy');
         worksheet.getCell('E4').value = firstItem.vehicleIdentifier;
         worksheet.getCell('I4').value = firstItem.requesterCodSds || '';
 
-        // Section 1: Solicitados (max 10 rows from 7 to 16)
-        itemsToExport.slice(0, 10).forEach((item, index) => {
+        const solicitadosOverflow = Math.max(0, itemsToExport.length - 10);
+        if (solicitadosOverflow > 0) {
+           worksheet.spliceRows(17, solicitadosOverflow); // Remove old empty rows if any
+           worksheet.insertRows(17, Array(solicitadosOverflow).fill([]));
+        }
+
+        itemsToExport.slice(0, 10 + solicitadosOverflow).forEach((item, index) => {
             const row = 7 + index;
             worksheet.getCell(`A${row}`).value = item.itemName;
-            // C: HISTORIA CLINICA - not available
-            worksheet.getCell(`E${row}`).value = 'X'; // Assume CONSUMO
-            // G: LOTE - not available for request
+            const historyNumberMatch = item.notes?.match(/HC:\s*(.*)/);
+            worksheet.getCell(`C${row}`).value = historyNumberMatch ? historyNumberMatch[1].trim() : '';
+            worksheet.getCell(`E${row}`).value = 'X';
             worksheet.getCell(`H${row}`).value = item.registroInvima;
             worksheet.getCell(`J${row}`).value = item.requestedQuantity;
         });
 
-        const solicitadosOverflow = Math.max(0, itemsToExport.length - 10);
-        if (solicitadosOverflow > 0) {
-           worksheet.spliceRows(17, 0, ...Array(solicitadosOverflow).fill([]));
+        const signatureRowShift = solicitadosOverflow;
+        worksheet.getCell(`A${19 + signatureRowShift}`).value = requesterName;
+        worksheet.getCell(`B${20 + signatureRowShift}`).value = requesterRole;
+        worksheet.getCell(`H${19 + signatureRowShift}`).value = warehouseName;
+        worksheet.getCell(`I${20 + signatureRowShift}`).value = warehouseRole;
+
+        worksheet.getCell(`A${26 + signatureRowShift}`).value = format(deliveryDate, 'dd/MM/yyyy');
+        worksheet.getCell(`E${25 + signatureRowShift}`).value = format(deliveryDate, 'HH:mm');
+
+        const fulfilledItems = itemsToExport.filter(item => item.itemStatus === 'Fulfilled');
+        const entregadosOverflow = Math.max(0, fulfilledItems.length - 10);
+        if (entregadosOverflow > 0) {
+            worksheet.spliceRows(38 + signatureRowShift, entregadosOverflow);
+            worksheet.insertRows(38 + signatureRowShift, Array(entregadosOverflow).fill([]));
         }
 
-        // Section 1: Signatures
-        worksheet.getCell(`A${19 + solicitadosOverflow}`).value = requesterName;
-        worksheet.getCell(`B${20 + solicitadosOverflow}`).value = requesterRole;
-        worksheet.getCell(`H${19 + solicitadosOverflow}`).value = warehouseName;
-        worksheet.getCell(`I${20 + solicitadosOverflow}`).value = warehouseRole;
-
-        // Section 2: Delivery Info
-        worksheet.getCell(`A${26 + solicitadosOverflow}`).value = format(deliveryDate, 'dd/MM/yyyy');
-        worksheet.getCell(`E${26 + solicitadosOverflow}`).value = format(deliveryDate, 'HH:mm');
-
-        // Section 3: Entregados
-        const fulfilledItems = itemsToExport.filter(item => item.itemStatus === 'Fulfilled');
-        fulfilledItems.slice(0, 10).forEach((item, index) => {
-            const row = 28 + solicitadosOverflow + index;
+        fulfilledItems.slice(0, 10 + entregadosOverflow).forEach((item, index) => {
+            const row = 28 + signatureRowShift + index;
             worksheet.getCell(`A${row}`).value = item.itemName;
-            // F: FECHA VENCIMIENTO - not available
+            if (item.vencimientoEntregado) {
+                worksheet.getCell(`F${row}`).value = new Date(item.vencimientoEntregado + 'T00:00:00');
+            }
             worksheet.getCell(`G${row}`).value = item.loteEntregado;
             worksheet.getCell(`H${row}`).value = item.registroInvima;
             worksheet.getCell(`J${row}`).value = item.fulfilledQuantity;
         });
         
-        const entregadosOverflow = Math.max(0, fulfilledItems.length - 10);
-        if (entregadosOverflow > 0) {
-            worksheet.spliceRows(38 + solicitadosOverflow, 0, ...Array(entregadosOverflow).fill([]));
-        }
-        const totalOverflow = solicitadosOverflow + entregadosOverflow;
-
-        // Section 3: Signatures
+        const totalOverflow = signatureRowShift + entregadosOverflow;
         worksheet.getCell(`A${40 + totalOverflow}`).value = warehouseName;
         worksheet.getCell(`B${42 + totalOverflow}`).value = warehouseRole;
         worksheet.getCell(`H${40 + totalOverflow}`).value = requesterName;
         worksheet.getCell(`I${42 + totalOverflow}`).value = requesterRole;
 
-        // --- FILE GENERATION ---
         const buffer = await workbook.xlsx.writeBuffer();
         const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
         const url = window.URL.createObjectURL(blob);
@@ -336,15 +334,17 @@ export default function RequestsPage() {
             <TableHead>Móvil</TableHead>
             <TableHead>Solicitó</TableHead>
             <TableHead>Cant. Solicitada</TableHead>
+            <TableHead>HC/Motivo</TableHead>
             <TableHead>Estado</TableHead>
             <TableHead>Lote Entregado</TableHead>
+            <TableHead>Vencimiento Entrega</TableHead>
             <TableHead>Cant. Entregada</TableHead>
             <TableHead className="text-right">Acciones</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
             {isLoading ? (
-              <TableRow><TableCell colSpan={10} className="h-24 text-center"><Loader2 className="mx-auto h-6 w-6 animate-spin" /></TableCell></TableRow>
+              <TableRow><TableCell colSpan={12} className="h-24 text-center"><Loader2 className="mx-auto h-6 w-6 animate-spin" /></TableCell></TableRow>
             ) : listItems.length > 0 ? (
               listItems.map(item => (
                 <TableRow key={item.id}>
@@ -362,6 +362,7 @@ export default function RequestsPage() {
                   <TableCell>{item.vehicleIdentifier}</TableCell>
                   <TableCell>{item.requesterName}</TableCell>
                   <TableCell>{item.requestedQuantity}</TableCell>
+                  <TableCell>{item.notes || '-'}</TableCell>
                   <TableCell>
                       <Select value={item.itemStatus} onValueChange={(value: Status) => handleUpdateItem(item.id, 'itemStatus', value)}>
                           <SelectTrigger className="w-36"><SelectValue /></SelectTrigger>
@@ -388,6 +389,19 @@ export default function RequestsPage() {
                   <TableCell>
                       {type === 'pending' ? (
                         <Input
+                          type="date"
+                          className="w-36"
+                          value={item.vencimientoEntregado || ''}
+                          onChange={(e) => handleUpdateItem(item.id, 'vencimientoEntregado', e.target.value)}
+                          disabled={item.itemStatus === 'Unavailable'}
+                        />
+                      ) : (
+                        item.vencimientoEntregado || '-'
+                      )}
+                  </TableCell>
+                  <TableCell>
+                      {type === 'pending' ? (
+                        <Input
                             type="number"
                             className="w-24"
                             placeholder="Cant..."
@@ -409,7 +423,7 @@ export default function RequestsPage() {
                 </TableRow>
               ))
             ) : (
-              <TableRow><TableCell colSpan={10} className="h-24 text-center">{type === 'pending' ? 'No hay solicitudes pendientes.' : 'No hay items entregados.'}</TableCell></TableRow>
+              <TableRow><TableCell colSpan={12} className="h-24 text-center">{type === 'pending' ? 'No hay solicitudes pendientes.' : 'No hay items entregados.'}</TableCell></TableRow>
             )}
         </TableBody>
       </Table>

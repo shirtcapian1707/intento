@@ -104,5 +104,6 @@ export interface SupplyRequestItem {
   createdAt: Timestamp;
   updatedAt?: Timestamp;
   loteEntregado?: string;
+  vencimientoEntregado?: string;
 }
     
