@@ -2,17 +2,22 @@
 
 import { differenceInMonths, isBefore, parseISO, startOfDay, format } from 'date-fns';
 
-type Lote = { vencimiento: string; cantidad: number };
+type Lote = {
+  expirationDate: string;
+  currentQuantity: number;
+};
 
-export type VencimientoStatusLabel = 'VIGENTE' | 'PRÓXIMO A VENCER' | 'VENCER EN < 2 MESES' | 'VENCIDO' | 'N/A';
+
+export type VencimientoStatusLabel = 'VIGENTE > 6M' | 'VENCE 1-5M' | 'VENCE < 1 MES' | 'VENCIDO' | 'N/A';
 export type BadgeVariant = 'success' | 'warning' | 'orange' | 'destructive' | 'secondary';
 
 export const getVencimientoInfo = (lotes: Lote[]): { variant: BadgeVariant; label: VencimientoStatusLabel, date: string } => {
     const today = startOfDay(new Date());
 
     const lotesConVencimiento = lotes
-        .filter(lote => lote.vencimiento && lote.vencimiento !== 'N/A' && lote.cantidad > 0)
-        .map(lote => ({ ...lote, vencimientoDate: parseISO(lote.vencimiento) }))
+        .filter(lote => lote.expirationDate && lote.expirationDate !== 'N/A' && lote.currentQuantity > 0)
+        // Ensure date is parsed in local timezone to avoid off-by-one errors
+        .map(lote => ({ ...lote, vencimientoDate: new Date(lote.expirationDate + 'T00:00:00') }))
         .sort((a, b) => a.vencimientoDate.getTime() - b.vencimientoDate.getTime());
 
     if (lotesConVencimiento.length === 0) {
@@ -28,14 +33,16 @@ export const getVencimientoInfo = (lotes: Lote[]): { variant: BadgeVariant; labe
 
     const monthsDiff = differenceInMonths(nearestVencimientoDate, today);
     
-    // Green: >= 6 months
+    // Verde: >= 6 meses
     if (monthsDiff >= 6) {
-        return { variant: 'success', label: 'VIGENTE', date: formattedDate };
+        return { variant: 'success', label: 'VIGENTE > 6M', date: formattedDate };
     }
-    // Yellow: 2-5 months
-    if (monthsDiff >= 2 && monthsDiff <= 5) {
-        return { variant: 'warning', label: 'PRÓXIMO A VENCER', date: formattedDate };
+    
+    // Amarillo: entre 1 y 5 meses
+    if (monthsDiff >= 1 && monthsDiff <= 5) {
+        return { variant: 'warning', label: 'VENCE 1-5M', date: formattedDate };
     }
-    // Orange: < 2 months
-    return { variant: 'orange', label: 'VENCER EN < 2 MESES', date: formattedDate };
+
+    // Anaranjado: menor a 1 mes (cubre el mes actual)
+    return { variant: 'orange', label: 'VENCE < 1 MES', date: formattedDate };
 };
