@@ -344,6 +344,7 @@ export default function InspectionPage() {
                     newProgress[index] = null;
                     return newProgress;
                 });
+                toast({ title: 'Imagen Subida', description: 'La evidencia ha sido guardada.'})
             });
         }
     );
@@ -356,9 +357,11 @@ export default function InspectionPage() {
     try {
         const imageRef = storageRef(storage, url);
         await deleteObject(imageRef);
+        toast({ title: 'Imagen Eliminada', description: 'La evidencia ha sido eliminada.'})
     } catch (error: any) {
         if (error.code !== 'storage/object-not-found') {
           console.warn("Could not delete image from storage, it may have already been deleted:", error);
+          toast({ variant: 'destructive', title: 'Error al eliminar', description: 'No se pudo eliminar la imagen del almacenamiento.'})
         }
     }
     
