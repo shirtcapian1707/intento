@@ -1,6 +1,6 @@
 'use client';
 import { useMemo, useState, useEffect, useCallback } from "react";
-import { addHours, format } from 'date-fns';
+import { format } from 'date-fns';
 import * as ExcelJS from 'exceljs';
 import { Button } from "@/components/ui/button";
 import {
@@ -26,6 +26,7 @@ import { useFirebase, useCollection, useMemoFirebase } from "@/firebase";
 import { collection, collectionGroup, getDocs, query, doc, updateDoc, serverTimestamp, orderBy } from "firebase/firestore";
 import type { Vehicle, UserProfile, SupplyItem, SupplyRequest, SupplyRequestItem as SupplyRequestItemType } from "@/lib/types";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useAuth } from "@/contexts/AuthContext";
 
 type Status = "Requested" | "Fulfilled" | "Unavailable";
 
@@ -33,9 +34,12 @@ interface EnrichedRequestItem extends SupplyRequestItemType {
   // Enriched fields
   itemName: string;
   requesterName: string;
+  requesterCodSds?: string;
+  requesterRole?: string;
   vehicleIdentifier: string;
   requestDate: string; // Formatted
   requestDateObject?: Date;
+  registroInvima?: string;
   // for local state management
   isModified?: boolean;
 }
@@ -45,6 +49,7 @@ export default function RequestsPage() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const { toast } = useToast();
   const { firestore } = useFirebase();
+  const { userProfile: warehouseProfile } = useAuth();
   const [isLoading, setIsLoading] = useState(true);
   const [isGenerating, setIsGenerating] = useState(false);
   const [items, setItems] = useState<EnrichedRequestItem[]>([]);
@@ -69,13 +74,11 @@ export default function RequestsPage() {
 
       const requests = requestsSnap.docs.map(d => ({ ...d.data(), id: d.id })) as SupplyRequest[];
       const requestItems = itemsSnap.docs.map(d => ({ ...d.data(), id: d.id })) as SupplyRequestItemType[];
-      const supplyItems = supplyItemsSnap.docs.map(d => ({ ...d.data(), id: d.id })) as SupplyItem[];
-      const users = usersSnap.docs.map(d => ({ ...d.data(), id: d.id })) as UserProfile[];
       const localVehicles = vehiclesSnap.docs.map(d => ({ ...d.data(), id: d.id })) as Vehicle[];
       
       const requestMap = new Map(requests.map(r => [r.id, r]));
-      const supplyItemMap = new Map(supplyItems.map(i => [i.id, i.name]));
-      const userMap = new Map(users.map(u => [u.id, `${u.firstName} ${u.lastName}`]));
+      const supplyItemMap = new Map(supplyItemsSnap.docs.map(i => [i.id, i.data() as SupplyItem]));
+      const userMap = new Map(usersSnap.docs.map(u => [u.id, u.data() as UserProfile]));
       const vehicleMap = new Map(localVehicles.map(v => [v.id, v.cardIdentifier]));
 
       const enriched = requestItems.map(item => {
@@ -83,10 +86,16 @@ export default function RequestsPage() {
         if (!parentRequest) return null;
 
         const requestDate = parentRequest.requestDate?.toDate();
+        const requesterProfile = userMap.get(parentRequest.requestedByUserId);
+        const supplyItemData = supplyItemMap.get(item.supplyItemId);
+
         return {
           ...item,
-          itemName: supplyItemMap.get(item.supplyItemId) || 'Desconocido',
-          requesterName: userMap.get(parentRequest.requestedByUserId) || 'Desconocido',
+          itemName: supplyItemData?.name || 'Desconocido',
+          registroInvima: supplyItemData?.registroInvima || '',
+          requesterName: requesterProfile ? `${requesterProfile.firstName} ${requesterProfile.lastName}` : 'Desconocido',
+          requesterCodSds: requesterProfile?.codSds || '',
+          requesterRole: requesterProfile?.role || 'auxiliary',
           vehicleIdentifier: vehicleMap.get(parentRequest.vehicleId) || 'N/A',
           requestDate: requestDate ? format(requestDate, 'dd/MM/yyyy HH:mm') : 'N/A',
           requestDateObject: requestDate,
@@ -193,67 +202,120 @@ export default function RequestsPage() {
       return;
     }
 
-    setIsGenerating(true);
     const itemsToExport = items.filter(item => selectedIds.has(item.id));
+    const requestIds = new Set(itemsToExport.map(item => item.supplyRequestId));
+
+    if (requestIds.size > 1) {
+        toast({
+            variant: "destructive",
+            title: "Múltiples Solicitudes",
+            description: "Por favor, exporte los items de una sola solicitud a la vez.",
+        });
+        return;
+    }
+    
+    if (!warehouseProfile) {
+        toast({ variant: "destructive", title: "Error", description: "No se pudo identificar al usuario de almacén." });
+        return;
+    }
+
+    setIsGenerating(true);
 
     try {
-      const response = await fetch(`/templates/FORMATO.SOLICITUD.DE.INSUMOS.xlsx`);
-      if (!response.ok) {
-        throw new Error('Plantilla FORMATO.SOLICITUD.DE.INSUMOS.xlsx no encontrada.');
-      }
-      const arrayBuffer = await response.arrayBuffer();
-      const workbook = new ExcelJS.Workbook();
-      await workbook.xlsx.load(arrayBuffer);
-      const worksheet = workbook.worksheets[0];
+        const response = await fetch(`/templates/FORMATO.SOLICITUD.DE.INSUMOS.xlsx`);
+        if (!response.ok) throw new Error('Plantilla FORMATO.SOLICITUD.DE.INSUMOS.xlsx no encontrada.');
+        
+        const arrayBuffer = await response.arrayBuffer();
+        const workbook = new ExcelJS.Workbook();
+        await workbook.xlsx.load(arrayBuffer);
+        const worksheet = workbook.worksheets[0];
+        if (!worksheet) throw new Error('La plantilla de Excel parece estar vacía.');
 
-      if (!worksheet) {
-        throw new Error('La plantilla de Excel parece estar vacía.');
-      }
+        // --- DATA POPULATION ---
+        const firstItem = itemsToExport[0];
+        const requesterName = firstItem.requesterName;
+        const requesterRole = "Auxiliar";
+        const warehouseName = `${warehouseProfile.firstName} ${warehouseProfile.lastName}`;
+        const warehouseRole = "Almacén";
+        const deliveryDate = new Date();
 
-      const startRow = worksheet.lastRow ? worksheet.lastRow.number + 1 : 2;
+        // Header
+        worksheet.getCell('B4').value = format(firstItem.requestDateObject || new Date(), 'dd/MM/yyyy');
+        worksheet.getCell('E4').value = firstItem.vehicleIdentifier;
+        worksheet.getCell('I4').value = firstItem.requesterCodSds || '';
 
-      itemsToExport.forEach((item, index) => {
-        const dueDate = item.requestDateObject ? addHours(item.requestDateObject, 24) : null;
-        const row = worksheet.getRow(startRow + index);
-        row.values = [
-            item.requestDate,
-            item.vehicleIdentifier,
-            item.itemName,
-            item.requesterName,
-            item.requestedQuantity,
-            item.itemStatus === 'Requested' ? 'Pendiente' : item.itemStatus === 'Fulfilled' ? 'Entregado' : 'Desabastecido',
-            item.loteEntregado || '-',
-            item.fulfilledQuantity ?? '-',
-            dueDate ? format(dueDate, 'dd/MM/yyyy HH:mm') : 'N/A'
-        ];
-      });
+        // Section 1: Solicitados (max 10 rows from 7 to 16)
+        itemsToExport.slice(0, 10).forEach((item, index) => {
+            const row = 7 + index;
+            worksheet.getCell(`A${row}`).value = item.itemName;
+            // C: HISTORIA CLINICA - not available
+            worksheet.getCell(`E${row}`).value = 'X'; // Assume CONSUMO
+            // G: LOTE - not available for request
+            worksheet.getCell(`H${row}`).value = item.registroInvima;
+            worksheet.getCell(`J${row}`).value = item.requestedQuantity;
+        });
 
-      const buffer = await workbook.xlsx.writeBuffer();
-      const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      const formattedDate = format(new Date(), 'yyyy-MM-dd');
-      a.href = url;
-      a.download = `Reporte_Solicitudes_Almacen_${formattedDate}.xlsx`;
-      document.body.appendChild(a);
-      a.click();
-      window.URL.revokeObjectURL(url);
-      a.remove();
+        const solicitadosOverflow = Math.max(0, itemsToExport.length - 10);
+        if (solicitadosOverflow > 0) {
+           worksheet.spliceRows(17, 0, ...Array(solicitadosOverflow).fill([]));
+        }
 
-      toast({
-        title: "Exportación Exitosa",
-        description: "El reporte de solicitudes ha sido generado.",
-      });
+        // Section 1: Signatures
+        worksheet.getCell(`A${19 + solicitadosOverflow}`).value = requesterName;
+        worksheet.getCell(`B${20 + solicitadosOverflow}`).value = requesterRole;
+        worksheet.getCell(`H${19 + solicitadosOverflow}`).value = warehouseName;
+        worksheet.getCell(`I${20 + solicitadosOverflow}`).value = warehouseRole;
+
+        // Section 2: Delivery Info
+        worksheet.getCell(`A${26 + solicitadosOverflow}`).value = format(deliveryDate, 'dd/MM/yyyy');
+        worksheet.getCell(`E${26 + solicitadosOverflow}`).value = format(deliveryDate, 'HH:mm');
+
+        // Section 3: Entregados
+        const fulfilledItems = itemsToExport.filter(item => item.itemStatus === 'Fulfilled');
+        fulfilledItems.slice(0, 10).forEach((item, index) => {
+            const row = 28 + solicitadosOverflow + index;
+            worksheet.getCell(`A${row}`).value = item.itemName;
+            // F: FECHA VENCIMIENTO - not available
+            worksheet.getCell(`G${row}`).value = item.loteEntregado;
+            worksheet.getCell(`H${row}`).value = item.registroInvima;
+            worksheet.getCell(`J${row}`).value = item.fulfilledQuantity;
+        });
+        
+        const entregadosOverflow = Math.max(0, fulfilledItems.length - 10);
+        if (entregadosOverflow > 0) {
+            worksheet.spliceRows(38 + solicitadosOverflow, 0, ...Array(entregadosOverflow).fill([]));
+        }
+        const totalOverflow = solicitadosOverflow + entregadosOverflow;
+
+        // Section 3: Signatures
+        worksheet.getCell(`A${40 + totalOverflow}`).value = warehouseName;
+        worksheet.getCell(`B${42 + totalOverflow}`).value = warehouseRole;
+        worksheet.getCell(`H${40 + totalOverflow}`).value = requesterName;
+        worksheet.getCell(`I${42 + totalOverflow}`).value = requesterRole;
+
+        // --- FILE GENERATION ---
+        const buffer = await workbook.xlsx.writeBuffer();
+        const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `Solicitud_${firstItem.vehicleIdentifier}_${format(deliveryDate, 'yyyy-MM-dd')}.xlsx`;
+        document.body.appendChild(a);
+        a.click();
+        window.URL.revokeObjectURL(url);
+        a.remove();
+
+        toast({ title: "Exportación Exitosa" });
 
     } catch (error) {
-      console.error("Error exporting requests:", error);
-      toast({
-        variant: "destructive",
-        title: "Error de Exportación",
-        description: `No se pudo generar el archivo Excel. ${(error as Error).message}`,
-      });
+        console.error("Error exporting requests:", error);
+        toast({
+            variant: "destructive",
+            title: "Error de Exportación",
+            description: `No se pudo generar el archivo Excel. ${(error as Error).message}`,
+        });
     } finally {
-      setIsGenerating(false);
+        setIsGenerating(false);
     }
   };
 
