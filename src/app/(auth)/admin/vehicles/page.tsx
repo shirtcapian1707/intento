@@ -152,7 +152,7 @@ export default function VehiclesPage() {
         onOpenChange={setIsVehicleDialogOpen} 
         vehicleToEdit={editingVehicle}
       />
-      <ReportDialog isOpen={isReportDialogOpen} onOpenChange={setIsReportDialogOpen} />
+      <ReportDialog isOpen={isReportDialogOpen} onOpenChange={setIsReportDialogOpen} vehicles={vehicles || []} />
     </div>
   );
 }

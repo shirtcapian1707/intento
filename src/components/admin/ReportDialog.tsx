@@ -18,11 +18,12 @@ import {
 } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '../ui/label';
-import { vehicles } from '@/lib/mock-data';
+import type { Vehicle } from '@/lib/types';
 
 type ReportDialogProps = {
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
+  vehicles: Vehicle[];
 };
 
 const formats = [
@@ -33,7 +34,7 @@ const formats = [
     { id: "oxygen", name: "Niveles de Oxígeno" },
 ];
 
-export function ReportDialog({ isOpen, onOpenChange }: ReportDialogProps) {
+export function ReportDialog({ isOpen, onOpenChange, vehicles }: ReportDialogProps) {
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
@@ -51,7 +52,7 @@ export function ReportDialog({ isOpen, onOpenChange }: ReportDialogProps) {
                 <SelectValue placeholder="Seleccione una móvil" />
               </SelectTrigger>
               <SelectContent>
-                {vehicles.map(v => <SelectItem key={v.id} value={v.id}>{v.id} ({v.plate})</SelectItem>)}
+                {vehicles?.map(v => <SelectItem key={v.id} value={v.cardIdentifier}>{v.cardIdentifier} ({v.licensePlate})</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
