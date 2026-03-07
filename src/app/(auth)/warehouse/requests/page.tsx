@@ -22,7 +22,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Filter, Download, Loader2, RefreshCw } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useFirebase, useCollection, useMemoFirebase } from "@/firebase";
-import { collection, collectionGroup, getDocs, query, doc, updateDoc, serverTimestamp } from "firebase/firestore";
+import { collection, collectionGroup, getDocs, query, doc, updateDoc, serverTimestamp, orderBy } from "firebase/firestore";
 import type { Vehicle, UserProfile, SupplyItem, SupplyRequest, SupplyRequestItem as SupplyRequestItemType } from "@/lib/types";
 
 type Status = "Requested" | "Fulfilled" | "Unavailable";
@@ -55,7 +55,7 @@ export default function RequestsPage() {
 
     try {
       const [requestsSnap, itemsSnap, supplyItemsSnap, usersSnap, vehiclesSnap] = await Promise.all([
-        getDocs(query(collection(firestore, 'supply_requests'), serverTimestamp() ? 'requestDate' : undefined, 'desc')),
+        getDocs(query(collection(firestore, 'supply_requests'), orderBy('requestDate', 'desc'))),
         getDocs(query(collectionGroup(firestore, 'items'))),
         getDocs(collection(firestore, 'supply_items')),
         getDocs(collection(firestore, 'users')),

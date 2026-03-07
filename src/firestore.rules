@@ -114,6 +114,7 @@ service cloud.firestore {
       match /items/{itemId} {
         allow create: if isOwnerOfIncoming('requestedByUserId');
         allow read, update, delete: if isOwnerOfExisting('requestedByUserId') || isWarehouse();
+        allow list: if isWarehouse();
       }
     }
     
