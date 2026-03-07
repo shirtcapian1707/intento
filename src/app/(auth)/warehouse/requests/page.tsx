@@ -1,6 +1,6 @@
 'use client';
 import { useMemo, useState, useEffect, useCallback } from "react";
-import { format } from 'date-fns';
+import { addHours, format } from 'date-fns';
 import * as ExcelJS from 'exceljs';
 import { Button } from "@/components/ui/button";
 import {
@@ -25,6 +25,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useFirebase, useCollection, useMemoFirebase } from "@/firebase";
 import { collection, collectionGroup, getDocs, query, doc, updateDoc, serverTimestamp, orderBy } from "firebase/firestore";
 import type { Vehicle, UserProfile, SupplyItem, SupplyRequest, SupplyRequestItem as SupplyRequestItemType } from "@/lib/types";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 type Status = "Requested" | "Fulfilled" | "Unavailable";
 
@@ -34,6 +35,7 @@ interface EnrichedRequestItem extends SupplyRequestItemType {
   requesterName: string;
   vehicleIdentifier: string;
   requestDate: string; // Formatted
+  requestDateObject?: Date;
   // for local state management
   isModified?: boolean;
 }
@@ -46,6 +48,7 @@ export default function RequestsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isGenerating, setIsGenerating] = useState(false);
   const [items, setItems] = useState<EnrichedRequestItem[]>([]);
+  const [activeTab, setActiveTab] = useState('pending');
 
   const { data: vehicles } = useCollection<Vehicle>(
     useMemoFirebase(() => firestore ? collection(firestore, 'vehicles') : null, [firestore])
@@ -79,12 +82,14 @@ export default function RequestsPage() {
         const parentRequest = requestMap.get(item.supplyRequestId);
         if (!parentRequest) return null;
 
+        const requestDate = parentRequest.requestDate?.toDate();
         return {
           ...item,
           itemName: supplyItemMap.get(item.supplyItemId) || 'Desconocido',
           requesterName: userMap.get(parentRequest.requestedByUserId) || 'Desconocido',
           vehicleIdentifier: vehicleMap.get(parentRequest.vehicleId) || 'N/A',
-          requestDate: parentRequest.requestDate ? format(parentRequest.requestDate.toDate(), 'dd/MM/yyyy HH:mm') : 'N/A',
+          requestDate: requestDate ? format(requestDate, 'dd/MM/yyyy HH:mm') : 'N/A',
+          requestDateObject: requestDate,
         };
       }).filter(Boolean) as EnrichedRequestItem[];
 
@@ -129,7 +134,7 @@ export default function RequestsPage() {
       
       const requestRef = doc(firestore, 'supply_requests', supplyRequestId);
       await updateDoc(requestRef, {
-          status: 'Ready',
+          status: itemStatus === 'Requested' ? 'Pending' : 'Ready',
           updatedAt: serverTimestamp()
       });
 
@@ -137,7 +142,7 @@ export default function RequestsPage() {
         title: "Solicitud actualizada",
         description: `El item ${itemToSave.itemName} ha sido guardado.`,
       });
-      handleUpdateItem(id, 'isModified', false);
+      fetchData();
 
     } catch (error) {
       console.error("Error updating item:", error);
@@ -157,12 +162,25 @@ export default function RequestsPage() {
     });
   }, [items, filterUnit, vehicles]);
 
-  const handleSelectAll = (checked: boolean) => {
+  const pendingItems = useMemo(() => {
+    return filteredItems.filter(item => item.itemStatus === 'Requested');
+  }, [filteredItems]);
+
+  const completedItems = useMemo(() => {
+    return filteredItems.filter(item => item.itemStatus !== 'Requested');
+  }, [filteredItems]);
+
+  const handleSelectAll = (checked: boolean, list: 'pending' | 'completed') => {
+    const itemsToSelect = list === 'pending' ? pendingItems : completedItems;
+    const itemIds = itemsToSelect.map(item => item.id);
+    
+    const newSet = new Set(selectedIds);
     if (checked) {
-      setSelectedIds(new Set(filteredItems.map(item => item.id)));
+      itemIds.forEach(id => newSet.add(id));
     } else {
-      setSelectedIds(new Set());
+      itemIds.forEach(id => newSet.delete(id));
     }
+    setSelectedIds(newSet);
   };
 
   const handleExport = async () => {
@@ -176,35 +194,40 @@ export default function RequestsPage() {
     }
 
     setIsGenerating(true);
-
     const itemsToExport = items.filter(item => selectedIds.has(item.id));
 
     try {
+      const response = await fetch(`/templates/FORMATO.SOLICITUD.DE.INSUMOS.xlsx`);
+      if (!response.ok) {
+        throw new Error('Plantilla FORMATO.SOLICITUD.DE.INSUMOS.xlsx no encontrada.');
+      }
+      const arrayBuffer = await response.arrayBuffer();
       const workbook = new ExcelJS.Workbook();
-      const worksheet = workbook.addWorksheet('Solicitudes');
+      await workbook.xlsx.load(arrayBuffer);
+      const worksheet = workbook.worksheets[0];
 
-      worksheet.columns = [
-        { header: 'Fecha de Solicitud', key: 'requestDate', width: 20 },
-        { header: 'Móvil', key: 'vehicleIdentifier', width: 15 },
-        { header: 'Ítem Solicitado', key: 'itemName', width: 40 },
-        { header: 'Solicitado por', key: 'requesterName', width: 25 },
-        { header: 'Cant. Solicitada', key: 'requestedQuantity', width: 20 },
-        { header: 'Estado', key: 'itemStatus', width: 15 },
-        { header: 'Lote Entregado', key: 'loteEntregado', width: 20 },
-        { header: 'Cant. Entregada', key: 'fulfilledQuantity', width: 20 },
-      ];
-      
-      worksheet.getRow(1).font = { bold: true };
+      if (!worksheet) {
+        throw new Error('La plantilla de Excel parece estar vacía.');
+      }
 
-      itemsToExport.forEach(item => {
-        worksheet.addRow({
-          ...item,
-          itemStatus: item.itemStatus === 'Requested' ? 'Pendiente' : item.itemStatus === 'Fulfilled' ? 'Entregado' : 'Desabastecido',
-          loteEntregado: item.loteEntregado || '-',
-          fulfilledQuantity: item.fulfilledQuantity ?? '-'
-        });
+      const startRow = worksheet.lastRow ? worksheet.lastRow.number + 1 : 2;
+
+      itemsToExport.forEach((item, index) => {
+        const dueDate = item.requestDateObject ? addHours(item.requestDateObject, 24) : null;
+        const row = worksheet.getRow(startRow + index);
+        row.values = [
+            item.requestDate,
+            item.vehicleIdentifier,
+            item.itemName,
+            item.requesterName,
+            item.requestedQuantity,
+            item.itemStatus === 'Requested' ? 'Pendiente' : item.itemStatus === 'Fulfilled' ? 'Entregado' : 'Desabastecido',
+            item.loteEntregado || '-',
+            item.fulfilledQuantity ?? '-',
+            dueDate ? format(dueDate, 'dd/MM/yyyy HH:mm') : 'N/A'
+        ];
       });
-      
+
       const buffer = await workbook.xlsx.writeBuffer();
       const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
       const url = window.URL.createObjectURL(blob);
@@ -227,12 +250,109 @@ export default function RequestsPage() {
       toast({
         variant: "destructive",
         title: "Error de Exportación",
-        description: "No se pudo generar el archivo Excel.",
+        description: `No se pudo generar el archivo Excel. ${(error as Error).message}`,
       });
     } finally {
       setIsGenerating(false);
     }
   };
+
+  const renderTable = (listItems: EnrichedRequestItem[], type: 'pending' | 'completed') => (
+    <div className="border rounded-lg overflow-x-auto">
+      <Table className="min-w-max">
+        <TableHeader>
+          <TableRow>
+            <TableHead className="w-[50px]">
+              <Checkbox
+                aria-label="Seleccionar todo en esta pestaña"
+                checked={listItems.length > 0 && listItems.every(item => selectedIds.has(item.id))}
+                onCheckedChange={(checked) => handleSelectAll(Boolean(checked), type)}
+              />
+            </TableHead>
+            <TableHead>Fecha</TableHead>
+            <TableHead>Ítem</TableHead>
+            <TableHead>Móvil</TableHead>
+            <TableHead>Solicitó</TableHead>
+            <TableHead>Cant. Solicitada</TableHead>
+            <TableHead>Estado</TableHead>
+            <TableHead>Lote Entregado</TableHead>
+            <TableHead>Cant. Entregada</TableHead>
+            <TableHead className="text-right">Acciones</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+            {isLoading ? (
+              <TableRow><TableCell colSpan={10} className="h-24 text-center"><Loader2 className="mx-auto h-6 w-6 animate-spin" /></TableCell></TableRow>
+            ) : listItems.length > 0 ? (
+              listItems.map(item => (
+                <TableRow key={item.id}>
+                  <TableCell><Checkbox
+                      checked={selectedIds.has(item.id)}
+                      onCheckedChange={(checked) => {
+                          const newSet = new Set(selectedIds);
+                          if (checked) newSet.add(item.id);
+                          else newSet.delete(item.id);
+                          setSelectedIds(newSet);
+                      }}
+                  /></TableCell>
+                  <TableCell>{item.requestDate}</TableCell>
+                  <TableCell className="font-medium">{item.itemName}</TableCell>
+                  <TableCell>{item.vehicleIdentifier}</TableCell>
+                  <TableCell>{item.requesterName}</TableCell>
+                  <TableCell>{item.requestedQuantity}</TableCell>
+                  <TableCell>
+                      <Select value={item.itemStatus} onValueChange={(value: Status) => handleUpdateItem(item.id, 'itemStatus', value)}>
+                          <SelectTrigger className="w-36"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                              <SelectItem value="Requested">Pendiente</SelectItem>
+                              <SelectItem value="Fulfilled">Entregado</SelectItem>
+                              <SelectItem value="Unavailable">Desabastecido</SelectItem>
+                          </SelectContent>
+                      </Select>
+                  </TableCell>
+                  <TableCell>
+                      {type === 'pending' ? (
+                        <Input 
+                          className="w-32"
+                          placeholder="Lote..."
+                          value={item.loteEntregado || ''}
+                          onChange={(e) => handleUpdateItem(item.id, 'loteEntregado', e.target.value)}
+                          disabled={item.itemStatus === 'Unavailable'}
+                        />
+                      ) : (
+                        item.loteEntregado || '-'
+                      )}
+                  </TableCell>
+                  <TableCell>
+                      {type === 'pending' ? (
+                        <Input
+                            type="number"
+                            className="w-24"
+                            placeholder="Cant..."
+                            value={item.fulfilledQuantity ?? ''}
+                            onChange={(e) => handleUpdateItem(item.id, 'fulfilledQuantity', e.target.value)}
+                            disabled={item.itemStatus === 'Unavailable'}
+                        />
+                      ) : (
+                        item.fulfilledQuantity ?? '-'
+                      )}
+                  </TableCell>
+                  <TableCell className="text-right">
+                      {type === 'pending' ? (
+                        <Button variant="ghost" size="sm" onClick={() => handleSave(item)} disabled={!item.isModified}>
+                          Guardar
+                        </Button>
+                      ) : '-'}
+                  </TableCell>
+                </TableRow>
+              ))
+            ) : (
+              <TableRow><TableCell colSpan={10} className="h-24 text-center">{type === 'pending' ? 'No hay solicitudes pendientes.' : 'No hay items entregados.'}</TableCell></TableRow>
+            )}
+        </TableBody>
+      </Table>
+    </div>
+  );
 
   return (
     <div className="flex flex-col gap-6">
@@ -267,91 +387,19 @@ export default function RequestsPage() {
           </Select>
         </div>
       </div>
-
-      <div className="border rounded-lg overflow-x-auto">
-        <Table className="min-w-max">
-          <TableHeader>
-            <TableRow>
-              <TableHead className="w-[50px]">
-                <Checkbox
-                  aria-label="Seleccionar todo"
-                  checked={filteredItems.length > 0 && selectedIds.size === filteredItems.length}
-                  onCheckedChange={(checked) => handleSelectAll(Boolean(checked))}
-                />
-              </TableHead>
-              <TableHead>Fecha</TableHead>
-              <TableHead>Ítem</TableHead>
-              <TableHead>Móvil</TableHead>
-              <TableHead>Solicitó</TableHead>
-              <TableHead>Cant. Solicitada</TableHead>
-              <TableHead>Estado</TableHead>
-              <TableHead>Lote Entregado</TableHead>
-              <TableHead>Cant. Entregada</TableHead>
-              <TableHead className="text-right">Acciones</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-              {isLoading ? (
-                <TableRow><TableCell colSpan={10} className="h-24 text-center"><Loader2 className="mx-auto h-6 w-6 animate-spin" /></TableCell></TableRow>
-              ) : filteredItems.length > 0 ? (
-                filteredItems.map(item => (
-                  <TableRow key={item.id}>
-                    <TableCell><Checkbox
-                        checked={selectedIds.has(item.id)}
-                        onCheckedChange={(checked) => {
-                            const newSet = new Set(selectedIds);
-                            if (checked) newSet.add(item.id);
-                            else newSet.delete(item.id);
-                            setSelectedIds(newSet);
-                        }}
-                    /></TableCell>
-                    <TableCell>{item.requestDate}</TableCell>
-                    <TableCell className="font-medium">{item.itemName}</TableCell>
-                    <TableCell>{item.vehicleIdentifier}</TableCell>
-                    <TableCell>{item.requesterName}</TableCell>
-                    <TableCell>{item.requestedQuantity}</TableCell>
-                    <TableCell>
-                        <Select value={item.itemStatus} onValueChange={(value: Status) => handleUpdateItem(item.id, 'itemStatus', value)}>
-                            <SelectTrigger className="w-36"><SelectValue /></SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="Requested">Pendiente</SelectItem>
-                                <SelectItem value="Fulfilled">Entregado</SelectItem>
-                                <SelectItem value="Unavailable">Desabastecido</SelectItem>
-                            </SelectContent>
-                        </Select>
-                    </TableCell>
-                    <TableCell>
-                        <Input 
-                          className="w-32"
-                          placeholder="Lote..."
-                          value={item.loteEntregado || ''}
-                          onChange={(e) => handleUpdateItem(item.id, 'loteEntregado', e.target.value)}
-                          disabled={item.itemStatus === 'Unavailable'}
-                        />
-                    </TableCell>
-                    <TableCell>
-                        <Input
-                            type="number"
-                            className="w-24"
-                            placeholder="Cant..."
-                            value={item.fulfilledQuantity ?? ''}
-                            onChange={(e) => handleUpdateItem(item.id, 'fulfilledQuantity', e.target.value)}
-                            disabled={item.itemStatus === 'Unavailable'}
-                        />
-                    </TableCell>
-                    <TableCell className="text-right">
-                        <Button variant="ghost" size="sm" onClick={() => handleSave(item)} disabled={!item.isModified}>
-                          Guardar
-                        </Button>
-                    </TableCell>
-                  </TableRow>
-                ))
-              ) : (
-                <TableRow><TableCell colSpan={10} className="h-24 text-center">No hay solicitudes pendientes.</TableCell></TableRow>
-              )}
-          </TableBody>
-        </Table>
-      </div>
+      
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+        <TabsList className="grid w-full grid-cols-2">
+            <TabsTrigger value="pending">Solicitudes Pendientes</TabsTrigger>
+            <TabsTrigger value="completed">Insumos Entregados</TabsTrigger>
+        </TabsList>
+        <TabsContent value="pending">
+          {renderTable(pendingItems, 'pending')}
+        </TabsContent>
+        <TabsContent value="completed">
+          {renderTable(completedItems, 'completed')}
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }
