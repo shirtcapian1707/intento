@@ -310,7 +310,8 @@ export default function InspectionPage() {
   const handleImageUpload = async (file: File, index: number) => {
     if (!storage || !userProfile?.placa) return;
     
-    const filePath = `inspections/${userProfile.placa}/${currentMonthId}/${currentDay}/${file.name}_${Date.now()}`;
+    const safeFileName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const filePath = `inspections/${userProfile.placa}/${currentMonthId}/${currentDay}/${safeFileName}_${Date.now()}`;
     const fileRef = storageRef(storage, filePath);
     const uploadTask = uploadBytesResumable(fileRef, file);
     
