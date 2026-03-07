@@ -166,7 +166,8 @@ export default function DailyControlPage() {
       supplyItemId: selectedItem.id,
       requestedQuantity: details.quantity,
       itemStatus: 'Requested',
-      createdAt: serverTimestamp()
+      createdAt: serverTimestamp(),
+      requestedByUserId: userProfile.id,
     };
     try {
         await setDoc(requestItemRef, requestItemData);

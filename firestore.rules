@@ -112,7 +112,8 @@ service cloud.firestore {
       allow list: if isSignedIn();
 
       match /items/{itemId} {
-        allow read, write: if isOwnerOfParentRequest(requestId) || isWarehouse();
+        allow create: if isOwnerOfIncoming('requestedByUserId');
+        allow read, update, delete: if isOwnerOfExisting('requestedByUserId') || isWarehouse();
       }
     }
     

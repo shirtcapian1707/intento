@@ -468,6 +468,10 @@
           "type": "string",
           "description": "Reference to the specific supply item being requested. (Relationship: SupplyItem 1:N SupplyRequestItem)"
         },
+        "requestedByUserId": {
+          "type": "string",
+          "description": "Denormalized reference to the user who created the parent request for authorization independence."
+        },
         "requestedQuantity": {
           "type": "number",
           "description": "The quantity of the item requested by the Auxiliary user."
@@ -495,7 +499,8 @@
         "supplyRequestId",
         "supplyItemId",
         "requestedQuantity",
-        "createdAt"
+        "createdAt",
+        "requestedByUserId"
       ]
     },
     "MonthlyDriverInspection": {
