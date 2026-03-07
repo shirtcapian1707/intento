@@ -132,7 +132,7 @@ export default function InvimaPage() {
             if (freshSnap.exists()) {
                 categoryId = freshSnap.id;
             } else {
-                const newCategoryData = {
+                const newCategoryData: Pick<SupplyCategory, 'id' | 'name' | 'description'> = {
                     id: newCatId,
                     name: categoryInfo.categoryName,
                     description: `Categoría para ${categoryInfo.categoryName}. Creada automáticamente.`
@@ -291,6 +291,17 @@ export default function InvimaPage() {
     }
   };
 
+  const handleExport = (category: Category, categoryLabel: string) => {
+    if (category === 'dispositivos') {
+      handleExportToExcel();
+    } else {
+      toast({
+        title: 'Funcionalidad en desarrollo',
+        description: `La exportación para '${categoryLabel}' aún no está implementada.`,
+      });
+    }
+  };
+
   return (
     <div className="flex flex-col gap-6">
       <div>
@@ -307,12 +318,10 @@ export default function InvimaPage() {
         {tabsConfig.map(tab => (
           <TabsContent key={tab.value} value={tab.value}>
             <div className="flex justify-end mb-4 gap-2">
-              {tab.value === 'dispositivos' && (
-                <Button variant="outline" onClick={handleExportToExcel} disabled={isLoading}>
+                <Button variant="outline" onClick={() => handleExport(tab.value as Category, tab.label)} disabled={isLoading}>
                   <Download className="mr-2 h-4 w-4" />
-                  Exportar INVIMA
+                  Exportar
                 </Button>
-              )}
               <Button onClick={() => handleAddClick(tab.value as Category)} disabled={isLoading}>
                 <PlusCircle className="mr-2 h-4 w-4" />
                 Agregar Insumo
