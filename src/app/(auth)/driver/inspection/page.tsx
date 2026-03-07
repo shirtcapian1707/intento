@@ -308,7 +308,10 @@ export default function InspectionPage() {
   };
   
   const handleImageUpload = async (file: File, index: number) => {
-    if (!storage || !userProfile?.id || !userProfile?.placa) return;
+    if (!storage || !userProfile?.id || !userProfile?.placa) {
+        toast({ variant: 'destructive', title: 'Error de Preparación', description: 'No se pudo obtener la información del usuario o del vehículo.' });
+        return;
+    }
 
     setUploadProgress(prev => {
         const newProgress = [...prev];
@@ -317,7 +320,7 @@ export default function InspectionPage() {
     });
 
     const safeFileName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const filePath = `inspections/${userProfile.id}/${userProfile.placa}/${currentMonthId}/${currentDay}/${safeFileName}_${Date.now()}`;
+    const filePath = `users/${userProfile.id}/inspections/${userProfile.placa}/${currentMonthId}/${currentDay}/${safeFileName}_${Date.now()}`;
     const fileRef = storageRef(storage, filePath);
     const uploadTask = uploadBytesResumable(fileRef, file);
     
@@ -332,10 +335,16 @@ export default function InspectionPage() {
         },
         (error) => {
             console.error("Upload failed with error:", error);
+            let description = 'No se pudo subir la imagen. Intente de nuevo.';
+            if (error.code === 'storage/unauthorized') {
+                description = 'No tiene permiso para subir archivos. Verifique las reglas de seguridad de almacenamiento.';
+            } else if (error.code === 'storage/canceled') {
+                description = 'La subida de la imagen fue cancelada.';
+            }
             toast({ 
                 variant: 'destructive', 
                 title: 'Error de Subida', 
-                description: `No se pudo subir la imagen. Motivo: ${error.code}` 
+                description: description
             });
             setUploadProgress(prev => {
                 const newProgress = [...prev];
