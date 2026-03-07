@@ -308,10 +308,16 @@ export default function InspectionPage() {
   };
   
   const handleImageUpload = async (file: File, index: number) => {
-    if (!storage || !userProfile?.placa) return;
-    
+    if (!storage || !userProfile?.id || !userProfile?.placa) return;
+
+    setUploadProgress(prev => {
+        const newProgress = [...prev];
+        newProgress[index] = 0;
+        return newProgress;
+    });
+
     const safeFileName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const filePath = `inspections/${userProfile.placa}/${currentMonthId}/${currentDay}/${safeFileName}_${Date.now()}`;
+    const filePath = `inspections/${userProfile.id}/${userProfile.placa}/${currentMonthId}/${currentDay}/${safeFileName}_${Date.now()}`;
     const fileRef = storageRef(storage, filePath);
     const uploadTask = uploadBytesResumable(fileRef, file);
     
@@ -325,8 +331,12 @@ export default function InspectionPage() {
             });
         },
         (error) => {
-            console.error("Upload failed:", error);
-            toast({ variant: 'destructive', title: 'Error de Subida', description: 'No se pudo subir la imagen.' });
+            console.error("Upload failed with error:", error);
+            toast({ 
+                variant: 'destructive', 
+                title: 'Error de Subida', 
+                description: `No se pudo subir la imagen. Motivo: ${error.code}` 
+            });
             setUploadProgress(prev => {
                 const newProgress = [...prev];
                 newProgress[index] = null;
@@ -346,6 +356,14 @@ export default function InspectionPage() {
                     return newProgress;
                 });
                 toast({ title: 'Imagen Subida', description: 'La evidencia ha sido guardada.'})
+            }).catch((error) => {
+                console.error("Failed to get download URL:", error);
+                toast({ variant: 'destructive', title: 'Error', description: 'La imagen se subió pero no se pudo obtener el enlace.' });
+                setUploadProgress(prev => {
+                    const newProgress = [...prev];
+                    newProgress[index] = null;
+                    return newProgress;
+                });
             });
         }
     );
