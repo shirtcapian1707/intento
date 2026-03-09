@@ -186,11 +186,82 @@ export default function InspectionPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [isExporting, setIsExporting] = useState(false);
+  
+  const [monthlyDoc, setMonthlyDoc] = useState<MonthlyInspectionDoc | null>(null);
 
   const selectedDay = useMemo(() => selectedDate.getDate(), [selectedDate]);
   const selectedMonthId = useMemo(() => `${selectedDate.getFullYear()}-${String(selectedDate.getMonth() + 1).padStart(2, '0')}`, [selectedDate]);
 
-  const getDocId = (plate: string) => plate ? `${plate}_${selectedMonthId}` : null;
+  // Effect 1: Fetches the entire monthly document when the month changes.
+  useEffect(() => {
+    async function fetchMonthlyDoc() {
+        if (!firestore || !userProfile?.placa) {
+            setIsLoading(true);
+            return;
+        }
+        setIsLoading(true);
+        setMonthlyDoc(null);
+
+        const docId = `${userProfile.placa}_${selectedMonthId}`;
+        const docRef = doc(firestore, 'monthly_driver_inspections', docId);
+        const docSnap = await getDoc(docRef);
+
+        if (docSnap.exists()) {
+            setMonthlyDoc(docSnap.data() as MonthlyInspectionDoc);
+        } else {
+            const defaultHeader: HeaderData = {
+                placa: userProfile.placa || '', marca: '', linea: '', modelo: '', cilindraje: '', servicio: '', claseVehiculo: '', combustible: '',
+                tipoCarroceria: '', tarjetaPropiedad: '',
+                nombreConductor: `${userProfile.firstName} ${userProfile.lastName}`,
+                identificacionConductor: `${userProfile.docType || 'C.C.'} ${userProfile.docNumber || ''}`,
+                mes: String(new Date(selectedMonthId + '-02').getMonth() + 1),
+                ano: String(new Date(selectedMonthId + '-02').getFullYear()),
+                sds: userProfile.codSds || '',
+                codInt: userProfile.codInt || '',
+                traccion: '', tipoAmbulancia: 'TAB', kmInicialMes: '', aseguradora: '', vencimientoSoat: '',
+                vencimientoTecno: '', cda: ''
+            };
+            setMonthlyDoc({
+                headerData: defaultHeader,
+                driverId: userProfile.id,
+                vehiclePlate: userProfile.placa,
+                monthId: selectedMonthId,
+                dailyEntries: {},
+            });
+        }
+        setIsLoading(false);
+    }
+    fetchMonthlyDoc();
+  }, [firestore, userProfile, selectedMonthId]);
+
+
+  // Effect 2: Populates the form state from the monthly document when day or document changes.
+  useEffect(() => {
+      isInitialLoad.current = true;
+
+      if (monthlyDoc) {
+          setHeaderData(monthlyDoc.headerData);
+
+          const dayEntry = monthlyDoc.dailyEntries?.[selectedDay];
+          if (dayEntry) {
+              setInspectionValues(dayEntry.values || {});
+              setKmInicioTurno(dayEntry.km || '');
+              setObservation(dayEntry.observation || '');
+              setImageUrls(dayEntry.imageUrls || Array(6).fill(null));
+          } else {
+              setInspectionValues({});
+              setKmInicioTurno('');
+              setObservation('');
+              setImageUrls(Array(6).fill(null));
+          }
+      }
+      
+      const timer = setTimeout(() => {
+          isInitialLoad.current = false;
+      }, 100);
+
+      return () => clearTimeout(timer);
+  }, [monthlyDoc, selectedDay]);
 
   const handleAutoSave = useCallback(debounce(async (
     currentHeaderData: HeaderData,
@@ -204,12 +275,7 @@ export default function InspectionPage() {
       return;
     }
     setSaveStatus('saving');
-    const docId = getDocId(currentHeaderData.placa);
-    if (!docId) {
-      setSaveStatus('error');
-      return;
-    }
-
+    const docId = `${currentHeaderData.placa}_${selectedMonthId}`;
     const docRef = doc(firestore, 'monthly_driver_inspections', docId);
 
     try {
@@ -223,7 +289,7 @@ export default function InspectionPage() {
             monthId: selectedMonthId,
             updatedAt: serverTimestamp(),
             dailyEntries: {
-                ...(existingData?.dailyEntries || {}),
+                ...(existingData?.dailyEntries || monthlyDoc?.dailyEntries || {}),
                 [selectedDay]: {
                     values: currentInspectionValues,
                     km: currentKm,
@@ -244,73 +310,16 @@ export default function InspectionPage() {
         console.error("Error auto-saving inspection:", error);
         setSaveStatus('error');
     }
-  }, 2000), [firestore, userProfile, selectedMonthId, selectedDay]);
+  }, 2000), [firestore, userProfile, selectedMonthId, selectedDay, monthlyDoc]);
 
+  // Effect 3: The autosave logic.
   useEffect(() => {
-    async function fetchInspectionData() {
-      // Reset daily fields before fetching to avoid showing stale data.
-      setInspectionValues({});
-      setKmInicioTurno('');
-      setObservation('');
-      setImageUrls(Array(6).fill(null));
-      setUploadProgress(Array(6).fill(null));
-      isInitialLoad.current = true;
-
-      if (!firestore || !userProfile?.placa) {
-        setIsLoading(false);
-        return;
-      }
-      setIsLoading(true);
-      const docId = getDocId(userProfile.placa);
-      if (!docId) {
-        setIsLoading(false);
-        return
-      };
-
-      const docRef = doc(firestore, 'monthly_driver_inspections', docId);
-      const docSnap = await getDoc(docRef);
-
-      if (docSnap.exists()) {
-        const data = docSnap.data() as MonthlyInspectionDoc;
-        setHeaderData(data.headerData);
-        const dayEntry = data.dailyEntries?.[selectedDay];
-        if (dayEntry) {
-          setInspectionValues(dayEntry.values || {});
-          setKmInicioTurno(dayEntry.km || '');
-          setObservation(dayEntry.observation || '');
-          setImageUrls(dayEntry.imageUrls || Array(6).fill(null));
-        }
-      } else {
-         setHeaderData(prev => ({
-            ...prev,
-            nombreConductor: `${userProfile.firstName} ${userProfile.lastName}`,
-            identificacionConductor: `${userProfile.docType || 'C.C.'} ${userProfile.docNumber || ''}`,
-            sds: userProfile.codSds || '',
-            codInt: userProfile.codInt || '',
-            placa: userProfile.placa || '',
-            tipoAmbulancia: 'TAB', // Default, can be changed
-            mes: String(selectedDate.getMonth() + 1),
-            ano: String(selectedDate.getFullYear()),
-        }));
-      }
-      setIsLoading(false);
-    }
-    fetchInspectionData();
-  }, [firestore, userProfile, selectedDate]);
-
-
-  useEffect(() => {
-    if (isLoading) {
-      return;
-    }
-    if (isInitialLoad.current) {
-        isInitialLoad.current = false;
+    if (isLoading || isInitialLoad.current) {
         return;
     }
     setSaveStatus('idle');
     handleAutoSave(headerData, inspectionValues, kmInicioTurno, observation, imageUrls);
   }, [headerData, inspectionValues, kmInicioTurno, observation, imageUrls, isLoading, handleAutoSave]);
-
 
   const handleHeaderChange = (field: keyof HeaderData, value: string) => {
     setHeaderData(prev => ({ ...prev, [field]: value }));
@@ -435,8 +444,7 @@ export default function InspectionPage() {
       return;
     }
     setIsExporting(true);
-    const docId = getDocId(headerData.placa);
-    if (!docId) return;
+    const docId = `${headerData.placa}_${selectedMonthId}`;
     
     const docRef = doc(firestore, 'monthly_driver_inspections', docId);
 
