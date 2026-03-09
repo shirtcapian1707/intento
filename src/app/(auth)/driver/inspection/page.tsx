@@ -152,7 +152,7 @@ const PhotoUploadSlot = ({ id, imageUrl, progress, onFileSelect, onRemove }: { i
           <Trash2 className="h-4 w-4" />
         </Button>
       )}
-      <Input id={`file-upload-${id}`} type="file" className="sr-only" accept="image/*" onChange={handleFileChange} disabled={progress !== null || !!imageUrl} />
+      <Input id={`file-upload-${id}`} type="file" className="sr-only" onChange={handleFileChange} disabled={progress !== null || !!imageUrl} />
     </div>
   );
 };
@@ -359,6 +359,41 @@ export default function InspectionPage() {
   const handleInspectionChange = (itemId: string, value: InspectionValue) => {
     setInspectionValues(prev => ({ ...prev, [itemId]: value }));
   };
+
+  const compressImage = (file: File): Promise<Blob> => {
+    return new Promise((resolve, reject) => {
+      const MAX_WIDTH = 800; // Max width for the resized image
+      const reader = new FileReader();
+      reader.readAsDataURL(file);
+      reader.onload = (event) => {
+        if (!event.target?.result) {
+          return reject(new Error("FileReader did not return a result."));
+        }
+        const img = document.createElement('img');
+        img.src = event.target.result as string;
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          const scaleFactor = img.width > MAX_WIDTH ? MAX_WIDTH / img.width : 1;
+          canvas.width = img.width * scaleFactor;
+          canvas.height = img.height * scaleFactor;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            return reject(new Error('Could not get canvas context'));
+          }
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          canvas.toBlob((blob) => {
+            if (blob) {
+              resolve(blob);
+            } else {
+              reject(new Error('Canvas to Blob conversion failed'));
+            }
+          }, 'image/jpeg', 0.9); // Compress to JPEG with 90% quality
+        };
+        img.onerror = (err) => reject(err);
+      };
+      reader.onerror = (err) => reject(err);
+    });
+  };
   
   const handleImageUpload = async (file: File, index: number) => {
     if (!storage || !userProfile?.id || !userProfile?.placa) {
@@ -372,64 +407,79 @@ export default function InspectionPage() {
         return newProgress;
     });
 
-    const safeFileName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const dayString = String(selectedDate.getDate()).padStart(2, '0');
-    const filePath = `users/${userProfile.id}/inspections/${userProfile.placa}/${selectedMonthId}/${dayString}/${safeFileName}_${Date.now()}`;
-    const fileRef = storageRef(storage, filePath);
-    const uploadTask = uploadBytesResumable(fileRef, file);
-    
-    uploadTask.on('state_changed',
-        (snapshot) => {
-            const progress = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
-            setUploadProgress(prev => {
-                const newProgress = [...prev];
-                newProgress[index] = progress;
-                return newProgress;
-            });
-        },
-        (error) => {
-            console.error("Upload failed with error:", error);
-            let description = 'No se pudo subir la imagen. Intente de nuevo.';
-            if (error.code === 'storage/unauthorized') {
-                description = 'No tiene permiso para subir archivos. Verifique las reglas de seguridad de almacenamiento.';
-            } else if (error.code === 'storage/canceled') {
-                description = 'La subida de la imagen fue cancelada.';
+    try {
+        const compressedBlob = await compressImage(file);
+        const safeFileName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+        const dayString = String(selectedDate.getDate()).padStart(2, '0');
+        const filePath = `users/${userProfile.id}/inspections/${userProfile.placa}/${selectedMonthId}/${dayString}/${safeFileName}_${Date.now()}.jpg`;
+        const fileRef = storageRef(storage, filePath);
+        const uploadTask = uploadBytesResumable(fileRef, compressedBlob);
+        
+        uploadTask.on('state_changed',
+            (snapshot) => {
+                const progress = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
+                setUploadProgress(prev => {
+                    const newProgress = [...prev];
+                    newProgress[index] = progress;
+                    return newProgress;
+                });
+            },
+            (error) => {
+                console.error("Upload failed with error:", error);
+                let description = 'No se pudo subir la imagen. Intente de nuevo.';
+                if (error.code === 'storage/unauthorized') {
+                    description = 'No tiene permiso para subir archivos. Verifique las reglas de seguridad de almacenamiento.';
+                } else if (error.code === 'storage/canceled') {
+                    description = 'La subida de la imagen fue cancelada.';
+                }
+                toast({ 
+                    variant: 'destructive', 
+                    title: 'Error de Subida', 
+                    description: `${description} (Código: ${error.code})`
+                });
+                setUploadProgress(prev => {
+                    const newProgress = [...prev];
+                    newProgress[index] = null;
+                    return newProgress;
+                });
+            },
+            () => {
+                getDownloadURL(uploadTask.snapshot.ref).then((downloadURL) => {
+                    setImageUrls(prev => {
+                        const newUrls = [...prev];
+                        newUrls[index] = downloadURL;
+                        return newUrls;
+                    });
+                    setUploadProgress(prev => {
+                        const newProgress = [...prev];
+                        newProgress[index] = null;
+                        return newProgress;
+                    });
+                    toast({ title: 'Imagen Subida', description: 'La evidencia ha sido guardada.'})
+                }).catch((error) => {
+                    console.error("Failed to get download URL:", error);
+                    toast({ variant: 'destructive', title: 'Error', description: 'La imagen se subió pero no se pudo obtener el enlace.' });
+                    setUploadProgress(prev => {
+                        const newProgress = [...prev];
+                        newProgress[index] = null;
+                        return newProgress;
+                    });
+                });
             }
-            toast({ 
-                variant: 'destructive', 
-                title: 'Error de Subida', 
-                description: `${description} (Código: ${error.code})`
-            });
-            setUploadProgress(prev => {
-                const newProgress = [...prev];
-                newProgress[index] = null;
-                return newProgress;
-            });
-        },
-        () => {
-            getDownloadURL(uploadTask.snapshot.ref).then((downloadURL) => {
-                setImageUrls(prev => {
-                    const newUrls = [...prev];
-                    newUrls[index] = downloadURL;
-                    return newUrls;
-                });
-                setUploadProgress(prev => {
-                    const newProgress = [...prev];
-                    newProgress[index] = null;
-                    return newProgress;
-                });
-                toast({ title: 'Imagen Subida', description: 'La evidencia ha sido guardada.'})
-            }).catch((error) => {
-                console.error("Failed to get download URL:", error);
-                toast({ variant: 'destructive', title: 'Error', description: 'La imagen se subió pero no se pudo obtener el enlace.' });
-                setUploadProgress(prev => {
-                    const newProgress = [...prev];
-                    newProgress[index] = null;
-                    return newProgress;
-                });
-            });
-        }
-    );
+        );
+    } catch (compressionError) {
+        console.error("Image compression failed:", compressionError);
+        toast({
+            variant: 'destructive',
+            title: 'Error de Compresión',
+            description: 'No se pudo procesar la imagen antes de subirla.'
+        });
+        setUploadProgress(prev => {
+            const newProgress = [...prev];
+            newProgress[index] = null;
+            return newProgress;
+        });
+    }
   };
 
   const handleImageRemove = async (index: number) => {
