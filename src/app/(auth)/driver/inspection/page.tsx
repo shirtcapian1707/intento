@@ -373,7 +373,8 @@ export default function InspectionPage() {
     });
 
     const safeFileName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const filePath = `users/${userProfile.id}/inspections/${userProfile.placa}/${selectedMonthId}/${selectedDay}/${safeFileName}_${Date.now()}`;
+    const dayString = String(selectedDate.getDate()).padStart(2, '0');
+    const filePath = `users/${userProfile.id}/inspections/${userProfile.placa}/${selectedMonthId}/${dayString}/${safeFileName}_${Date.now()}`;
     const fileRef = storageRef(storage, filePath);
     const uploadTask = uploadBytesResumable(fileRef, file);
     
