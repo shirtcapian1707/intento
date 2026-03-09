@@ -192,7 +192,6 @@ export default function InspectionPage() {
   const selectedDay = useMemo(() => selectedDate.getDate(), [selectedDate]);
   const selectedMonthId = useMemo(() => `${selectedDate.getFullYear()}-${String(selectedDate.getMonth() + 1).padStart(2, '0')}`, [selectedDate]);
 
-  // Effect 1: Fetches the entire monthly document when the month changes.
   useEffect(() => {
     async function fetchMonthlyDoc() {
         if (!firestore || !userProfile?.placa) {
@@ -247,7 +246,6 @@ export default function InspectionPage() {
   }, [firestore, userProfile, selectedMonthId]);
 
 
-  // Effect 2: Populates the form state from the monthly document when day or document changes.
   useEffect(() => {
       isInitialLoad.current = true;
 
@@ -343,7 +341,6 @@ export default function InspectionPage() {
         });
   }, 2000), [firestore, userProfile, selectedMonthId, selectedDay, monthlyDoc]);
 
-  // Effect 3: The autosave logic.
   useEffect(() => {
     if (isLoading || isInitialLoad.current) {
         return;
@@ -397,88 +394,79 @@ export default function InspectionPage() {
   
   const handleImageUpload = async (file: File, index: number) => {
     if (!storage || !userProfile?.id || !userProfile?.placa) {
-        toast({ variant: 'destructive', title: 'Error de Preparación', description: 'No se pudo obtener la información del usuario o del vehículo.' });
-        return;
+      toast({ variant: 'destructive', title: 'Error de Preparación', description: 'No se pudo obtener la información del usuario o del vehículo.' });
+      return;
     }
-
+  
     setUploadProgress(prev => {
-        const newProgress = [...prev];
-        newProgress[index] = 0;
-        return newProgress;
+      const newProgress = [...prev];
+      newProgress[index] = 0;
+      return newProgress;
     });
-
+  
+    let compressedBlob: Blob;
     try {
-        const compressedBlob = await compressImage(file);
-        const safeFileName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-        const dayString = String(selectedDate.getDate()).padStart(2, '0');
-        const filePath = `users/${userProfile.id}/inspections/${userProfile.placa}/${selectedMonthId}/${dayString}/${safeFileName}_${Date.now()}.jpg`;
-        const fileRef = storageRef(storage, filePath);
-        const uploadTask = uploadBytesResumable(fileRef, compressedBlob);
-        
-        uploadTask.on('state_changed',
-            (snapshot) => {
-                const progress = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
-                setUploadProgress(prev => {
-                    const newProgress = [...prev];
-                    newProgress[index] = progress;
-                    return newProgress;
-                });
-            },
-            (error) => {
-                console.error("Upload failed with error:", error);
-                let description = 'No se pudo subir la imagen. Intente de nuevo.';
-                if (error.code === 'storage/unauthorized') {
-                    description = 'No tiene permiso para subir archivos. Verifique las reglas de seguridad de almacenamiento.';
-                } else if (error.code === 'storage/canceled') {
-                    description = 'La subida de la imagen fue cancelada.';
-                }
-                toast({ 
-                    variant: 'destructive', 
-                    title: 'Error de Subida', 
-                    description: `${description} (Código: ${error.code})`
-                });
-                setUploadProgress(prev => {
-                    const newProgress = [...prev];
-                    newProgress[index] = null;
-                    return newProgress;
-                });
-            },
-            () => {
-                getDownloadURL(uploadTask.snapshot.ref).then((downloadURL) => {
-                    setImageUrls(prev => {
-                        const newUrls = [...prev];
-                        newUrls[index] = downloadURL;
-                        return newUrls;
-                    });
-                    setUploadProgress(prev => {
-                        const newProgress = [...prev];
-                        newProgress[index] = null;
-                        return newProgress;
-                    });
-                    toast({ title: 'Imagen Subida', description: 'La evidencia ha sido guardada.'})
-                }).catch((error) => {
-                    console.error("Failed to get download URL:", error);
-                    toast({ variant: 'destructive', title: 'Error', description: 'La imagen se subió pero no se pudo obtener el enlace.' });
-                    setUploadProgress(prev => {
-                        const newProgress = [...prev];
-                        newProgress[index] = null;
-                        return newProgress;
-                    });
-                });
-            }
-        );
+      compressedBlob = await compressImage(file);
     } catch (compressionError) {
-        console.error("Image compression failed:", compressionError);
-        toast({
-            variant: 'destructive',
-            title: 'Error de Compresión',
-            description: 'No se pudo procesar la imagen antes de subirla.'
-        });
-        setUploadProgress(prev => {
-            const newProgress = [...prev];
-            newProgress[index] = null;
-            return newProgress;
-        });
+      console.error("Image compression failed:", compressionError);
+      toast({
+        variant: 'destructive',
+        title: 'Error de Compresión',
+        description: 'No se pudo procesar la imagen antes de subirla.'
+      });
+      setUploadProgress(prev => {
+        const newProgress = [...prev];
+        newProgress[index] = null;
+        return newProgress;
+      });
+      return;
+    }
+  
+    const safeFileName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const dayString = String(selectedDate.getDate()).padStart(2, '0');
+    const filePath = `users/${userProfile.id}/inspections/${userProfile.placa}/${selectedMonthId}/${dayString}/${safeFileName}_${Date.now()}.jpg`;
+    const fileRef = storageRef(storage, filePath);
+    const uploadTask = uploadBytesResumable(fileRef, compressedBlob);
+  
+    uploadTask.on('state_changed', (snapshot) => {
+      const progress = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
+      setUploadProgress(prev => {
+        const newProgress = [...prev];
+        newProgress[index] = progress;
+        return newProgress;
+      });
+    });
+  
+    try {
+      await uploadTask;
+      const downloadURL = await getDownloadURL(uploadTask.snapshot.ref);
+  
+      setImageUrls(prev => {
+        const newUrls = [...prev];
+        newUrls[index] = downloadURL;
+        return newUrls;
+      });
+      toast({ title: 'Imagen Subida', description: 'La evidencia ha sido guardada.' });
+  
+    } catch (error: any) {
+      console.error("Upload failed with error:", error);
+      let description = 'No se pudo subir la imagen. Intente de nuevo.';
+      if (error.code === 'storage/unauthorized') {
+        description = 'No tiene permiso para subir archivos. Verifique las reglas de seguridad de almacenamiento.';
+      } else if (error.code === 'storage/canceled') {
+        description = 'La subida de la imagen fue cancelada.';
+      }
+      toast({
+        variant: 'destructive',
+        title: 'Error de Subida',
+        description: `${description} (Código: ${error.code})`
+      });
+    } finally {
+      setUploadProgress(prev => {
+        const newProgress = [...prev];
+        newProgress[index] = null;
+        return newProgress;
+      });
     }
   };
 
