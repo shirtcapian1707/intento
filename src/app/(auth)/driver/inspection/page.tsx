@@ -112,7 +112,7 @@ const InspectionRadioGroup = ({ label, value, onChange }: { label: string, value
   );
 };
 
-const PhotoUploadSlot = ({ id, imageUrl, progress, onFileSelect, onRemove }: { id: number, imageUrl: string | null, progress: number | null, onFileSelect: (file: File) => void, onRemove: () => void }) => {
+const PhotoUploadSlot = ({ id, imageUrl, isUploading, onFileSelect, onRemove }: { id: number, imageUrl: string | null, isUploading: boolean, onFileSelect: (file: File) => void, onRemove: () => void }) => {
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (file) {
@@ -124,15 +124,16 @@ const PhotoUploadSlot = ({ id, imageUrl, progress, onFileSelect, onRemove }: { i
     <div className="aspect-square w-full relative group/upload">
       <Label
         htmlFor={`file-upload-${id}`}
-        className="flex h-full w-full cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-input bg-card hover:bg-muted"
+        className={cn(
+          "flex h-full w-full cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-input bg-card",
+          !isUploading && "hover:bg-muted"
+        )}
       >
         {imageUrl ? (
           <Image src={imageUrl} alt={`Evidencia ${id + 1}`} fill className="object-cover rounded-md" />
-        ) : progress !== null ? (
+        ) : isUploading ? (
           <div className="flex flex-col items-center justify-center w-full h-full p-2">
             <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-            <Progress value={progress} className="w-full mt-2 h-2" />
-            <span className="mt-1 text-xs text-muted-foreground">{Math.round(progress)}%</span>
           </div>
         ) : (
           <>
@@ -141,7 +142,7 @@ const PhotoUploadSlot = ({ id, imageUrl, progress, onFileSelect, onRemove }: { i
           </>
         )}
       </Label>
-      {imageUrl && (
+      {imageUrl && !isUploading && (
         <Button
           type="button"
           variant="destructive"
@@ -152,7 +153,7 @@ const PhotoUploadSlot = ({ id, imageUrl, progress, onFileSelect, onRemove }: { i
           <Trash2 className="h-4 w-4" />
         </Button>
       )}
-      <Input id={`file-upload-${id}`} type="file" className="sr-only" onChange={handleFileChange} disabled={progress !== null || !!imageUrl} />
+      <Input id={`file-upload-${id}`} type="file" accept="image/*" className="sr-only" onChange={handleFileChange} disabled={isUploading || !!imageUrl} />
     </div>
   );
 };
@@ -178,7 +179,7 @@ export default function InspectionPage() {
   const [kmInicioTurno, setKmInicioTurno] = useState('');
   const [observation, setObservation] = useState('');
   const [imageUrls, setImageUrls] = useState<(string | null)[]>(Array(6).fill(null));
-  const [uploadProgress, setUploadProgress] = useState<(number | null)[]>(Array(6).fill(null));
+  const [uploadProgress, setUploadProgress] = useState<(boolean | null)[]>(Array(6).fill(null));
 
   const [soatStatus, setSoatStatus] = useState<Status>(null);
   const [tecnomecanicaStatus, setTecnomecanicaStatus] = useState<Status>(null);
@@ -397,78 +398,53 @@ export default function InspectionPage() {
       toast({ variant: 'destructive', title: 'Error de Preparación', description: 'No se pudo obtener la información del usuario o del vehículo.' });
       return;
     }
-  
+
     setUploadProgress(prev => {
-      const newProgress = [...prev];
-      newProgress[index] = 0;
-      return newProgress;
-    });
-  
-    let compressedBlob: Blob;
-    try {
-      compressedBlob = await compressImage(file);
-    } catch (compressionError) {
-      console.error("Image compression failed:", compressionError);
-      toast({
-        variant: 'destructive',
-        title: 'Error de Compresión',
-        description: 'No se pudo procesar la imagen antes de subirla.'
-      });
-      setUploadProgress(prev => {
         const newProgress = [...prev];
-        newProgress[index] = null;
+        newProgress[index] = true; // Set to true to indicate uploading
         return newProgress;
-      });
-      return;
-    }
-  
-    const safeFileName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const dayString = String(selectedDate.getDate()).padStart(2, '0');
-    const filePath = `users/${userProfile.id}/inspections/${userProfile.placa}/${selectedMonthId}/${dayString}/${safeFileName}_${Date.now()}.jpg`;
-    const fileRef = storageRef(storage, filePath);
-    const uploadTask = uploadBytesResumable(fileRef, compressedBlob);
-  
-    uploadTask.on('state_changed', (snapshot) => {
-      const progress = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
-      setUploadProgress(prev => {
-        const newProgress = [...prev];
-        newProgress[index] = progress;
-        return newProgress;
-      });
     });
-  
+
     try {
-      await uploadTask;
-      const downloadURL = await getDownloadURL(uploadTask.snapshot.ref);
-  
-      setImageUrls(prev => {
-        const newUrls = [...prev];
-        newUrls[index] = downloadURL;
-        return newUrls;
-      });
-      toast({ title: 'Imagen Subida', description: 'La evidencia ha sido guardada.' });
-  
+        const compressedBlob = await compressImage(file);
+        
+        const safeFileName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+        const dayString = String(selectedDate.getDate()).padStart(2, '0');
+        const filePath = `users/${userProfile.id}/inspections/${userProfile.placa}/${selectedMonthId}/${dayString}/${safeFileName}_${Date.now()}.jpg`;
+        const fileRef = storageRef(storage, filePath);
+        
+        const uploadTask = await uploadBytesResumable(fileRef, compressedBlob);
+        const downloadURL = await getDownloadURL(uploadTask.ref);
+
+        setImageUrls(prev => {
+            const newUrls = [...prev];
+            newUrls[index] = downloadURL;
+            return newUrls;
+        });
+        toast({ title: 'Imagen Subida', description: 'La evidencia ha sido guardada.' });
+
     } catch (error: any) {
-      console.error("Upload failed with error:", error);
-      let description = 'No se pudo subir la imagen. Intente de nuevo.';
-      if (error.code === 'storage/unauthorized') {
-        description = 'No tiene permiso para subir archivos. Verifique las reglas de seguridad de almacenamiento.';
-      } else if (error.code === 'storage/canceled') {
-        description = 'La subida de la imagen fue cancelada.';
-      }
-      toast({
-        variant: 'destructive',
-        title: 'Error de Subida',
-        description: `${description} (Código: ${error.code})`
-      });
+        console.error("Upload failed with error:", error);
+        let description = 'No se pudo subir la imagen. Intente de nuevo.';
+        if (error.code === 'storage/unauthorized') {
+            description = 'No tiene permiso para subir archivos. Verifique las reglas de seguridad de almacenamiento.';
+        } else if (error.code === 'storage/canceled') {
+            description = 'La subida de la imagen fue cancelada.';
+        }
+        toast({
+            variant: 'destructive',
+            title: 'Error de Subida',
+            description: `${description} (Código: ${error.code})`
+        });
     } finally {
-      setUploadProgress(prev => {
-        const newProgress = [...prev];
-        newProgress[index] = null;
-        return newProgress;
-      });
+        setUploadProgress(prev => {
+            const newProgress = [...prev];
+            newProgress[index] = false; // Set to false to stop spinner
+            return newProgress;
+        });
     }
   };
+
 
   const handleImageRemove = async (index: number) => {
     const url = imageUrls[index];
@@ -746,7 +722,7 @@ export default function InspectionPage() {
                       key={i}
                       id={i}
                       imageUrl={imageUrls[i]}
-                      progress={uploadProgress[i]}
+                      isUploading={!!uploadProgress[i]}
                       onFileSelect={(file) => handleImageUpload(file, i)}
                       onRemove={() => handleImageRemove(i)}
                     />
