@@ -18,7 +18,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Label } from '../ui/label';
-import type { Vehicle, UserProfile, SupplyItem, InventoryLot, CombinedInventoryItem } from '@/lib/types';
+import type { Vehicle, UserProfile, SupplyItem, InventoryLot, CombinedInventoryItem, SupplyCategory } from '@/lib/types';
 import { useToast } from '@/hooks/use-toast';
 import { Download, Loader2 } from 'lucide-react';
 import { useFirestore } from '@/firebase';
@@ -44,14 +44,14 @@ const formats = [
     { id: "inspection", name: "Inspección Preoperacional (Conductor)", type: 'monthly' },
     { id: "aseo", name: "Aseo y Desinfección (Auxiliar)", type: 'monthly' },
     { id: "biomedical", name: "Equipos Biomédicos (Auxiliar)", type: 'monthly' },
+    { id: "oxygen", name: "Niveles de Oxígeno (Auxiliar)", type: 'monthly' },
+    { id: "temperature", name: "Control de Temperatura (Auxiliar)", type: 'monthly' },
+    { id: "waste", name: "Gestión de Residuos (Auxiliar)", type: 'monthly' },
     { id: "daily_control", name: "Control Diario de Insumos (Auxiliar)", type: 'snapshot' },
     { id: "invima_dispositivos", name: "INVIMA - Dispositivos (Auxiliar)", type: 'snapshot' },
     { id: "invima_medicamentos", name: "INVIMA - Medicamentos (Auxiliar)", type: 'snapshot' },
     { id: "invima_reactivos", name: "INVIMA - Reactivos (Auxiliar)", type: 'snapshot' },
     { id: "invima_varios", name: "INVIMA - Varios (Auxiliar)", type: 'snapshot' },
-    { id: "oxygen", name: "Niveles de Oxígeno (Auxiliar)", type: 'monthly' },
-    { id: "temperature", name: "Control de Temperatura (Auxiliar)", type: 'monthly' },
-    { id: "waste", name: "Gestión de Residuos (Auxiliar)", type: 'monthly' },
 ];
 
 export function ReportDialog({ isOpen, onOpenChange, vehicles }: ReportDialogProps) {
@@ -94,52 +94,50 @@ export function ReportDialog({ isOpen, onOpenChange, vehicles }: ReportDialogPro
     const monthId = `${year}-${String(month).padStart(2, '0')}`;
     
     try {
-        let blob: Blob;
+        let blob: Blob | null = null;
         let fileName: string = 'reporte.xlsx';
         const docId = `${vehicle.licensePlate}_${monthId}`;
 
         switch(selectedFormatId) {
-            // MONTHLY REPORTS
             case 'inspection':
             case 'aseo':
             case 'biomedical':
             case 'oxygen':
             case 'temperature':
             case 'waste': {
-                const reportMeta = {
-                    inspection: { collection: 'monthly_driver_inspections', template: 'INVENTARIO.CONDUCTORES.xlsx', idField: 'assignedDriverId' },
-                    aseo: { collection: 'monthly_cleaning_reports', template: 'Limpieza.y.desinfeccion.xlsx', idField: 'assignedAuxiliaryId' },
-                    biomedical: { collection: 'monthly_biomedical_reports', template: vehicle.vehicleType === 'TAM' ? 'equipos.biomedicos.TAM.xlsx' : 'equipos.biomedicos.TAB.xlsx', idField: 'assignedAuxiliaryId' },
-                    oxygen: { collection: 'monthly_oxygen_reports', template: 'Control.Diario.de.Oxigeno.xlsx', idField: 'assignedAuxiliaryId' },
-                    temperature: { collection: 'monthly_temperature_reports', template: 'temperatura_y_humedad.xlsx', idField: 'assignedAuxiliaryId' },
-                    waste: { collection: 'monthly_waste_reports', template: 'Residuo.RH1.xlsx', idField: 'assignedAuxiliaryId' },
+                 const reportMeta = {
+                    inspection: { collection: 'monthly_driver_inspections', template: 'INVENTARIO.CONDUCTORES.xlsx' },
+                    aseo: { collection: 'monthly_cleaning_reports', template: 'Limpieza.y.desinfeccion.xlsx' },
+                    biomedical: { collection: 'monthly_biomedical_reports', template: vehicle.vehicleType === 'TAM' ? 'equipos.biomedicos.TAM.xlsx' : 'equipos.biomedicos.TAB.xlsx' },
+                    oxygen: { collection: 'monthly_oxygen_reports', template: 'Control.Diario.de.Oxigeno.xlsx' },
+                    temperature: { collection: 'monthly_temperature_reports', template: 'temperatura_y_humedad.xlsx' },
+                    waste: { collection: 'monthly_waste_reports', template: 'Residuo.RH1.xlsx' },
                 }[selectedFormatId];
-
+                
                 if (!reportMeta) throw new Error('Metadatos de reporte no encontrados');
 
                 const docRef = doc(firestore, reportMeta.collection, docId);
                 const docSnap = await getDoc(docRef);
                 if (!docSnap.exists()) throw new Error(`No hay datos de ${selectedFormat?.name} para este vehículo y mes.`);
                 const monthlyData = docSnap.data() as any;
+                
+                const userRef = doc(firestore, 'users', monthlyData.auxiliaryId || monthlyData.driverId);
+                const userSnap = await getDoc(userRef);
+                const user = userSnap.exists() ? userSnap.data() as UserProfile : null;
 
                 const response = await fetch(`/templates/${reportMeta.template}`);
                 if (!response.ok) throw new Error(`Plantilla no encontrada: ${reportMeta.template}`);
-                
                 const arrayBuffer = await response.arrayBuffer();
                 const workbook = new ExcelJS.Workbook();
                 await workbook.xlsx.load(arrayBuffer);
                 const worksheet = workbook.worksheets[0];
 
-                // Populate worksheet based on format
-                // This will be a large block of logic adapted from each page
-                // For brevity, let's assume population logic exists here for each report
-                // Example for inspection:
                 if (selectedFormatId === 'inspection') {
                     Object.entries(headerMapping.static).forEach(([key, cell]) => {
                         worksheet.getCell(cell).value = monthlyData.headerData[key as keyof typeof headerMapping.static] || null;
                     });
-                    if (monthlyData.headerData.vencimientoSoat) worksheet.getCell(headerMapping.static.vencimientoSoat).value = new Date(monthlyData.headerData.vencimientoSoat);
-                    if (monthlyData.headerData.vencimientoTecno) worksheet.getCell(headerMapping.static.vencimientoTecno).value = new Date(monthlyData.headerData.vencimientoTecno);
+                    if (monthlyData.headerData.vencimientoSoat) worksheet.getCell(headerMapping.static.vencimientoSoat).value = new Date(monthlyData.headerData.vencimientoSoat + 'T00:00:00');
+                    if (monthlyData.headerData.vencimientoTecno) worksheet.getCell(headerMapping.static.vencimientoTecno).value = new Date(monthlyData.headerData.vencimientoTecno + 'T00:00:00');
                     if (monthlyData.headerData.traccion) worksheet.getCell(headerMapping.traccion[monthlyData.headerData.traccion]).value = 'X';
                     if (monthlyData.headerData.tipoAmbulancia) worksheet.getCell(headerMapping.tipoAmbulancia[monthlyData.headerData.tipoAmbulancia]).value = 'X';
                     for (const day in monthlyData.dailyEntries) {
@@ -156,37 +154,342 @@ export function ReportDialog({ isOpen, onOpenChange, vehicles }: ReportDialogPro
                     }
                     worksheet.getCell('A114').value = monthlyData.headerData.nombreConductor ? `FIRMADO: ${monthlyData.headerData.nombreConductor} - ${monthlyData.headerData.identificacionConductor}`: '';
                     worksheet.getCell('AA114').value = `FIRMADO: ADMINISTRADOR`;
+                } else if (selectedFormatId === 'aseo') {
+                     for (let i = worksheet.rowCount; i >= 7; i--) { worksheet.spliceRows(i, 1); }
+                    const sortedEntries = Object.values(monthlyData.dailyEntries).sort((a: any, b: any) => new Date(a.fechaEjecucion).getTime() - new Date(b.fechaEjecucion).getTime());
+                    sortedEntries.forEach((entry: any, index) => {
+                        const row = 7 + index;
+                        worksheet.getCell(`A${row}`).value = entry.fechaProgramada ? new Date(entry.fechaProgramada + 'T00:00:00') : null;
+                        worksheet.getCell(`B${row}`).value = entry.fechaEjecucion ? new Date(entry.fechaEjecucion + 'T00:00:00') : null;
+                        worksheet.getCell(`C${row}`).value = entry.tasks.parcial ? 'X' : '';
+                        worksheet.getCell(`D${row}`).value = entry.tasks.diario ? 'X' : '';
+                        worksheet.getCell(`E${row}`).value = entry.tasks.semanal ? 'X' : '';
+                        worksheet.getCell(`F${row}`).value = entry.tasks.terminal ? 'X' : '';
+                        worksheet.getCell(`G${row}`).value = entry.observaciones;
+                        worksheet.getCell(`H${row}`).value = entry.responsableName;
+                        worksheet.getCell(`I${row}`).value = 'ADMINISTRADOR';
+                    });
+                } else if (selectedFormatId === 'biomedical') {
+                    const isTam = vehicle.vehicleType === 'TAM';
+                    const mapping = isTam ? tamBiomedicalMapping : tabBiomedicalMapping;
+                    const checklistData = isTam ? tamChecklist : tabChecklist;
+                    worksheet.getCell(mapping.header.mes).value = format(new Date(monthId + '-02'), 'MMMM', { locale: es }).toUpperCase();
+                    worksheet.getCell(mapping.header.año).value = year;
+                    worksheet.getCell(mapping.header.responsable).value = monthlyData.headerData?.responsable || (user ? `${user.firstName} ${user.lastName}`: 'N/A');
+                    worksheet.getCell(mapping.header.sds).value = monthlyData.headerData?.sds || user?.codSds;
+                    worksheet.getCell(mapping.header.codInt).value = monthlyData.headerData?.codInt || user?.codInt;
+                    worksheet.getCell(mapping.header.placas).value = monthlyData.headerData?.placas || vehicle.licensePlate;
+                    worksheet.getCell(mapping.header.firma).value = monthlyData.headerData?.responsable || (user ? `${user.firstName} ${user.lastName}`: 'N/A');
+                     for (const equipment of checklistData) {
+                        const equipmentId = equipment.id;
+                        const equipmentMap = mapping.equipment[equipmentId as keyof typeof mapping.equipment];
+                        if (!equipmentMap || !monthlyData.equipmentDetails?.[equipmentId]) continue;
+                        const details = monthlyData.equipmentDetails[equipmentId];
+                        for (const [detailName, cell] of Object.entries(equipmentMap.details)) {
+                            if (details[detailName as keyof typeof details]) {
+                                worksheet.getCell(cell).value = details[detailName as keyof typeof details];
+                            }
+                        }
+                    }
+                    for (const day in monthlyData.dailyEntries) {
+                        const dayIndex = parseInt(day) - 1;
+                        if (dayIndex < 0 || dayIndex >= mapping.days.columns.length) continue;
+                        const dayColumn = mapping.days.columns[dayIndex];
+                        const dayEntry = monthlyData.dailyEntries[day as any];
+                        if (dayEntry.observations) {
+                            worksheet.getCell(mapping.header.observaciones).value = (worksheet.getCell(mapping.header.observaciones).value || '') + `Día ${day}: ${dayEntry.observations}\n`;
+                        }
+                        for (const equipmentId in dayEntry.checklistValues) {
+                            const equipmentMap = mapping.equipment[equipmentId as keyof typeof mapping.equipment];
+                            if (!equipmentMap) continue;
+                            const checks = dayEntry.checklistValues[equipmentId];
+                            for (const checkId in checks) {
+                                const checkMap = equipmentMap.checks[checkId as keyof typeof equipmentMap.checks];
+                                const checkValue = checks[checkId];
+                                if (checkMap && checkValue) {
+                                    if (checkValue === 'si') worksheet.getCell(`${dayColumn}${checkMap.siRow}`).value = 'X';
+                                    else if (checkValue === 'no') worksheet.getCell(`${dayColumn}${checkMap.noRow}`).value = 'X';
+                                }
+                            }
+                        }
+                    }
+                } else if (selectedFormatId === 'oxygen') {
+                     worksheet.getCell('C8').value = monthlyData.headerData?.vehicleType || (vehicle.vehicleType === 'TAM' ? 'MEDICALIZADA' : 'BÁSICA');
+                    worksheet.getCell('E8').value = monthlyData.headerData?.vehiclePlate || vehicle.licensePlate;
+                    worksheet.getCell('G8').value = monthlyData.headerData?.sds || user?.codSds;
+                    for (let i = worksheet.rowCount; i >= 11; i--) { worksheet.spliceRows(i, 1); }
+                    const allRecords: any[] = [];
+                    Object.entries(monthlyData.dailyEntries).forEach(([day, records]: [string, any[]]) => {
+                        records.forEach(r => allRecords.push({ ...r, day: parseInt(day) }));
+                    });
+                    allRecords.sort((a,b) => ((a.timestamp as any)?.toDate() || new Date(a.timestamp)).getTime() - ((b.timestamp as any)?.toDate() || new Date(b.timestamp)).getTime());
+                    allRecords.forEach((record, index) => {
+                        const row = 11 + index;
+                        const recordDate = (record.timestamp as any)?.toDate() || new Date(record.timestamp);
+                        worksheet.getCell(`A${row}`).value = recordDate;
+                        worksheet.getCell(`B${row}`).value = recordDate;
+                        worksheet.getCell(`C${row}`).value = Number(record.balaCentral);
+                        worksheet.getCell(`D${row}`).value = Number(record.balaPortatil);
+                        worksheet.getCell(`E${row}`).value = record.observaciones;
+                        worksheet.getCell(`G${row}`).value = record.responsable;
+                        worksheet.getCell(`A${row}`).numFmt = 'dd/mm/yyyy';
+                        worksheet.getCell(`B${row}`).numFmt = 'hh:mm AM/PM';
+                    });
+                } else if (selectedFormatId === 'temperature') {
+                    const monthName = format(new Date(monthId + '-02'), 'MMMM', { locale: es }).toUpperCase();
+                    worksheet.getCell('G4').value = monthlyData.headerData?.vehicleId || vehicle.licensePlate;
+                    worksheet.getCell('F5').value = monthName;
+                    worksheet.getCell('U5').value = year;
+                    worksheet.getCell('AQ5').value = monthlyData.headerData?.responsableName || (user ? `${user.firstName} ${user.lastName}`: 'N/A');
+                    worksheet.getCell('L6').value = monthlyData.headerData?.responsableDocType || user?.docType;
+                    worksheet.getCell('AT6').value = monthlyData.headerData?.responsableDocNumber || user?.docNumber;
+                    worksheet.getCell('F7').value = monthlyData.headerData?.responsableRole || user?.role;
+                    const dayColumnsTemp = [ 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'AA', 'AB', 'AC', 'AD', 'AE', 'AF', 'AG', 'AH', 'AI', 'AJ', 'AK', 'AL', 'AM', 'AN', 'AO', 'AP', 'AQ', 'AR', 'AS', 'AT', 'AU', 'AV', 'AW', 'AX', 'AY', 'AZ', 'BA', 'BB', 'BC', 'BD', 'BE', 'BF', 'BG', 'BH', 'BI', 'BJ', 'BK', 'BL', 'BM', 'BN' ];
+                    let allObservations = '';
+                    for(const day in monthlyData.dailyEntries) {
+                        const dayOfMonth = parseInt(day);
+                        const entry = monthlyData.dailyEntries[dayOfMonth];
+                        if (dayOfMonth >= 1) {
+                            const amColIndex = (dayOfMonth - 1) * 2;
+                            const pmColIndex = amColIndex + 1;
+                            if (amColIndex < dayColumnsTemp.length && pmColIndex < dayColumnsTemp.length) {
+                                const amCol = dayColumnsTemp[amColIndex];
+                                const pmCol = dayColumnsTemp[pmColIndex];
+                                if (entry.am.temp) { const tempValue = Math.round(parseFloat(entry.am.temp)); if (tempValue >= 5 && tempValue <= 31) worksheet.getCell(`${amCol}${10 + (31 - tempValue)}`).value = 'X'; }
+                                if (entry.am.hum) { const humValue = Math.round(parseFloat(entry.am.hum)); if (humValue >= 49 && humValue <= 71) worksheet.getCell(`${amCol}${40 + (71 - humValue)}`).value = 'X'; }
+                                if (entry.am.time) worksheet.getCell(`${amCol}66`).value = entry.am.time;
+                                if (entry.pm.temp) { const tempValue = Math.round(parseFloat(entry.pm.temp)); if (tempValue >= 5 && tempValue <= 31) worksheet.getCell(`${pmCol}${10 + (31 - tempValue)}`).value = 'X'; }
+                                if (entry.pm.hum) { const humValue = Math.round(parseFloat(entry.pm.hum)); if (humValue >= 49 && humValue <= 71) worksheet.getCell(`${pmCol}${40 + (71 - humValue)}`).value = 'X'; }
+                                if (entry.pm.time) worksheet.getCell(`${pmCol}66`).value = entry.pm.time;
+                            }
+                        }
+                        if(entry.observations) allObservations += `Día ${day}: ${entry.observations}\n`;
+                    }
+                    worksheet.getCell('B67').value = user ? `${user.firstName} ${user.lastName}` : '';
+                    worksheet.getCell('N67').value = allObservations;
+                } else if (selectedFormatId === 'waste') {
+                    const monthName = format(new Date(monthId + '-02'), 'MMMM', { locale: es }).toUpperCase();
+                    worksheet.getCell('C7').value = monthName;
+                    worksheet.getCell('C8').value = year;
+                    worksheet.getCell('G7').value = monthlyData.headerData?.vehicleId || vehicle.licensePlate;
+                    worksheet.getCell('G8').value = monthlyData.headerData?.responsableName || (user ? `${user.firstName} ${user.lastName}`: 'N/A');
+                    const wasteCategories = { "Residuos no Peligrosos": [ { id: "biodegradable", label: "Biodegradables (KG)", column: "C" }, { id: "reciclable", label: "Reciclables (KG)", column: "D" }, { id: "inerte", label: "Inertes (KG)", column: "E" }, ], "Residuos Infecciosos o de Riesgo Biológico": [ { id: "biosanitarios", label: "Biosanitarios (KG)", column: "F" }, { id: "cortopunzante", label: "Cortopunzantes (KG)", column: "G" }, ], "Residuos Químicos": [ { id: "farmacos", label: "Fármacos (KG)", column: "H" }, { id: "reactivos", label: "Reactivos (KG)", column: "I" }, ], };
+                    for(const day in monthlyData.dailyEntries) {
+                        const dayOfMonth = parseInt(day);
+                        const dayRow = 14 + (dayOfMonth - 1);
+                        if (dayRow >= 14 && dayRow <= 44) {
+                            const entry = monthlyData.dailyEntries[dayOfMonth];
+                            Object.values(wasteCategories).flat().forEach(item => {
+                                const value = entry.values[item.id];
+                                if (value) {
+                                    const cell = worksheet.getCell(`${item.column}${dayRow}`);
+                                    cell.value = parseFloat(value) || 0;
+                                }
+                            });
+                        }
+                    }
                 }
-
                 const buffer = await workbook.xlsx.writeBuffer();
                 blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
                 fileName = `${reportMeta.template.replace('.xlsx', '')}_${vehicle.licensePlate}_${monthId}.xlsx`;
                 break;
             }
 
-            // SNAPSHOT REPORTS
             case 'daily_control':
             case 'invima_dispositivos':
             case 'invima_medicamentos':
             case 'invima_reactivos':
             case 'invima_varios': {
-                 throw new Error(`La exportación para '${selectedFormat?.name}' no está completamente implementada en esta versión.`);
+                 const userRef = doc(firestore, 'users', vehicle.assignedAuxiliaryId || '');
+                 const userSnap = await getDoc(userRef);
+                 const user = userSnap.exists() ? userSnap.data() as UserProfile : null;
+                 
+                 const itemsQuery = query(collection(firestore, 'supply_items'), where('placa', '==', vehicle.licensePlate));
+                 const lotsQuery = query(collection(firestore, 'inventory_lots'), where('placa', '==', vehicle.licensePlate));
+                 const categoriesQuery = collection(firestore, 'supply_categories');
+
+                 const [supplyItemsSnap, inventoryLotsSnap, categoriesSnap] = await Promise.all([ getDocs(itemsQuery), getDocs(lotsQuery), getDocs(categoriesQuery) ]);
+
+                 const supplyItems = supplyItemsSnap.docs.map(d => d.data() as SupplyItem);
+                 const inventoryLots = inventoryLotsSnap.docs.map(d => d.data() as InventoryLot);
+                 const categories = categoriesSnap.docs.map(d => d.data() as SupplyCategory);
+                 
+                 const categoryMap = new Map(categories.map(c => [c.id, c.name]));
+                 const allItems: CombinedInventoryItem[] = supplyItems.map(item => ({
+                    ...item,
+                    lotes: inventoryLots.filter(lot => lot.supplyItemId === item.id),
+                    category: categoryMap.get(item.supplyCategoryId) || 'Desconocido'
+                 })).filter(item => item.lotes.length > 0);
+
+
+                let templateName: string;
+                const isTam = vehicle.vehicleType === 'TAM';
+
+                if (selectedFormatId === 'daily_control') {
+                    templateName = isTam ? 'inventario_diario_medicalizada.xlsx' : 'inventario_diario_basico.xlsx';
+                    const itemMapping = isTam ? tamItemRowMapping : tabItemRowMapping;
+                    
+                    const response = await fetch(`/templates/${templateName}`);
+                    if (!response.ok) throw new Error(`Plantilla no encontrada: ${templateName}`);
+                    const arrayBuffer = await response.arrayBuffer();
+                    const workbook = new ExcelJS.Workbook();
+                    await workbook.xlsx.load(arrayBuffer);
+                    const worksheet = workbook.worksheets[0];
+                    
+                    const today = new Date();
+                    if (isTam) {
+                        worksheet.getCell('D4').value = user ? `${user.firstName} ${user.lastName}` : '';
+                        worksheet.getCell('Z4').value = format(today, 'MMMM', { locale: es }).toUpperCase();
+                        worksheet.getCell('AE4').value = today.getFullYear();
+                        worksheet.getCell('D5').value = user?.codSds || '';
+                        worksheet.getCell('T5').value = vehicle.licensePlate;
+                        worksheet.getCell('AG5').value = user?.codInt || '';
+                    } else { // TAB
+                        worksheet.getCell('C5').value = user ? `${user.firstName} ${user.lastName}` : '';
+                        worksheet.getCell('Y5').value = format(today, 'MMMM', { locale: es }).toUpperCase();
+                        worksheet.getCell('AD5').value = today.getFullYear();
+                        worksheet.getCell('C6').value = user?.codSds || '';
+                        worksheet.getCell('S6').value = vehicle.licensePlate;
+                        worksheet.getCell('AF6').value = user?.codInt || '';
+                    }
+                    const tabColumns = ['D','E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z','AA','AB','AC','AD','AE','AF','AG','AH'];
+                    const tamColumns = ['E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z','AA','AB','AC','AD','AE','AF','AG','AH','AI'];
+                    const columns = isTam ? tamColumns : tabColumns;
+                    const column = columns[today.getDate() - 1];
+                    if (column) {
+                        const normalize = (str: string) => str ? str.toLowerCase().replace(/[^a-z0-9]/g, '') : '';
+                        for (const [itemName, row] of Object.entries(itemMapping)) {
+                            const normalizedItemName = normalize(itemName);
+                            const inventoryItem = allItems.find(i => normalize(i.name) === normalizedItemName);
+                            const stock = inventoryItem ? inventoryItem.lotes.reduce((sum, l) => sum + l.currentQuantity, 0) : 0;
+                            worksheet.getCell(`${column}${row}`).value = stock;
+                        }
+                    }
+
+                    const buffer = await workbook.xlsx.writeBuffer();
+                    blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+                    fileName = `${templateName.replace('.xlsx', '')}_${vehicle.licensePlate}_${format(today, 'yyyy-MM-dd')}.xlsx`;
+
+                } else { // INVIMA Reports
+                    const categoryMeta = {
+                        invima_dispositivos: { name: 'Dispositivos Medicos', template: 'INVIMA.DISPOSITIVOS.MEDICOS.xlsx' },
+                        invima_medicamentos: { name: 'Medicamentos', template: 'INVIMA.MEDICAMENTOS.xlsx' },
+                        invima_varios: { name: 'Varios', template: 'INVIMA.VARIOS.xlsx' },
+                        invima_reactivos: { name: 'Reactivos', template: 'INVIMA.REACTIVOS.xlsx' },
+                    }[selectedFormatId];
+                    
+                    if (!categoryMeta) throw new Error('Metadatos de reporte INVIMA no encontrados');
+                    
+                    const itemsToExport = allItems.filter(item => item.category === categoryMeta.name);
+                    if (itemsToExport.length === 0) throw new Error(`No hay insumos en la categoría '${categoryMeta.name}' para este vehículo.`);
+
+                    templateName = categoryMeta.template;
+                    const response = await fetch(`/templates/${templateName}`);
+                    if (!response.ok) throw new Error(`Plantilla no encontrada: ${templateName}`);
+                    const arrayBuffer = await response.arrayBuffer();
+                    const workbook = new ExcelJS.Workbook();
+                    await workbook.xlsx.load(arrayBuffer);
+                    const worksheet = workbook.worksheets[0];
+                    
+                    worksheet.getCell('B7').value = format(now, 'MMMM', { locale: es }).toUpperCase();
+                    worksheet.getCell('E7').value = now.getFullYear();
+                    worksheet.getCell('H7').value = vehicle.licensePlate;
+                    worksheet.getCell('K7').value = user?.codSds || '';
+                    worksheet.getCell('N7').value = vehicle.licensePlate; // Duplicate?
+                    worksheet.getCell('Q7').value = user ? `${user.firstName} ${user.lastName}` : '';
+                    worksheet.getCell('U7').value = user?.docNumber || '';
+
+                    const parseDate = (dateStr: string) => {
+                        if (!dateStr || dateStr === 'N/A') return null;
+                        const date = new Date(dateStr + 'T00:00:00');
+                        return isNaN(date.getTime()) ? null : date;
+                    };
+                    
+                    if (selectedFormatId === 'invima_dispositivos') {
+                        itemsToExport.forEach((item, index) => {
+                            const row = 13 + (index * 2);
+                            const lote = item.lotes[0] || {};
+                            worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro || '');
+                            worksheet.getCell(`C${row}`).value = item.name;
+                            worksheet.getCell(`F${row}`).value = item.marca;
+                            worksheet.getCell(`I${row}`).value = item.serie;
+                            worksheet.getCell(`L${row}`).value = item.presentacionComercial;
+                            worksheet.getCell(`O${row}`).value = item.registroInvima;
+                            worksheet.getCell(`Q${row}`).value = item.claseRiesgo;
+                            worksheet.getCell(`R${row}`).value = item.vidaUtil;
+                            worksheet.getCell(`S${row}`).value = lote.lotNumber || '';
+                            worksheet.getCell(`U${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
+                            worksheet.getCell(`V${row}`).value = parseDate(lote.expirationDate);
+                        });
+                    } else if (selectedFormatId === 'invima_medicamentos') {
+                        itemsToExport.forEach((item, index) => {
+                            const row = 13 + index;
+                            const lote = item.lotes[0] || {};
+                            worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro || '');
+                            worksheet.getCell(`B${row}`).value = item.name;
+                            worksheet.getCell(`C${row}`).value = item.principioActivo;
+                            worksheet.getCell(`D${row}`).value = item.formaFarmaceutica;
+                            worksheet.getCell(`E${row}`).value = item.concentracion;
+                            worksheet.getCell(`F${row}`).value = item.presentacionComercial;
+                            worksheet.getCell(`G${row}`).value = item.registroInvima;
+                            worksheet.getCell(`H${row}`).value = lote.lotNumber || '';
+                            worksheet.getCell(`I${row}`).value = parseDate(lote.expirationDate);
+                            worksheet.getCell(`J${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
+                        });
+                    } else if (selectedFormatId === 'invima_varios') {
+                         itemsToExport.forEach((item, index) => {
+                            const row = 13 + index;
+                            const lote = item.lotes[0] || {};
+                            worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro || '');
+                            worksheet.getCell(`B${row}`).value = item.name;
+                            worksheet.getCell(`C${row}`).value = item.presentacionComercial;
+                            worksheet.getCell(`D${row}`).value = item.serie;
+                            worksheet.getCell(`E${row}`).value = item.registroInvima;
+                            worksheet.getCell(`F${row}`).value = item.claseRiesgo;
+                            worksheet.getCell(`G${row}`).value = lote.lotNumber || '';
+                            worksheet.getCell(`H${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
+                            worksheet.getCell(`I${row}`).value = parseDate(lote.expirationDate);
+                        });
+                    } else if (selectedFormatId === 'invima_reactivos') {
+                        itemsToExport.forEach((item, index) => {
+                            const row = 13 + index;
+                            const lote = item.lotes[0] || {};
+                            worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro || '');
+                            worksheet.getCell(`B${row}`).value = item.name;
+                            worksheet.getCell(`C${row}`).value = item.marca;
+                            worksheet.getCell(`D${row}`).value = item.presentacionComercial;
+                            worksheet.getCell(`E${row}`).value = item.registroInvima;
+                            worksheet.getCell(`F${row}`).value = item.claseRiesgo;
+                            worksheet.getCell(`G${row}`).value = item.vidaUtil;
+                            worksheet.getCell(`H${row}`).value = lote.lotNumber || '';
+                            worksheet.getCell(`I${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
+                            worksheet.getCell(`J${row}`).value = parseDate(lote.expirationDate);
+                        });
+                    }
+                    const buffer = await workbook.xlsx.writeBuffer();
+                    blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+                    fileName = `${templateName.replace('.xlsx', '')}_${vehicle.licensePlate}_${format(now, 'yyyy-MM-dd')}.xlsx`;
+                }
+                break;
             }
 
             default:
                 throw new Error(`La exportación para '${selectedFormat?.name}' aún no está implementada.`);
         }
         
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = fileName;
-        document.body.appendChild(a);
-        a.click();
-        window.URL.revokeObjectURL(url);
-        a.remove();
-
-        toast({ title: 'Exportación Exitosa', description: `Se ha generado el reporte ${selectedFormat?.name}.` });
+        if (blob) {
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = fileName;
+            document.body.appendChild(a);
+            a.click();
+            window.URL.revokeObjectURL(url);
+            a.remove();
+            toast({ title: 'Exportación Exitosa', description: `Se ha generado el reporte ${selectedFormat?.name}.` });
+        } else {
+             throw new Error('No se pudo generar el archivo blob.');
+        }
 
     } catch (error) {
       console.error("Error generating report:", error);
