@@ -1,3 +1,4 @@
+
 'use client';
 
 import { useState } from 'react';
@@ -13,6 +14,8 @@ import { Button } from '@/components/ui/button';
 import {
   Select,
   SelectContent,
+  SelectGroup,
+  SelectLabel,
   SelectItem,
   SelectTrigger,
   SelectValue,
@@ -40,19 +43,27 @@ type ReportDialogProps = {
   vehicles: Vehicle[];
 };
 
-const formats = [
-    { id: "inspection", name: "Inspección Preoperacional (Conductor)", type: 'monthly' },
-    { id: "aseo", name: "Aseo y Desinfección (Auxiliar)", type: 'monthly' },
-    { id: "biomedical", name: "Equipos Biomédicos (Auxiliar)", type: 'monthly' },
-    { id: "oxygen", name: "Niveles de Oxígeno (Auxiliar)", type: 'monthly' },
-    { id: "temperature", name: "Control de Temperatura (Auxiliar)", type: 'monthly' },
-    { id: "waste", name: "Gestión de Residuos (Auxiliar)", type: 'monthly' },
-    { id: "daily_control", name: "Control Diario de Insumos (Auxiliar)", type: 'snapshot' },
-    { id: "invima_dispositivos", name: "INVIMA - Dispositivos (Auxiliar)", type: 'snapshot' },
-    { id: "invima_medicamentos", name: "INVIMA - Medicamentos (Auxiliar)", type: 'snapshot' },
-    { id: "invima_reactivos", name: "INVIMA - Reactivos (Auxiliar)", type: 'snapshot' },
-    { id: "invima_varios", name: "INVIMA - Varios (Auxiliar)", type: 'snapshot' },
-];
+const reportGroups = {
+  "Reportes de Conductor": [
+    { id: "inspection", name: "Inspección Preoperacional", type: 'monthly' },
+  ],
+  "Reportes Mensuales (Auxiliar)": [
+    { id: "aseo", name: "Aseo y Desinfección", type: 'monthly' },
+    { id: "biomedical", name: "Equipos Biomédicos", type: 'monthly' },
+    { id: "oxygen", name: "Niveles de Oxígeno", type: 'monthly' },
+    { id: "temperature", name: "Control de Temperatura", type: 'monthly' },
+    { id: "waste", name: "Gestión de Residuos (RH1)", type: 'monthly' },
+  ],
+  "Reportes de Inventario (Auxiliar)": [
+    { id: "daily_control", name: "Inventario Diario (Consumos)", type: 'snapshot' },
+    { id: "invima_dispositivos", name: "Inventario INVIMA - Dispositivos", type: 'snapshot' },
+    { id: "invima_medicamentos", name: "Inventario INVIMA - Medicamentos", type: 'snapshot' },
+    { id: "invima_reactivos", name: "Inventario INVIMA - Reactivos", type: 'snapshot' },
+    { id: "invima_varios", name: "Inventario INVIMA - Varios", type: 'snapshot' },
+  ]
+};
+
+const allFormats = Object.values(reportGroups).flat();
 
 export function ReportDialog({ isOpen, onOpenChange, vehicles }: ReportDialogProps) {
   const firestore = useFirestore();
@@ -65,7 +76,7 @@ export function ReportDialog({ isOpen, onOpenChange, vehicles }: ReportDialogPro
   const [month, setMonth] = useState(String(now.getMonth() + 1));
   const [year, setYear] = useState(String(now.getFullYear()));
 
-  const selectedFormat = formats.find(f => f.id === selectedFormatId);
+  const selectedFormat = allFormats.find(f => f.id === selectedFormatId);
 
   const handleDownload = async () => {
     if (!selectedVehicleId || !selectedFormatId) {
@@ -302,7 +313,7 @@ export function ReportDialog({ isOpen, onOpenChange, vehicles }: ReportDialogPro
             }
 
             case 'daily_control': {
-                let user: UserProfile | null = null;
+                 let user: UserProfile | null = null;
                  const auxiliaryId = vehicle.assignedAuxiliaryId;
                  if (auxiliaryId) {
                     const userRef = doc(firestore, 'users', auxiliaryId);
@@ -569,7 +580,12 @@ export function ReportDialog({ isOpen, onOpenChange, vehicles }: ReportDialogPro
                 <SelectValue placeholder="Seleccione un formato" />
               </SelectTrigger>
               <SelectContent>
-                {formats.map(f => <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>)}
+                {Object.entries(reportGroups).map(([groupName, groupItems]) => (
+                  <SelectGroup key={groupName}>
+                    <SelectLabel>{groupName}</SelectLabel>
+                    {groupItems.map(f => <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>)}
+                  </SelectGroup>
+                ))}
               </SelectContent>
             </Select>
           </div>
@@ -608,3 +624,4 @@ export function ReportDialog({ isOpen, onOpenChange, vehicles }: ReportDialogPro
     </Dialog>
   );
 }
+
