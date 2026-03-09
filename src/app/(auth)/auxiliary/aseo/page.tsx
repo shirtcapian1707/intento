@@ -12,7 +12,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
 import { Download, Loader2, Check, AlertCircle } from 'lucide-react';
 import { useFirestore } from '@/firebase';
-import { doc, getDoc, setDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { doc, getDoc, setDoc, serverTimestamp, Timestamp, updateDoc } from 'firebase/firestore';
 import { debounce } from '@/lib/utils';
 
 const cleaningTasks = [
@@ -85,37 +85,41 @@ export default function AseoPage() {
     
     const docRef = doc(firestore, 'monthly_cleaning_reports', docId);
 
+    const dailyEntry: DailyCleaningEntry = {
+      fechaProgramada: currentFechaProgramada,
+      fechaEjecucion: currentFechaEjecucion,
+      tasks: currentCheckedTasks,
+      observaciones: currentObservaciones,
+      responsableId: userProfile.id,
+      responsableName: `${userProfile.firstName} ${userProfile.lastName}`,
+      timestamp: serverTimestamp() as Timestamp
+    };
+
     try {
       const docSnap = await getDoc(docRef);
-      const existingData = docSnap.exists() ? docSnap.data() as MonthlyCleaningDoc : null;
 
-      const dailyEntry: DailyCleaningEntry = {
-        fechaProgramada: currentFechaProgramada,
-        fechaEjecucion: currentFechaEjecucion,
-        tasks: currentCheckedTasks,
-        observaciones: currentObservaciones,
-        responsableId: userProfile.id,
-        responsableName: `${userProfile.firstName} ${userProfile.lastName}`,
-        timestamp: serverTimestamp() as Timestamp
-      };
-
-      const dataToSave: Partial<MonthlyCleaningDoc> = {
-        id: docId,
-        vehiclePlate: userProfile.placa,
-        monthId: currentMonthId,
-        auxiliaryId: userProfile.id,
-        updatedAt: serverTimestamp(),
-        dailyEntries: {
-          ...(existingData?.dailyEntries || {}),
-          [currentDay]: dailyEntry
-        }
-      };
-
-      if (!existingData) {
-        dataToSave.createdAt = serverTimestamp();
+      if (docSnap.exists()) {
+        await updateDoc(docRef, {
+          [`dailyEntries.${currentDay}`]: dailyEntry,
+          updatedAt: serverTimestamp(),
+          auxiliaryId: userProfile.id,
+          vehiclePlate: userProfile.placa,
+          monthId: currentMonthId,
+        });
+      } else {
+        const dataToCreate: MonthlyCleaningDoc = {
+          id: docId,
+          vehiclePlate: userProfile.placa,
+          monthId: currentMonthId,
+          auxiliaryId: userProfile.id,
+          dailyEntries: {
+            [currentDay]: dailyEntry
+          },
+          createdAt: serverTimestamp() as Timestamp,
+          updatedAt: serverTimestamp() as Timestamp,
+        };
+        await setDoc(docRef, dataToCreate);
       }
-
-      await setDoc(docRef, dataToSave, { merge: true });
       setSaveStatus('saved');
     } catch(error) {
       console.error("Error auto-saving cleaning report:", error);

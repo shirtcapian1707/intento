@@ -19,7 +19,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useFirestore } from '@/firebase';
-import { doc, getDoc, setDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { doc, getDoc, setDoc, serverTimestamp, Timestamp, updateDoc } from 'firebase/firestore';
 import { debounce } from '@/lib/utils';
 
 
@@ -88,28 +88,29 @@ export default function OxygenPage() {
     
     try {
       const docSnap = await getDoc(docRef);
-      const existingData = docSnap.exists() ? docSnap.data() as MonthlyOxygenDoc : null;
-      
-      const firestoreRecords = recordsToSave.map(r => ({...r, timestamp: serverTimestamp()}));
+      const firestoreRecords = recordsToSave.map(r => ({...r, timestamp: r.timestamp instanceof Date ? serverTimestamp() : r.timestamp}));
 
-      const dataToSave: Partial<MonthlyOxygenDoc> = {
-        id: docId,
-        vehiclePlate: assignedVehicle.plate,
-        monthId: currentMonthId,
-        auxiliaryId: userProfile.id,
-        updatedAt: serverTimestamp(),
-        dailyEntries: {
-          ...(existingData?.dailyEntries || {}),
-          [currentDay]: firestoreRecords
-        }
-      };
-
-      if (!existingData) {
-        dataToSave.createdAt = serverTimestamp();
-        dataToSave.headerData = { vehicleType: assignedVehicle.type, vehiclePlate: assignedVehicle.plate, sds: userProfile.codSds };
+      if (docSnap.exists()) {
+         await updateDoc(docRef, {
+          [`dailyEntries.${currentDay}`]: firestoreRecords,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        const dataToCreate: Partial<MonthlyOxygenDoc> = {
+          id: docId,
+          vehiclePlate: assignedVehicle.plate,
+          monthId: currentMonthId,
+          auxiliaryId: userProfile.id,
+          dailyEntries: {
+            [currentDay]: firestoreRecords as OxygenRecord[]
+          },
+          headerData: { vehicleType: assignedVehicle.type, vehiclePlate: assignedVehicle.plate, sds: userProfile.codSds },
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+        await setDoc(docRef, dataToCreate);
       }
 
-      await setDoc(docRef, dataToSave, { merge: true });
       setSaveStatus('saved');
     } catch(error) {
       console.error("Error auto-saving oxygen records:", error);

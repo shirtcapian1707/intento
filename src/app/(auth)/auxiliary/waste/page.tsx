@@ -12,7 +12,7 @@ import { Download, Loader2, Check, AlertCircle } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { useFirestore } from '@/firebase';
-import { doc, getDoc, setDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { doc, getDoc, setDoc, serverTimestamp, Timestamp, updateDoc } from 'firebase/firestore';
 import { debounce } from '@/lib/utils';
 
 
@@ -93,31 +93,32 @@ export default function WastePage() {
     
     try {
         const docSnap = await getDoc(docRef);
-        const existingData = docSnap.exists() ? docSnap.data() as MonthlyWasteDoc : null;
-        
         const dailyEntry: DailyWasteEntry = { values: currentWasteValues, timestamp: serverTimestamp() as Timestamp };
 
-        const dataToSave: Partial<MonthlyWasteDoc> = {
-            id: docId,
-            vehiclePlate: assignedVehicle.id,
-            monthId: currentMonthId,
-            auxiliaryId: userProfile.id,
-            updatedAt: serverTimestamp(),
-            dailyEntries: {
-                ...(existingData?.dailyEntries || {}),
-                [currentDay]: dailyEntry
-            }
-        };
-
-        if (!existingData) {
-            dataToSave.createdAt = serverTimestamp();
-            dataToSave.headerData = { 
-                vehicleId: assignedVehicle.id,
-                responsableName: `${userProfile.firstName} ${userProfile.lastName}`
+        if (docSnap.exists()) {
+            await updateDoc(docRef, {
+                [`dailyEntries.${currentDay}`]: dailyEntry,
+                updatedAt: serverTimestamp(),
+            });
+        } else {
+            const dataToCreate: Partial<MonthlyWasteDoc> = {
+                id: docId,
+                vehiclePlate: assignedVehicle.id,
+                monthId: currentMonthId,
+                auxiliaryId: userProfile.id,
+                dailyEntries: {
+                    [currentDay]: dailyEntry
+                },
+                headerData: { 
+                    vehicleId: assignedVehicle.id,
+                    responsableName: `${userProfile.firstName} ${userProfile.lastName}`
+                },
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
             };
+            await setDoc(docRef, dataToCreate);
         }
         
-        await setDoc(docRef, dataToSave, { merge: true });
         setSaveStatus('saved');
     } catch (error) {
         console.error("Error auto-saving waste data:", error);

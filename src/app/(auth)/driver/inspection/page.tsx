@@ -28,7 +28,7 @@ import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { useFirestore, useStorage, errorEmitter, FirestorePermissionError } from '@/firebase';
-import { doc, getDoc, setDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { doc, getDoc, setDoc, serverTimestamp, Timestamp, updateDoc } from 'firebase/firestore';
 import { debounce, cn } from '@/lib/utils';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Calendar } from '@/components/ui/calendar';
@@ -289,58 +289,71 @@ export default function InspectionPage() {
     const docId = `${currentHeaderData.placa}_${selectedMonthId}`;
     const docRef = doc(firestore, 'monthly_driver_inspections', docId);
 
-    let existingData: MonthlyInspectionDoc | null = null;
+    const dailyEntry = {
+        values: currentInspectionValues,
+        km: currentKm,
+        observation: currentObs,
+        imageUrls: currentImageUrls,
+        timestamp: serverTimestamp() as Timestamp
+    };
+
+    let docExists = false;
     try {
         const docSnap = await getDoc(docRef);
-        if (docSnap.exists()) {
-            existingData = docSnap.data() as MonthlyInspectionDoc;
+        docExists = docSnap.exists();
+
+        if (docExists) {
+            // Document exists, update it atomically.
+            const updateData: any = {
+                headerData: currentHeaderData,
+                [`dailyEntries.${selectedDay}`]: dailyEntry,
+                updatedAt: serverTimestamp(),
+                driverId: userProfile.id,
+                vehiclePlate: currentHeaderData.placa,
+                monthId: selectedMonthId,
+            };
+            await updateDoc(docRef, updateData);
+        } else {
+            // Document does not exist, create it.
+            const createData: MonthlyInspectionDoc = {
+                headerData: currentHeaderData,
+                driverId: userProfile.id,
+                vehiclePlate: currentHeaderData.placa,
+                monthId: selectedMonthId,
+                dailyEntries: {
+                    [selectedDay]: dailyEntry
+                },
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+            };
+            await setDoc(docRef, createData);
         }
-    } catch (readError) {
+        setSaveStatus('saved');
+    } catch (error) {
+        console.error("Error saving inspection data:", error);
+        
+        let dataForError;
+        if (docExists) {
+            dataForError = { headerData: currentHeaderData, [`dailyEntries.${selectedDay}`]: dailyEntry };
+        } else {
+            dataForError = {
+                 headerData: currentHeaderData,
+                driverId: userProfile.id,
+                vehiclePlate: currentHeaderData.placa,
+                monthId: selectedMonthId,
+                dailyEntries: { [selectedDay]: dailyEntry }
+            };
+        }
+
         const contextualError = new FirestorePermissionError({
-            operation: 'get',
             path: docRef.path,
+            operation: docExists ? 'update' : 'create',
+            requestResourceData: dataForError,
         });
         errorEmitter.emit('permission-error', contextualError);
         setSaveStatus('error');
-        return;
     }
-
-    const dataToSave: Partial<MonthlyInspectionDoc> = {
-        headerData: currentHeaderData,
-        driverId: userProfile.id,
-        vehiclePlate: currentHeaderData.placa,
-        monthId: selectedMonthId,
-        updatedAt: serverTimestamp(),
-        dailyEntries: {
-            ...(existingData?.dailyEntries || monthlyDoc?.dailyEntries || {}),
-            [selectedDay]: {
-                values: currentInspectionValues,
-                km: currentKm,
-                observation: currentObs,
-                imageUrls: currentImageUrls,
-                timestamp: serverTimestamp() as Timestamp
-            }
-        }
-    };
-
-    if (!existingData) {
-        dataToSave.createdAt = serverTimestamp();
-    }
-
-    setDoc(docRef, dataToSave, { merge: true })
-        .then(() => {
-            setSaveStatus('saved');
-        })
-        .catch(async (writeError) => {
-            const contextualError = new FirestorePermissionError({
-                path: docRef.path,
-                operation: existingData ? 'update' : 'create',
-                requestResourceData: dataToSave,
-            });
-            errorEmitter.emit('permission-error', contextualError);
-            setSaveStatus('error');
-        });
-  }, 2000), [firestore, userProfile, selectedMonthId, selectedDay, monthlyDoc]);
+  }, 2000), [firestore, userProfile, selectedMonthId, selectedDay]);
 
   useEffect(() => {
     if (isLoading || isInitialLoad.current) {

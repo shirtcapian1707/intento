@@ -20,7 +20,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Download, Loader2, Check, AlertCircle } from 'lucide-react';
 import { tabBiomedicalMapping, tamBiomedicalMapping } from '@/lib/biomedical-export-mapping';
 import { useFirestore } from '@/firebase';
-import { doc, getDoc, setDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { doc, getDoc, setDoc, serverTimestamp, Timestamp, updateDoc } from 'firebase/firestore';
 import { debounce } from '@/lib/utils';
 
 
@@ -145,7 +145,6 @@ export default function BiomedicalPage() {
 
         try {
             const docSnap = await getDoc(docRef);
-            const existingData = docSnap.exists() ? docSnap.data() as MonthlyBiomedicalDoc : null;
             
             const dailyEntry: DailyBiomedicalEntry = {
                 checklistValues: currentChecklistValues,
@@ -153,30 +152,35 @@ export default function BiomedicalPage() {
                 timestamp: serverTimestamp() as Timestamp,
             };
 
-            const dataToSave: Partial<MonthlyBiomedicalDoc> = {
-                id: docId,
-                vehiclePlate: assignedVehicle.plate,
-                monthId: currentMonthId,
-                auxiliaryId: userProfile.id,
-                equipmentDetails: currentEquipmentDetails,
-                updatedAt: serverTimestamp(),
-                dailyEntries: {
-                    ...(existingData?.dailyEntries || {}),
-                    [currentDay]: dailyEntry
-                }
-            };
-            
-            if (!existingData) {
-                dataToSave.createdAt = serverTimestamp();
-                dataToSave.headerData = {
-                     responsable: `${userProfile.firstName} ${userProfile.lastName}`,
-                     sds: userProfile.codSds,
-                     codInt: userProfile.codInt,
-                     placas: assignedVehicle.plate,
-                }
+            if (docSnap.exists()) {
+                await updateDoc(docRef, {
+                    equipmentDetails: currentEquipmentDetails,
+                    [`dailyEntries.${currentDay}`]: dailyEntry,
+                    updatedAt: serverTimestamp(),
+                    auxiliaryId: userProfile.id,
+                });
+            } else {
+                const dataToCreate: MonthlyBiomedicalDoc = {
+                    id: docId,
+                    vehiclePlate: assignedVehicle.plate,
+                    monthId: currentMonthId,
+                    auxiliaryId: userProfile.id,
+                    equipmentDetails: currentEquipmentDetails,
+                    dailyEntries: {
+                        [currentDay]: dailyEntry
+                    },
+                    headerData: {
+                         responsable: `${userProfile.firstName} ${userProfile.lastName}`,
+                         sds: userProfile.codSds,
+                         codInt: userProfile.codInt,
+                         placas: assignedVehicle.plate,
+                    },
+                    createdAt: serverTimestamp(),
+                    updatedAt: serverTimestamp(),
+                };
+                await setDoc(docRef, dataToCreate);
             }
 
-            await setDoc(docRef, dataToSave, { merge: true });
             setSaveStatus('saved');
         } catch (error) {
             console.error("Error auto-saving biomedical checklist:", error);

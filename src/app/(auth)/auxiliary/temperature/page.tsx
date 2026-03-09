@@ -14,7 +14,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { useFirestore } from '@/firebase';
-import { doc, getDoc, setDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { doc, getDoc, setDoc, serverTimestamp, Timestamp, updateDoc } from 'firebase/firestore';
 import { debounce } from '@/lib/utils';
 
 
@@ -96,34 +96,35 @@ export default function TemperaturePage() {
     
     try {
         const docSnap = await getDoc(docRef);
-        const existingData = docSnap.exists() ? docSnap.data() as MonthlyTemperatureDoc : null;
-
         const dailyEntry: DailyTemperatureEntry = { am: currentAmReading, pm: currentPmReading, observations: currentObservations, timestamp: serverTimestamp() as Timestamp };
 
-        const dataToSave: Partial<MonthlyTemperatureDoc> = {
-            id: docId,
-            vehiclePlate: assignedVehicle.id,
-            monthId: currentMonthId,
-            auxiliaryId: userProfile.id,
-            updatedAt: serverTimestamp(),
-            dailyEntries: {
-                ...(existingData?.dailyEntries || {}),
-                [currentDay]: dailyEntry
-            }
-        };
-
-        if (!existingData) {
-            dataToSave.createdAt = serverTimestamp();
-            dataToSave.headerData = {
-                responsableName: `${userProfile.firstName} ${userProfile.lastName}`,
-                responsableDocType: userProfile.docType,
-                responsableDocNumber: userProfile.docNumber,
-                responsableRole: userProfile.role,
-                vehicleId: assignedVehicle.id,
+        if (docSnap.exists()) {
+            await updateDoc(docRef, {
+                [`dailyEntries.${currentDay}`]: dailyEntry,
+                updatedAt: serverTimestamp(),
+            });
+        } else {
+            const dataToCreate: Partial<MonthlyTemperatureDoc> = {
+                id: docId,
+                vehiclePlate: assignedVehicle.id,
+                monthId: currentMonthId,
+                auxiliaryId: userProfile.id,
+                dailyEntries: {
+                    [currentDay]: dailyEntry
+                },
+                headerData: {
+                    responsableName: `${userProfile.firstName} ${userProfile.lastName}`,
+                    responsableDocType: userProfile.docType,
+                    responsableDocNumber: userProfile.docNumber,
+                    responsableRole: userProfile.role,
+                    vehicleId: assignedVehicle.id,
+                },
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
             };
+            await setDoc(docRef, dataToCreate);
         }
 
-        await setDoc(docRef, dataToSave, { merge: true });
         setSaveStatus('saved');
     } catch (error) {
         console.error("Error auto-saving temperature data:", error);
