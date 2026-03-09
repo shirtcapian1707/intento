@@ -301,7 +301,81 @@ export function ReportDialog({ isOpen, onOpenChange, vehicles }: ReportDialogPro
                 break;
             }
 
-            case 'daily_control':
+            case 'daily_control': {
+                let user: UserProfile | null = null;
+                 const auxiliaryId = vehicle.assignedAuxiliaryId;
+                 if (auxiliaryId) {
+                    const userRef = doc(firestore, 'users', auxiliaryId);
+                    const userSnap = await getDoc(userRef);
+                    if (userSnap.exists()) {
+                        user = userSnap.data() as UserProfile;
+                    }
+                 }
+                 
+                 const itemsQuery = query(collection(firestore, 'supply_items'), where('placa', '==', vehicle.licensePlate));
+                 const lotsQuery = query(collection(firestore, 'inventory_lots'), where('placa', '==', vehicle.licensePlate));
+                 const categoriesQuery = collection(firestore, 'supply_categories');
+
+                 const [supplyItemsSnap, inventoryLotsSnap, categoriesSnap] = await Promise.all([ getDocs(itemsQuery), getDocs(lotsQuery), getDocs(categoriesQuery) ]);
+
+                 const supplyItems = supplyItemsSnap.docs.map(d => d.data() as SupplyItem);
+                 const inventoryLots = inventoryLotsSnap.docs.map(d => d.data() as InventoryLot);
+                 const categories = categoriesSnap.docs.map(d => d.data() as SupplyCategory);
+                 
+                 const categoryMap = new Map(categories.map(c => [c.id, c.name]));
+                 const allItems: CombinedInventoryItem[] = supplyItems.map(item => ({
+                    ...item,
+                    lotes: inventoryLots.filter(lot => lot.supplyItemId === item.id),
+                    category: categoryMap.get(item.supplyCategoryId) || 'Desconocido'
+                 })).filter(item => item.lotes.length > 0);
+
+                const isTam = vehicle.vehicleType === 'TAM';
+                const templateName = isTam ? 'inventario_diario_medicalizada.xlsx' : 'inventario_diario_basico.xlsx';
+                const itemMapping = isTam ? tamItemRowMapping : tabItemRowMapping;
+                
+                const response = await fetch(`/templates/${templateName}`);
+                if (!response.ok) throw new Error(`Plantilla no encontrada: ${templateName}`);
+                const arrayBuffer = await response.arrayBuffer();
+                const workbook = new ExcelJS.Workbook();
+                await workbook.xlsx.load(arrayBuffer);
+                const worksheet = workbook.worksheets[0];
+                
+                const today = new Date();
+                if (isTam) {
+                    worksheet.getCell('D4').value = user ? `${user.firstName} ${user.lastName}` : '';
+                    worksheet.getCell('Z4').value = format(today, 'MMMM', { locale: es }).toUpperCase();
+                    worksheet.getCell('AE4').value = today.getFullYear();
+                    worksheet.getCell('D5').value = user?.codSds || '';
+                    worksheet.getCell('T5').value = vehicle.licensePlate;
+                    worksheet.getCell('AG5').value = user?.codInt || '';
+                } else { // TAB
+                    worksheet.getCell('C5').value = user ? `${user.firstName} ${user.lastName}` : '';
+                    worksheet.getCell('Y5').value = format(today, 'MMMM', { locale: es }).toUpperCase();
+                    worksheet.getCell('AD5').value = today.getFullYear();
+                    worksheet.getCell('C6').value = user?.codSds || '';
+                    worksheet.getCell('S6').value = vehicle.licensePlate;
+                    worksheet.getCell('AF6').value = user?.codInt || '';
+                }
+                const tabColumns = ['D','E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z','AA','AB','AC','AD','AE','AF','AG','AH'];
+                const tamColumns = ['E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z','AA','AB','AC','AD','AE','AF','AG','AH','AI'];
+                const columns = isTam ? tamColumns : tabColumns;
+                const column = columns[today.getDate() - 1];
+                if (column) {
+                    const normalize = (str: string) => str ? str.toLowerCase().replace(/[^a-z0-9]/g, '') : '';
+                    for (const [itemName, row] of Object.entries(itemMapping)) {
+                        const normalizedItemName = normalize(itemName);
+                        const inventoryItem = allItems.find(i => normalize(i.name) === normalizedItemName);
+                        const stock = inventoryItem ? inventoryItem.lotes.reduce((sum, l) => sum + l.currentQuantity, 0) : 0;
+                        worksheet.getCell(`${column}${row}`).value = stock;
+                    }
+                }
+
+                const buffer = await workbook.xlsx.writeBuffer();
+                blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+                fileName = `${templateName.replace('.xlsx', '')}_${vehicle.licensePlate}_${format(now, 'yyyy-MM-dd')}.xlsx`;
+                break;
+            }
+            
             case 'invima_dispositivos':
             case 'invima_medicamentos':
             case 'invima_reactivos':
@@ -333,155 +407,104 @@ export function ReportDialog({ isOpen, onOpenChange, vehicles }: ReportDialogPro
                     category: categoryMap.get(item.supplyCategoryId) || 'Desconocido'
                  })).filter(item => item.lotes.length > 0);
 
+                const categoryMeta = {
+                    invima_dispositivos: { name: 'Dispositivos Medicos', template: 'INVIMA.DISPOSITIVOS.MEDICOS.xlsx' },
+                    invima_medicamentos: { name: 'Medicamentos', template: 'INVIMA.MEDICAMENTOS.xlsx' },
+                    invima_varios: { name: 'Varios', template: 'INVIMA.VARIOS.xlsx' },
+                    invima_reactivos: { name: 'Reactivos', template: 'INVIMA.REACTIVOS.xlsx' },
+                }[selectedFormatId];
+                
+                if (!categoryMeta) throw new Error('Metadatos de reporte INVIMA no encontrados');
+                
+                const itemsToExport = allItems.filter(item => item.category === categoryMeta.name);
+                if (itemsToExport.length === 0) throw new Error(`No hay insumos en la categoría '${categoryMeta.name}' para este vehículo.`);
 
-                let templateName: string;
-                const isTam = vehicle.vehicleType === 'TAM';
+                const templateName = categoryMeta.template;
+                const response = await fetch(`/templates/${templateName}`);
+                if (!response.ok) throw new Error(`Plantilla no encontrada: ${templateName}`);
+                const arrayBuffer = await response.arrayBuffer();
+                const workbook = new ExcelJS.Workbook();
+                await workbook.xlsx.load(arrayBuffer);
+                const worksheet = workbook.worksheets[0];
+                
+                worksheet.getCell('B7').value = format(now, 'MMMM', { locale: es }).toUpperCase();
+                worksheet.getCell('E7').value = now.getFullYear();
+                worksheet.getCell('H7').value = vehicle.licensePlate;
+                worksheet.getCell('K7').value = user?.codSds || '';
+                worksheet.getCell('N7').value = vehicle.licensePlate; // Duplicate?
+                worksheet.getCell('Q7').value = user ? `${user.firstName} ${user.lastName}` : '';
+                worksheet.getCell('U7').value = user?.docNumber || '';
 
-                if (selectedFormatId === 'daily_control') {
-                    templateName = isTam ? 'inventario_diario_medicalizada.xlsx' : 'inventario_diario_basico.xlsx';
-                    const itemMapping = isTam ? tamItemRowMapping : tabItemRowMapping;
-                    
-                    const response = await fetch(`/templates/${templateName}`);
-                    if (!response.ok) throw new Error(`Plantilla no encontrada: ${templateName}`);
-                    const arrayBuffer = await response.arrayBuffer();
-                    const workbook = new ExcelJS.Workbook();
-                    await workbook.xlsx.load(arrayBuffer);
-                    const worksheet = workbook.worksheets[0];
-                    
-                    const today = new Date();
-                    if (isTam) {
-                        worksheet.getCell('D4').value = user ? `${user.firstName} ${user.lastName}` : '';
-                        worksheet.getCell('Z4').value = format(today, 'MMMM', { locale: es }).toUpperCase();
-                        worksheet.getCell('AE4').value = today.getFullYear();
-                        worksheet.getCell('D5').value = user?.codSds || '';
-                        worksheet.getCell('T5').value = vehicle.licensePlate;
-                        worksheet.getCell('AG5').value = user?.codInt || '';
-                    } else { // TAB
-                        worksheet.getCell('C5').value = user ? `${user.firstName} ${user.lastName}` : '';
-                        worksheet.getCell('Y5').value = format(today, 'MMMM', { locale: es }).toUpperCase();
-                        worksheet.getCell('AD5').value = today.getFullYear();
-                        worksheet.getCell('C6').value = user?.codSds || '';
-                        worksheet.getCell('S6').value = vehicle.licensePlate;
-                        worksheet.getCell('AF6').value = user?.codInt || '';
-                    }
-                    const tabColumns = ['D','E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z','AA','AB','AC','AD','AE','AF','AG','AH'];
-                    const tamColumns = ['E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z','AA','AB','AC','AD','AE','AF','AG','AH','AI'];
-                    const columns = isTam ? tamColumns : tabColumns;
-                    const column = columns[today.getDate() - 1];
-                    if (column) {
-                        const normalize = (str: string) => str ? str.toLowerCase().replace(/[^a-z0-9]/g, '') : '';
-                        for (const [itemName, row] of Object.entries(itemMapping)) {
-                            const normalizedItemName = normalize(itemName);
-                            const inventoryItem = allItems.find(i => normalize(i.name) === normalizedItemName);
-                            const stock = inventoryItem ? inventoryItem.lotes.reduce((sum, l) => sum + l.currentQuantity, 0) : 0;
-                            worksheet.getCell(`${column}${row}`).value = stock;
-                        }
-                    }
-
-                    const buffer = await workbook.xlsx.writeBuffer();
-                    blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-                    fileName = `${templateName.replace('.xlsx', '')}_${vehicle.licensePlate}_${format(today, 'yyyy-MM-dd')}.xlsx`;
-
-                } else { // INVIMA Reports
-                    const categoryMeta = {
-                        invima_dispositivos: { name: 'Dispositivos Medicos', template: 'INVIMA.DISPOSITIVOS.MEDICOS.xlsx' },
-                        invima_medicamentos: { name: 'Medicamentos', template: 'INVIMA.MEDICAMENTOS.xlsx' },
-                        invima_varios: { name: 'Varios', template: 'INVIMA.VARIOS.xlsx' },
-                        invima_reactivos: { name: 'Reactivos', template: 'INVIMA.REACTIVOS.xlsx' },
-                    }[selectedFormatId];
-                    
-                    if (!categoryMeta) throw new Error('Metadatos de reporte INVIMA no encontrados');
-                    
-                    const itemsToExport = allItems.filter(item => item.category === categoryMeta.name);
-                    if (itemsToExport.length === 0) throw new Error(`No hay insumos en la categoría '${categoryMeta.name}' para este vehículo.`);
-
-                    templateName = categoryMeta.template;
-                    const response = await fetch(`/templates/${templateName}`);
-                    if (!response.ok) throw new Error(`Plantilla no encontrada: ${templateName}`);
-                    const arrayBuffer = await response.arrayBuffer();
-                    const workbook = new ExcelJS.Workbook();
-                    await workbook.xlsx.load(arrayBuffer);
-                    const worksheet = workbook.worksheets[0];
-                    
-                    worksheet.getCell('B7').value = format(now, 'MMMM', { locale: es }).toUpperCase();
-                    worksheet.getCell('E7').value = now.getFullYear();
-                    worksheet.getCell('H7').value = vehicle.licensePlate;
-                    worksheet.getCell('K7').value = user?.codSds || '';
-                    worksheet.getCell('N7').value = vehicle.licensePlate; // Duplicate?
-                    worksheet.getCell('Q7').value = user ? `${user.firstName} ${user.lastName}` : '';
-                    worksheet.getCell('U7').value = user?.docNumber || '';
-
-                    const parseDate = (dateStr: string) => {
-                        if (!dateStr || dateStr === 'N/A') return null;
-                        const date = new Date(dateStr + 'T00:00:00');
-                        return isNaN(date.getTime()) ? null : date;
-                    };
-                    
-                    if (selectedFormatId === 'invima_dispositivos') {
-                        itemsToExport.forEach((item, index) => {
-                            const row = 13 + (index * 2);
-                            const lote = item.lotes[0] || {};
-                            worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro || '');
-                            worksheet.getCell(`C${row}`).value = item.name;
-                            worksheet.getCell(`F${row}`).value = item.marca;
-                            worksheet.getCell(`I${row}`).value = item.serie;
-                            worksheet.getCell(`L${row}`).value = item.presentacionComercial;
-                            worksheet.getCell(`O${row}`).value = item.registroInvima;
-                            worksheet.getCell(`Q${row}`).value = item.claseRiesgo;
-                            worksheet.getCell(`R${row}`).value = item.vidaUtil;
-                            worksheet.getCell(`S${row}`).value = lote.lotNumber || '';
-                            worksheet.getCell(`U${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
-                            worksheet.getCell(`V${row}`).value = parseDate(lote.expirationDate);
-                        });
-                    } else if (selectedFormatId === 'invima_medicamentos') {
-                        itemsToExport.forEach((item, index) => {
-                            const row = 13 + index;
-                            const lote = item.lotes[0] || {};
-                            worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro || '');
-                            worksheet.getCell(`B${row}`).value = item.name;
-                            worksheet.getCell(`C${row}`).value = item.principioActivo;
-                            worksheet.getCell(`D${row}`).value = item.formaFarmaceutica;
-                            worksheet.getCell(`E${row}`).value = item.concentracion;
-                            worksheet.getCell(`F${row}`).value = item.presentacionComercial;
-                            worksheet.getCell(`G${row}`).value = item.registroInvima;
-                            worksheet.getCell(`H${row}`).value = lote.lotNumber || '';
-                            worksheet.getCell(`I${row}`).value = parseDate(lote.expirationDate);
-                            worksheet.getCell(`J${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
-                        });
-                    } else if (selectedFormatId === 'invima_varios') {
-                         itemsToExport.forEach((item, index) => {
-                            const row = 13 + index;
-                            const lote = item.lotes[0] || {};
-                            worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro || '');
-                            worksheet.getCell(`B${row}`).value = item.name;
-                            worksheet.getCell(`C${row}`).value = item.presentacionComercial;
-                            worksheet.getCell(`D${row}`).value = item.serie;
-                            worksheet.getCell(`E${row}`).value = item.registroInvima;
-                            worksheet.getCell(`F${row}`).value = item.claseRiesgo;
-                            worksheet.getCell(`G${row}`).value = lote.lotNumber || '';
-                            worksheet.getCell(`H${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
-                            worksheet.getCell(`I${row}`).value = parseDate(lote.expirationDate);
-                        });
-                    } else if (selectedFormatId === 'invima_reactivos') {
-                        itemsToExport.forEach((item, index) => {
-                            const row = 13 + index;
-                            const lote = item.lotes[0] || {};
-                            worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro || '');
-                            worksheet.getCell(`B${row}`).value = item.name;
-                            worksheet.getCell(`C${row}`).value = item.marca;
-                            worksheet.getCell(`D${row}`).value = item.presentacionComercial;
-                            worksheet.getCell(`E${row}`).value = item.registroInvima;
-                            worksheet.getCell(`F${row}`).value = item.claseRiesgo;
-                            worksheet.getCell(`G${row}`).value = item.vidaUtil;
-                            worksheet.getCell(`H${row}`).value = lote.lotNumber || '';
-                            worksheet.getCell(`I${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
-                            worksheet.getCell(`J${row}`).value = parseDate(lote.expirationDate);
-                        });
-                    }
-                    const buffer = await workbook.xlsx.writeBuffer();
-                    blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-                    fileName = `${templateName.replace('.xlsx', '')}_${vehicle.licensePlate}_${format(now, 'yyyy-MM-dd')}.xlsx`;
+                const parseDate = (dateStr: string) => {
+                    if (!dateStr || dateStr === 'N/A') return null;
+                    const date = new Date(dateStr + 'T00:00:00');
+                    return isNaN(date.getTime()) ? null : date;
+                };
+                
+                if (selectedFormatId === 'invima_dispositivos') {
+                    itemsToExport.forEach((item, index) => {
+                        const row = 13 + (index * 2);
+                        const lote = item.lotes[0] || {};
+                        worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro || '');
+                        worksheet.getCell(`C${row}`).value = item.name;
+                        worksheet.getCell(`F${row}`).value = item.marca;
+                        worksheet.getCell(`I${row}`).value = item.serie;
+                        worksheet.getCell(`L${row}`).value = item.presentacionComercial;
+                        worksheet.getCell(`O${row}`).value = item.registroInvima;
+                        worksheet.getCell(`Q${row}`).value = item.claseRiesgo;
+                        worksheet.getCell(`R${row}`).value = item.vidaUtil;
+                        worksheet.getCell(`S${row}`).value = lote.lotNumber || '';
+                        worksheet.getCell(`U${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
+                        worksheet.getCell(`V${row}`).value = parseDate(lote.expirationDate);
+                    });
+                } else if (selectedFormatId === 'invima_medicamentos') {
+                    itemsToExport.forEach((item, index) => {
+                        const row = 13 + index;
+                        const lote = item.lotes[0] || {};
+                        worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro || '');
+                        worksheet.getCell(`B${row}`).value = item.name;
+                        worksheet.getCell(`C${row}`).value = item.principioActivo;
+                        worksheet.getCell(`D${row}`).value = item.formaFarmaceutica;
+                        worksheet.getCell(`E${row}`).value = item.concentracion;
+                        worksheet.getCell(`F${row}`).value = item.presentacionComercial;
+                        worksheet.getCell(`G${row}`).value = item.registroInvima;
+                        worksheet.getCell(`H${row}`).value = lote.lotNumber || '';
+                        worksheet.getCell(`I${row}`).value = parseDate(lote.expirationDate);
+                        worksheet.getCell(`J${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
+                    });
+                } else if (selectedFormatId === 'invima_varios') {
+                     itemsToExport.forEach((item, index) => {
+                        const row = 13 + index;
+                        const lote = item.lotes[0] || {};
+                        worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro || '');
+                        worksheet.getCell(`B${row}`).value = item.name;
+                        worksheet.getCell(`C${row}`).value = item.presentacionComercial;
+                        worksheet.getCell(`D${row}`).value = item.serie;
+                        worksheet.getCell(`E${row}`).value = item.registroInvima;
+                        worksheet.getCell(`F${row}`).value = item.claseRiesgo;
+                        worksheet.getCell(`G${row}`).value = lote.lotNumber || '';
+                        worksheet.getCell(`H${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
+                        worksheet.getCell(`I${row}`).value = parseDate(lote.expirationDate);
+                    });
+                } else if (selectedFormatId === 'invima_reactivos') {
+                    itemsToExport.forEach((item, index) => {
+                        const row = 13 + index;
+                        const lote = item.lotes[0] || {};
+                        worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro || '');
+                        worksheet.getCell(`B${row}`).value = item.name;
+                        worksheet.getCell(`C${row}`).value = item.marca;
+                        worksheet.getCell(`D${row}`).value = item.presentacionComercial;
+                        worksheet.getCell(`E${row}`).value = item.registroInvima;
+                        worksheet.getCell(`F${row}`).value = item.claseRiesgo;
+                        worksheet.getCell(`G${row}`).value = item.vidaUtil;
+                        worksheet.getCell(`H${row}`).value = lote.lotNumber || '';
+                        worksheet.getCell(`I${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
+                        worksheet.getCell(`J${row}`).value = parseDate(lote.expirationDate);
+                    });
                 }
+                const buffer = await workbook.xlsx.writeBuffer();
+                blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+                fileName = `${templateName.replace('.xlsx', '')}_${vehicle.licensePlate}_${format(now, 'yyyy-MM-dd')}.xlsx`;
                 break;
             }
 
