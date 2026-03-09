@@ -3,6 +3,8 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import * as ExcelJS from 'exceljs';
 import Image from 'next/image';
+import { format } from 'date-fns';
+import { es } from 'date-fns/locale';
 import {
   ref as storageRef,
   uploadBytesResumable,
@@ -14,7 +16,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Download, Upload, Loader2, Check, AlertCircle, Trash2 } from 'lucide-react';
+import { Calendar as CalendarIcon, Download, Upload, Loader2, Check, AlertCircle, Trash2 } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
@@ -27,7 +29,9 @@ import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { useFirestore, useStorage } from '@/firebase';
 import { doc, getDoc, setDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
-import { debounce } from '@/lib/utils';
+import { debounce, cn } from '@/lib/utils';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Calendar } from '@/components/ui/calendar';
 
 
 type Status = 'VIGENTE' | 'NO VIGENTE' | null;
@@ -160,6 +164,8 @@ export default function InspectionPage() {
   const firestore = useFirestore();
   const storage = useStorage();
   const isInitialLoad = useRef(true);
+  
+  const [selectedDate, setSelectedDate] = useState(new Date());
 
   const [headerData, setHeaderData] = useState<HeaderData>({
     placa: '', marca: '', linea: '', modelo: '', cilindraje: '', servicio: '', claseVehiculo: '', combustible: '',
@@ -181,11 +187,10 @@ export default function InspectionPage() {
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [isExporting, setIsExporting] = useState(false);
 
-  const today = new Date();
-  const currentDay = today.getDate();
-  const currentMonthId = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+  const selectedDay = useMemo(() => selectedDate.getDate(), [selectedDate]);
+  const selectedMonthId = useMemo(() => `${selectedDate.getFullYear()}-${String(selectedDate.getMonth() + 1).padStart(2, '0')}`, [selectedDate]);
 
-  const getDocId = (plate: string) => plate ? `${plate}_${currentMonthId}` : null;
+  const getDocId = (plate: string) => plate ? `${plate}_${selectedMonthId}` : null;
 
   const handleAutoSave = useCallback(debounce(async (
     currentHeaderData: HeaderData,
@@ -215,11 +220,11 @@ export default function InspectionPage() {
             headerData: currentHeaderData,
             driverId: userProfile.id,
             vehiclePlate: currentHeaderData.placa,
-            monthId: currentMonthId,
+            monthId: selectedMonthId,
             updatedAt: serverTimestamp(),
             dailyEntries: {
                 ...(existingData?.dailyEntries || {}),
-                [currentDay]: {
+                [selectedDay]: {
                     values: currentInspectionValues,
                     km: currentKm,
                     observation: currentObs,
@@ -239,10 +244,18 @@ export default function InspectionPage() {
         console.error("Error auto-saving inspection:", error);
         setSaveStatus('error');
     }
-  }, 2000), [firestore, userProfile, currentMonthId, currentDay]);
+  }, 2000), [firestore, userProfile, selectedMonthId, selectedDay]);
 
   useEffect(() => {
     async function fetchInspectionData() {
+      // Reset daily fields before fetching to avoid showing stale data.
+      setInspectionValues({});
+      setKmInicioTurno('');
+      setObservation('');
+      setImageUrls(Array(6).fill(null));
+      setUploadProgress(Array(6).fill(null));
+      isInitialLoad.current = true;
+
       if (!firestore || !userProfile?.placa) {
         setIsLoading(false);
         return;
@@ -260,12 +273,12 @@ export default function InspectionPage() {
       if (docSnap.exists()) {
         const data = docSnap.data() as MonthlyInspectionDoc;
         setHeaderData(data.headerData);
-        const todayEntry = data.dailyEntries?.[currentDay];
-        if (todayEntry) {
-          setInspectionValues(todayEntry.values || {});
-          setKmInicioTurno(todayEntry.km || '');
-          setObservation(todayEntry.observation || '');
-          setImageUrls(todayEntry.imageUrls || Array(6).fill(null));
+        const dayEntry = data.dailyEntries?.[selectedDay];
+        if (dayEntry) {
+          setInspectionValues(dayEntry.values || {});
+          setKmInicioTurno(dayEntry.km || '');
+          setObservation(dayEntry.observation || '');
+          setImageUrls(dayEntry.imageUrls || Array(6).fill(null));
         }
       } else {
          setHeaderData(prev => ({
@@ -276,14 +289,14 @@ export default function InspectionPage() {
             codInt: userProfile.codInt || '',
             placa: userProfile.placa || '',
             tipoAmbulancia: 'TAB', // Default, can be changed
-            mes: String(today.getMonth() + 1),
-            ano: String(today.getFullYear()),
+            mes: String(selectedDate.getMonth() + 1),
+            ano: String(selectedDate.getFullYear()),
         }));
       }
       setIsLoading(false);
     }
     fetchInspectionData();
-  }, [firestore, userProfile]);
+  }, [firestore, userProfile, selectedDate]);
 
 
   useEffect(() => {
@@ -320,7 +333,7 @@ export default function InspectionPage() {
     });
 
     const safeFileName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const filePath = `users/${userProfile.id}/inspections/${userProfile.placa}/${currentMonthId}/${currentDay}/${safeFileName}_${Date.now()}`;
+    const filePath = `users/${userProfile.id}/inspections/${userProfile.placa}/${selectedMonthId}/${selectedDay}/${safeFileName}_${Date.now()}`;
     const fileRef = storageRef(storage, filePath);
     const uploadTask = uploadBytesResumable(fileRef, file);
     
@@ -482,7 +495,7 @@ export default function InspectionPage() {
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `INVENTARIO_CONDUCTOR_${headerData.placa}_${currentMonthId}.xlsx`;
+      a.download = `INVENTARIO_CONDUCTOR_${headerData.placa}_${selectedMonthId}.xlsx`;
       document.body.appendChild(a);
       a.click();
       window.URL.revokeObjectURL(url);
@@ -512,12 +525,37 @@ export default function InspectionPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold font-headline">Inspección Preoperacional de Vehículo</h1>
-          <p className="text-muted-foreground">Complete todos los apartados de la inspección.</p>
+          <p className="text-muted-foreground">Seleccione una fecha para ver o editar la inspección.</p>
         </div>
-        <Button onClick={handleExport} disabled={isExporting}>
-            {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
-            Exportar Inspección
-        </Button>
+        <div className="flex items-center gap-4">
+            <Popover>
+                <PopoverTrigger asChild>
+                    <Button
+                    variant={"outline"}
+                    className={cn(
+                        "w-[240px] justify-start text-left font-normal",
+                        !selectedDate && "text-muted-foreground"
+                    )}
+                    >
+                    <CalendarIcon className="mr-2 h-4 w-4" />
+                    {selectedDate ? format(selectedDate, "PPP", { locale: es }) : <span>Seleccione fecha</span>}
+                    </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-auto p-0">
+                    <Calendar
+                    mode="single"
+                    selected={selectedDate}
+                    onSelect={(date) => date && setSelectedDate(date)}
+                    disabled={(date) => date > new Date() || date < new Date("2000-01-01")}
+                    initialFocus
+                    />
+                </PopoverContent>
+            </Popover>
+            <Button onClick={handleExport} disabled={isExporting}>
+                {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+                Exportar Inspección
+            </Button>
+        </div>
       </div>
 
 
