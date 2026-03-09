@@ -133,9 +133,8 @@ service cloud.firestore {
     }
     
     match /monthly_driver_inspections/{inspectionId} {
-        allow get: if isDriver() && isAssignedToVehicleInDocId(inspectionId);
-        allow create: if isDriver() && isOwnerOfIncoming('driverId');
-        allow update: if isDriver() && isOwnerOfExisting('driverId');
+        allow get, update, delete: if isDriver() && isAssignedToVehicleInDocId(inspectionId) && isOwnerOfExisting('driverId');
+        allow create: if isDriver() && isOwnerOfIncoming('driverId') && isAssignedToVehicleInDocId(inspectionId);
     }
     
     match /monthly_cleaning_reports/{reportId} {
