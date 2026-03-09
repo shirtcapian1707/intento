@@ -121,9 +121,15 @@ export function ReportDialog({ isOpen, onOpenChange, vehicles }: ReportDialogPro
                 if (!docSnap.exists()) throw new Error(`No hay datos de ${selectedFormat?.name} para este vehículo y mes.`);
                 const monthlyData = docSnap.data() as any;
                 
-                const userRef = doc(firestore, 'users', monthlyData.auxiliaryId || monthlyData.driverId);
-                const userSnap = await getDoc(userRef);
-                const user = userSnap.exists() ? userSnap.data() as UserProfile : null;
+                let user: UserProfile | null = null;
+                const userId = monthlyData.auxiliaryId || monthlyData.driverId;
+                if (userId) {
+                    const userRef = doc(firestore, 'users', userId);
+                    const userSnap = await getDoc(userRef);
+                    if (userSnap.exists()) {
+                        user = userSnap.data() as UserProfile;
+                    }
+                }
 
                 const response = await fetch(`/templates/${reportMeta.template}`);
                 if (!response.ok) throw new Error(`Plantilla no encontrada: ${reportMeta.template}`);
@@ -300,9 +306,15 @@ export function ReportDialog({ isOpen, onOpenChange, vehicles }: ReportDialogPro
             case 'invima_medicamentos':
             case 'invima_reactivos':
             case 'invima_varios': {
-                 const userRef = doc(firestore, 'users', vehicle.assignedAuxiliaryId || '');
-                 const userSnap = await getDoc(userRef);
-                 const user = userSnap.exists() ? userSnap.data() as UserProfile : null;
+                 let user: UserProfile | null = null;
+                 const auxiliaryId = vehicle.assignedAuxiliaryId;
+                 if (auxiliaryId) {
+                    const userRef = doc(firestore, 'users', auxiliaryId);
+                    const userSnap = await getDoc(userRef);
+                    if (userSnap.exists()) {
+                        user = userSnap.data() as UserProfile;
+                    }
+                 }
                  
                  const itemsQuery = query(collection(firestore, 'supply_items'), where('placa', '==', vehicle.licensePlate));
                  const lotsQuery = query(collection(firestore, 'inventory_lots'), where('placa', '==', vehicle.licensePlate));
