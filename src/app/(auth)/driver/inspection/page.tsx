@@ -27,7 +27,7 @@ import { headerMapping, dayColumns, itemRowMapping } from '@/lib/driver-inspecti
 import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
-import { useFirestore, useStorage } from '@/firebase';
+import { useFirestore, useStorage, errorEmitter, FirestorePermissionError } from '@/firebase';
 import { doc, getDoc, setDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { debounce, cn } from '@/lib/utils';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -278,38 +278,57 @@ export default function InspectionPage() {
     const docId = `${currentHeaderData.placa}_${selectedMonthId}`;
     const docRef = doc(firestore, 'monthly_driver_inspections', docId);
 
+    let existingData: MonthlyInspectionDoc | null = null;
     try {
         const docSnap = await getDoc(docRef);
-        const existingData = docSnap.exists() ? docSnap.data() as MonthlyInspectionDoc : null;
-
-        const dataToSave: Partial<MonthlyInspectionDoc> = {
-            headerData: currentHeaderData,
-            driverId: userProfile.id,
-            vehiclePlate: currentHeaderData.placa,
-            monthId: selectedMonthId,
-            updatedAt: serverTimestamp(),
-            dailyEntries: {
-                ...(existingData?.dailyEntries || monthlyDoc?.dailyEntries || {}),
-                [selectedDay]: {
-                    values: currentInspectionValues,
-                    km: currentKm,
-                    observation: currentObs,
-                    imageUrls: currentImageUrls,
-                    timestamp: serverTimestamp() as Timestamp
-                }
-            }
-        };
-
-        if (!existingData) {
-            dataToSave.createdAt = serverTimestamp();
+        if (docSnap.exists()) {
+            existingData = docSnap.data() as MonthlyInspectionDoc;
         }
-
-        await setDoc(docRef, dataToSave, { merge: true });
-        setSaveStatus('saved');
-    } catch (error) {
-        console.error("Error auto-saving inspection:", error);
+    } catch (readError) {
+        const contextualError = new FirestorePermissionError({
+            operation: 'get',
+            path: docRef.path,
+        });
+        errorEmitter.emit('permission-error', contextualError);
         setSaveStatus('error');
+        return;
     }
+
+    const dataToSave: Partial<MonthlyInspectionDoc> = {
+        headerData: currentHeaderData,
+        driverId: userProfile.id,
+        vehiclePlate: currentHeaderData.placa,
+        monthId: selectedMonthId,
+        updatedAt: serverTimestamp(),
+        dailyEntries: {
+            ...(existingData?.dailyEntries || monthlyDoc?.dailyEntries || {}),
+            [selectedDay]: {
+                values: currentInspectionValues,
+                km: currentKm,
+                observation: currentObs,
+                imageUrls: currentImageUrls,
+                timestamp: serverTimestamp() as Timestamp
+            }
+        }
+    };
+
+    if (!existingData) {
+        dataToSave.createdAt = serverTimestamp();
+    }
+
+    setDoc(docRef, dataToSave, { merge: true })
+        .then(() => {
+            setSaveStatus('saved');
+        })
+        .catch(async (writeError) => {
+            const contextualError = new FirestorePermissionError({
+                path: docRef.path,
+                operation: existingData ? 'update' : 'create',
+                requestResourceData: dataToSave,
+            });
+            errorEmitter.emit('permission-error', contextualError);
+            setSaveStatus('error');
+        });
   }, 2000), [firestore, userProfile, selectedMonthId, selectedDay, monthlyDoc]);
 
   // Effect 3: The autosave logic.
