@@ -204,7 +204,19 @@ export default function InspectionPage() {
 
         const docId = `${userProfile.placa}_${selectedMonthId}`;
         const docRef = doc(firestore, 'monthly_driver_inspections', docId);
-        const docSnap = await getDoc(docRef);
+        
+        let docSnap;
+        try {
+            docSnap = await getDoc(docRef);
+        } catch (readError) {
+            const contextualError = new FirestorePermissionError({
+                operation: 'get',
+                path: docRef.path,
+            });
+            errorEmitter.emit('permission-error', contextualError);
+            setIsLoading(false);
+            return; 
+        }
 
         if (docSnap.exists()) {
             setMonthlyDoc(docSnap.data() as MonthlyInspectionDoc);
