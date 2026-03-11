@@ -144,37 +144,37 @@ service cloud.firestore {
     match /monthly_cleaning_reports/{reportId} {
         allow get: if isAuxiliary() && isAssignedToVehicleInDocId(reportId);
         allow create: if isAuxiliary() && isOwnerOfIncoming('auxiliaryId') && isAssignedToVehicleInDocId(reportId);
-        allow update: if isAuxiliary() && isOwnerOfExisting('auxiliaryId') && isAssignedToVehicleInDocId(reportId);
+        allow update: if isAuxiliary() && isAssignedToVehicleInDocId(reportId);
     }
     
     match /monthly_oxygen_reports/{reportId} {
         allow get: if isAuxiliary() && isAssignedToVehicleInDocId(reportId);
         allow create: if isAuxiliary() && isOwnerOfIncoming('auxiliaryId') && isAssignedToVehicleInDocId(reportId);
-        allow update: if isAuxiliary() && isOwnerOfExisting('auxiliaryId') && isAssignedToVehicleInDocId(reportId);
+        allow update: if isAuxiliary() && isAssignedToVehicleInDocId(reportId);
     }
     
     match /monthly_temperature_reports/{reportId} {
         allow get: if isAuxiliary() && isAssignedToVehicleInDocId(reportId);
         allow create: if isAuxiliary() && isOwnerOfIncoming('auxiliaryId') && isAssignedToVehicleInDocId(reportId);
-        allow update: if isAuxiliary() && isOwnerOfExisting('auxiliaryId') && isAssignedToVehicleInDocId(reportId);
+        allow update: if isAuxiliary() && isAssignedToVehicleInDocId(reportId);
     }
     
     match /monthly_waste_reports/{reportId} {
         allow get: if isAuxiliary() && isAssignedToVehicleInDocId(reportId);
         allow create: if isAuxiliary() && isOwnerOfIncoming('auxiliaryId') && isAssignedToVehicleInDocId(reportId);
-        allow update: if isAuxiliary() && isOwnerOfExisting('auxiliaryId') && isAssignedToVehicleInDocId(reportId);
+        allow update: if isAuxiliary() && isAssignedToVehicleInDocId(reportId);
     }
     
     match /monthly_biomedical_reports/{reportId} {
         allow get: if isAuxiliary() && isAssignedToVehicleInDocId(reportId);
         allow create: if isAuxiliary() && isOwnerOfIncoming('auxiliaryId') && isAssignedToVehicleInDocId(reportId);
-        allow update: if isAuxiliary() && isOwnerOfExisting('auxiliaryId') && isAssignedToVehicleInDocId(reportId);
+        allow update: if isAuxiliary() && isAssignedToVehicleInDocId(reportId);
     }
     
     match /monthly_inventory_snapshots/{reportId} {
         allow get: if isAuxiliary() && isAssignedToVehicleInDocId(reportId);
         allow create: if isAuxiliary() && isOwnerOfIncoming('auxiliaryId') && isAssignedToVehicleInDocId(reportId);
-        allow update: if isAuxiliary() && isOwnerOfExisting('auxiliaryId') && isAssignedToVehicleInDocId(reportId);
+        allow update: if isAuxiliary() && isAssignedToVehicleInDocId(reportId);
     }
 
     // Colecciones obsoletas - bloquearlas para evitar escrituras accidentales.
