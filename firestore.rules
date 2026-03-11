@@ -96,20 +96,22 @@ service cloud.firestore {
       // Warehouse and Admin can manage all supplies.
       allow read, write: if isWarehouse() || isAdmin();
       
-      // Auxiliaries can only interact with supplies for their assigned vehicle.
-      allow get, update, delete: if isAuxiliary() && resource.data.placa == userPlaca();
+      // Auxiliaries are restricted to their own vehicle's items.
+      allow list: if isAuxiliary();
+      allow get: if isAuxiliary() && resource.data.placa == userPlaca();
       allow create: if isAuxiliary() && request.resource.data.placa == userPlaca();
-      allow list: if isAuxiliary(); // Secure because queries without `where` will fail due to `get` rule enforcement.
+      allow update, delete: if isAuxiliary() && resource.data.placa == userPlaca();
     }
 
     match /inventory_lots/{lotId} {
       // Warehouse and Admin can manage all lots.
       allow read, write: if isWarehouse() || isAdmin();
 
-      // Auxiliaries can only interact with lots for their assigned vehicle.
-      allow get, update, delete: if isAuxiliary() && resource.data.placa == userPlaca();
+      // Auxiliaries are restricted to their own vehicle's lots.
+      allow list: if isAuxiliary();
+      allow get: if isAuxiliary() && resource.data.placa == userPlaca();
       allow create: if isAuxiliary() && request.resource.data.placa == userPlaca();
-      allow list: if isAuxiliary(); // Secure because queries without `where` will fail due to `get` rule enforcement.
+      allow update, delete: if isAuxiliary() && resource.data.placa == userPlaca();
     }
 
     match /daily_supply_usage/{usageId} {
@@ -141,32 +143,32 @@ service cloud.firestore {
     
     match /monthly_cleaning_reports/{reportId} {
         allow get: if isAuxiliary() && isAssignedToVehicleInDocId(reportId);
-        allow create: if isAuxiliary() && isOwnerOfIncoming('auxiliaryId');
-        allow update: if isAuxiliary() && isOwnerOfExisting('auxiliaryId');
+        allow create: if isAuxiliary() && isOwnerOfIncoming('auxiliaryId') && isAssignedToVehicleInDocId(reportId);
+        allow update: if isAuxiliary() && isOwnerOfExisting('auxiliaryId') && isAssignedToVehicleInDocId(reportId);
     }
     
     match /monthly_oxygen_reports/{reportId} {
         allow get: if isAuxiliary() && isAssignedToVehicleInDocId(reportId);
-        allow create: if isAuxiliary() && isOwnerOfIncoming('auxiliaryId');
-        allow update: if isAuxiliary() && isOwnerOfExisting('auxiliaryId');
+        allow create: if isAuxiliary() && isOwnerOfIncoming('auxiliaryId') && isAssignedToVehicleInDocId(reportId);
+        allow update: if isAuxiliary() && isOwnerOfExisting('auxiliaryId') && isAssignedToVehicleInDocId(reportId);
     }
     
     match /monthly_temperature_reports/{reportId} {
         allow get: if isAuxiliary() && isAssignedToVehicleInDocId(reportId);
-        allow create: if isAuxiliary() && isOwnerOfIncoming('auxiliaryId');
-        allow update: if isAuxiliary() && isOwnerOfExisting('auxiliaryId');
+        allow create: if isAuxiliary() && isOwnerOfIncoming('auxiliaryId') && isAssignedToVehicleInDocId(reportId);
+        allow update: if isAuxiliary() && isOwnerOfExisting('auxiliaryId') && isAssignedToVehicleInDocId(reportId);
     }
     
     match /monthly_waste_reports/{reportId} {
         allow get: if isAuxiliary() && isAssignedToVehicleInDocId(reportId);
-        allow create: if isAuxiliary() && isOwnerOfIncoming('auxiliaryId');
-        allow update: if isAuxiliary() && isOwnerOfExisting('auxiliaryId');
+        allow create: if isAuxiliary() && isOwnerOfIncoming('auxiliaryId') && isAssignedToVehicleInDocId(reportId);
+        allow update: if isAuxiliary() && isOwnerOfExisting('auxiliaryId') && isAssignedToVehicleInDocId(reportId);
     }
     
     match /monthly_biomedical_reports/{reportId} {
         allow get: if isAuxiliary() && isAssignedToVehicleInDocId(reportId);
-        allow create: if isAuxiliary() && isOwnerOfIncoming('auxiliaryId');
-        allow update: if isAuxiliary() && isOwnerOfExisting('auxiliaryId');
+        allow create: if isAuxiliary() && isOwnerOfIncoming('auxiliaryId') && isAssignedToVehicleInDocId(reportId);
+        allow update: if isAuxiliary() && isOwnerOfExisting('auxiliaryId') && isAssignedToVehicleInDocId(reportId);
     }
     
     match /monthly_inventory_snapshots/{reportId} {
