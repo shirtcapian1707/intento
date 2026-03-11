@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { useFirebase, useCollection, useMemoFirebase } from "@/firebase";
-import { collection, doc, updateDoc, setDoc, serverTimestamp, query, where, getDocs, limit, deleteDoc } from 'firebase/firestore';
+import { collection, doc, updateDoc, setDoc, serverTimestamp, query, where, getDocs, limit, deleteDoc, getDoc } from 'firebase/firestore';
 import type { SupplyCategory, SupplyItem, InventoryLot, CombinedInventoryItem } from '@/lib/types';
 import { tabItemRowMapping, tamItemRowMapping } from '@/lib/daily-inventory-mapping';
 import { FirestorePermissionError, errorEmitter } from '@/firebase/errors';
@@ -27,6 +27,7 @@ type ShortageDetails = {
 export default function DailyControlPage() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState<CombinedInventoryItem | null>(null);
+  const [isSnapshotSaving, setIsSnapshotSaving] = useState(false);
 
   const { firestore } = useFirebase();
   const { userProfile } = useAuth();
@@ -53,7 +54,7 @@ export default function DailyControlPage() {
   
   const assignedVehicle = useMemo(() => ({
       id: userProfile?.placa || '',
-      type: userProfile?.placa?.startsWith('TAM') ? 'TAM' : 'TAB'
+      type: userProfile?.placa?.startsWith('TAM') ? 'TAM' : 'BÁSICA'
   }), [userProfile]);
 
   const allItems: CombinedInventoryItem[] = useMemo(() => {
@@ -72,6 +73,65 @@ export default function DailyControlPage() {
       if (!categories) return {};
       return Object.fromEntries(categories.map(c => [c.name, c.name]));
   }, [categories]);
+
+  const handleSaveSnapshot = async () => {
+    if (!firestore || !userProfile?.placa || !allItems) {
+      toast({ variant: 'destructive', title: 'Error', description: 'Datos no disponibles para guardar.' });
+      return;
+    }
+    setIsSnapshotSaving(true);
+    
+    const today = new Date();
+    const day = today.getDate();
+    const monthId = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+    const docId = `${userProfile.placa}_${monthId}`;
+    const docRef = doc(firestore, 'monthly_inventory_snapshots', docId);
+
+    const stockSnapshot = Object.fromEntries(
+        allItems.map(item => [item.id, item.lotes.reduce((sum, l) => sum + l.currentQuantity, 0)])
+    );
+
+    const dailyEntry = {
+        items: stockSnapshot,
+        timestamp: serverTimestamp(),
+        auxiliaryId: userProfile.id
+    };
+
+    try {
+        const docSnap = await getDoc(docRef);
+        if (docSnap.exists()) {
+            await updateDoc(docRef, {
+                [`dailyEntries.${day}`]: dailyEntry,
+                updatedAt: serverTimestamp(),
+                auxiliaryId: userProfile.id, // Ensure auxiliaryId is updated
+            });
+        } else {
+            const docData = {
+                id: docId,
+                vehiclePlate: userProfile.placa,
+                monthId: monthId,
+                auxiliaryId: userProfile.id,
+                dailyEntries: {
+                    [day]: dailyEntry
+                },
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp()
+            };
+            await setDoc(docRef, docData);
+        }
+        toast({ title: 'Control Guardado', description: "El inventario de hoy ha sido registrado exitosamente." });
+    } catch (error) {
+        console.error("Error saving inventory snapshot:", error);
+        errorEmitter.emit('permission-error', new FirestorePermissionError({
+            path: docRef.path,
+            operation: 'write', // Simplified operation for rules
+            requestResourceData: { auxiliaryId: userProfile.id } // Key data for rules
+        }));
+        toast({ variant: 'destructive', title: 'Error al Guardar', description: 'No se pudo registrar el control diario.' });
+    } finally {
+        setIsSnapshotSaving(false);
+    }
+};
 
 
   const handleMissingClick = (item: CombinedInventoryItem) => {
@@ -363,10 +423,16 @@ export default function DailyControlPage() {
             Verifique el estado de cada insumo, su vencimiento, y registre los faltantes.
           </p>
         </div>
-        <Button variant="outline" onClick={handleExportDailyInventory}>
-          <Download className="mr-2 h-4 w-4" />
-          Exportar Inventario Diario
-        </Button>
+        <div className="flex items-center gap-2">
+            <Button variant="outline" onClick={handleSaveSnapshot} disabled={isSnapshotSaving || isLoading}>
+                {isSnapshotSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}
+                Registrar Control de Hoy
+            </Button>
+            <Button variant="outline" onClick={handleExportDailyInventory}>
+              <Download className="mr-2 h-4 w-4" />
+              Exportar Inventario Diario
+            </Button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -395,10 +461,6 @@ export default function DailyControlPage() {
                 <p>Stock Total: {totalStock}</p>
               </div>
               <div className="flex gap-2">
-                 <Button size="icon" variant="outline" disabled={totalStock <= 0} className="h-9 w-9">
-                  <Check className="h-4 w-4" />
-                  <span className="sr-only">OK</span>
-                </Button>
                 <Button size="icon" variant="destructive" onClick={() => handleMissingClick(item)} disabled={totalStock <= 0} className="h-9 w-9">
                   <MinusCircle className="h-4 w-4" />
                   <span className="sr-only">Faltante</span>

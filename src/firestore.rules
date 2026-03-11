@@ -119,10 +119,10 @@ service cloud.firestore {
     }
     
     match /monthly_driver_inspections/{inspectionId} {
-        allow list, get: if isDriver() && isAssignedToVehicleInDocId(inspectionId);
+        allow get: if isDriver() && isAssignedToVehicleInDocId(inspectionId);
         allow create: if isDriver() && isOwnerOfIncoming('driverId') && isAssignedToVehicleInDocId(inspectionId);
-        allow update: if isDriver() && isAssignedToVehicleInDocId(inspectionId) && isOwnerOfIncoming('driverId');
-        allow delete: if isDriver() && isAssignedToVehicleInDocId(inspectionId) && isOwnerOfExisting('driverId');
+        allow update: if isDriver() && isOwnerOfIncoming('driverId') && isAssignedToVehicleInDocId(inspectionId);
+        allow delete: if isDriver() && isOwnerOfExisting('driverId') && isAssignedToVehicleInDocId(inspectionId);
     }
     
     match /monthly_cleaning_reports/{reportId} {
@@ -153,6 +153,12 @@ service cloud.firestore {
         allow get: if isAuxiliary() && isAssignedToVehicleInDocId(reportId);
         allow create: if isAuxiliary() && isOwnerOfIncoming('auxiliaryId');
         allow update: if isAuxiliary() && isOwnerOfExisting('auxiliaryId');
+    }
+    
+    match /monthly_inventory_snapshots/{reportId} {
+        allow get: if isAuxiliary() && isAssignedToVehicleInDocId(reportId);
+        allow create: if isAuxiliary() && isOwnerOfIncoming('auxiliaryId') && isAssignedToVehicleInDocId(reportId);
+        allow update: if isAuxiliary() && isOwnerOfExisting('auxiliaryId') && isAssignedToVehicleInDocId(reportId);
     }
 
     // Colecciones obsoletas - bloquearlas para evitar escrituras accidentales.

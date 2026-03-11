@@ -48,6 +48,7 @@ const reportGroups = {
     { id: "inspection", name: "Inspección Preoperacional", type: 'monthly' },
   ],
   "Reportes Mensuales (Auxiliar)": [
+    { id: "daily_control", name: "Inventario Diario", type: 'monthly' },
     { id: "aseo", name: "Aseo y Desinfección", type: 'monthly' },
     { id: "biomedical", name: "Equipos Biomédicos", type: 'monthly' },
     { id: "oxygen", name: "Niveles de Oxígeno", type: 'monthly' },
@@ -55,7 +56,6 @@ const reportGroups = {
     { id: "waste", name: "Gestión de Residuos (RH1)", type: 'monthly' },
   ],
   "Reportes de Inventario (Auxiliar)": [
-    { id: "daily_control", name: "Inventario Diario (Consumos)", type: 'snapshot' },
     { id: "invima_dispositivos", name: "Inventario INVIMA - Dispositivos", type: 'snapshot' },
     { id: "invima_medicamentos", name: "Inventario INVIMA - Medicamentos", type: 'snapshot' },
     { id: "invima_reactivos", name: "Inventario INVIMA - Reactivos", type: 'snapshot' },
@@ -115,7 +115,8 @@ export function ReportDialog({ isOpen, onOpenChange, vehicles }: ReportDialogPro
             case 'biomedical':
             case 'oxygen':
             case 'temperature':
-            case 'waste': {
+            case 'waste':
+            case 'daily_control': {
                  const reportMeta = {
                     inspection: { collection: 'monthly_driver_inspections', template: 'INVENTARIO.CONDUCTORES.xlsx' },
                     aseo: { collection: 'monthly_cleaning_reports', template: 'Limpieza.y.desinfeccion.xlsx' },
@@ -123,6 +124,7 @@ export function ReportDialog({ isOpen, onOpenChange, vehicles }: ReportDialogPro
                     oxygen: { collection: 'monthly_oxygen_reports', template: 'Control.Diario.de.Oxigeno.xlsx' },
                     temperature: { collection: 'monthly_temperature_reports', template: 'temperatura_y_humedad.xlsx' },
                     waste: { collection: 'monthly_waste_reports', template: 'Residuo.RH1.xlsx' },
+                    daily_control: { collection: 'monthly_inventory_snapshots', template: vehicle.vehicleType === 'TAM' ? 'inventario_diario_medicalizada.xlsx' : 'inventario_diario_basico.xlsx' },
                 }[selectedFormatId];
                 
                 if (!reportMeta) throw new Error('Metadatos de reporte no encontrados');
@@ -305,88 +307,61 @@ export function ReportDialog({ isOpen, onOpenChange, vehicles }: ReportDialogPro
                             });
                         }
                     }
+                } else if (selectedFormatId === 'daily_control') {
+                    const isTam = vehicle.vehicleType === 'TAM';
+                    const itemMapping = isTam ? tamItemRowMapping : tabItemRowMapping;
+                    const selectedMonthDate = new Date(`${year}-${String(month).padStart(2, '0')}-02`);
+                    
+                    if (isTam) {
+                        worksheet.getCell('D4').value = user ? `${user.firstName} ${user.lastName}` : (monthlyData.headerData?.responsableName || '');
+                        worksheet.getCell('Z4').value = format(selectedMonthDate, 'MMMM', { locale: es }).toUpperCase();
+                        worksheet.getCell('AE4').value = year;
+                        worksheet.getCell('D5').value = user?.codSds || (monthlyData.headerData?.sds || '');
+                        worksheet.getCell('T5').value = vehicle.licensePlate;
+                        worksheet.getCell('AG5').value = user?.codInt || (monthlyData.headerData?.codInt || '');
+                    } else { // TAB
+                        worksheet.getCell('C5').value = user ? `${user.firstName} ${user.lastName}` : (monthlyData.headerData?.responsableName || '');
+                        worksheet.getCell('Y5').value = format(selectedMonthDate, 'MMMM', { locale: es }).toUpperCase();
+                        worksheet.getCell('AD5').value = year;
+                        worksheet.getCell('C6').value = user?.codSds || (monthlyData.headerData?.sds || '');
+                        worksheet.getCell('S6').value = vehicle.licensePlate;
+                        worksheet.getCell('AF6').value = user?.codInt || (monthlyData.headerData?.codInt || '');
+                    }
+                    
+                    const tabColumns = ['D','E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z','AA','AB','AC','AD','AE','AF','AG','AH'];
+                    const tamColumns = ['E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z','AA','AB','AC','AD','AE','AF','AG','AH','AI'];
+                    const columns = isTam ? tamColumns : tabColumns;
+
+                    const supplyItemsSnap = await getDocs(collection(firestore, 'supply_items'));
+                    const nameToIdMap = new Map<string, string>();
+                    const normalize = (str: string) => str ? str.toLowerCase().replace(/[^a-z0-9]/g, '') : '';
+                    supplyItemsSnap.docs.forEach(doc => {
+                        const item = doc.data() as SupplyItem;
+                        nameToIdMap.set(normalize(item.name), doc.id);
+                    });
+
+                    for (let day = 1; day <= 31; day++) {
+                        const dailyEntry = monthlyData.dailyEntries?.[day];
+                        if (dailyEntry && dailyEntry.items) {
+                            const column = columns[day - 1];
+                            if (column) {
+                                for (const [itemName, row] of Object.entries(itemMapping)) {
+                                    const supplyItemId = nameToIdMap.get(normalize(itemName));
+                                    if (supplyItemId && dailyEntry.items[supplyItemId] !== undefined) {
+                                        worksheet.getCell(`${column}${row}`).value = dailyEntry.items[supplyItemId];
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
+
                 const buffer = await workbook.xlsx.writeBuffer();
                 blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
                 fileName = `${reportMeta.template.replace('.xlsx', '')}_${vehicle.licensePlate}_${monthId}.xlsx`;
                 break;
             }
 
-            case 'daily_control': {
-                 let user: UserProfile | null = null;
-                 const auxiliaryId = vehicle.assignedAuxiliaryId;
-                 if (auxiliaryId) {
-                    const userRef = doc(firestore, 'users', auxiliaryId);
-                    const userSnap = await getDoc(userRef);
-                    if (userSnap.exists()) {
-                        user = userSnap.data() as UserProfile;
-                    }
-                 }
-                 
-                 const itemsQuery = query(collection(firestore, 'supply_items'), where('placa', '==', vehicle.licensePlate));
-                 const lotsQuery = query(collection(firestore, 'inventory_lots'), where('placa', '==', vehicle.licensePlate));
-                 const categoriesQuery = collection(firestore, 'supply_categories');
-
-                 const [supplyItemsSnap, inventoryLotsSnap, categoriesSnap] = await Promise.all([ getDocs(itemsQuery), getDocs(lotsQuery), getDocs(categoriesQuery) ]);
-
-                 const supplyItems = supplyItemsSnap.docs.map(d => d.data() as SupplyItem);
-                 const inventoryLots = inventoryLotsSnap.docs.map(d => d.data() as InventoryLot);
-                 const categories = categoriesSnap.docs.map(d => d.data() as SupplyCategory);
-                 
-                 const categoryMap = new Map(categories.map(c => [c.id, c.name]));
-                 const allItems: CombinedInventoryItem[] = supplyItems.map(item => ({
-                    ...item,
-                    lotes: inventoryLots.filter(lot => lot.supplyItemId === item.id),
-                    category: categoryMap.get(item.supplyCategoryId) || 'Desconocido'
-                 })).filter(item => item.lotes.length > 0);
-
-                const isTam = vehicle.vehicleType === 'TAM';
-                const templateName = isTam ? 'inventario_diario_medicalizada.xlsx' : 'inventario_diario_basico.xlsx';
-                const itemMapping = isTam ? tamItemRowMapping : tabItemRowMapping;
-                
-                const response = await fetch(`/templates/${templateName}`);
-                if (!response.ok) throw new Error(`Plantilla no encontrada: ${templateName}`);
-                const arrayBuffer = await response.arrayBuffer();
-                const workbook = new ExcelJS.Workbook();
-                await workbook.xlsx.load(arrayBuffer);
-                const worksheet = workbook.worksheets[0];
-                
-                const today = new Date();
-                if (isTam) {
-                    worksheet.getCell('D4').value = user ? `${user.firstName} ${user.lastName}` : '';
-                    worksheet.getCell('Z4').value = format(today, 'MMMM', { locale: es }).toUpperCase();
-                    worksheet.getCell('AE4').value = today.getFullYear();
-                    worksheet.getCell('D5').value = user?.codSds || '';
-                    worksheet.getCell('T5').value = vehicle.licensePlate;
-                    worksheet.getCell('AG5').value = user?.codInt || '';
-                } else { // TAB
-                    worksheet.getCell('C5').value = user ? `${user.firstName} ${user.lastName}` : '';
-                    worksheet.getCell('Y5').value = format(today, 'MMMM', { locale: es }).toUpperCase();
-                    worksheet.getCell('AD5').value = today.getFullYear();
-                    worksheet.getCell('C6').value = user?.codSds || '';
-                    worksheet.getCell('S6').value = vehicle.licensePlate;
-                    worksheet.getCell('AF6').value = user?.codInt || '';
-                }
-                const tabColumns = ['D','E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z','AA','AB','AC','AD','AE','AF','AG','AH'];
-                const tamColumns = ['E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z','AA','AB','AC','AD','AE','AF','AG','AH','AI'];
-                const columns = isTam ? tamColumns : tabColumns;
-                const column = columns[today.getDate() - 1];
-                if (column) {
-                    const normalize = (str: string) => str ? str.toLowerCase().replace(/[^a-z0-9]/g, '') : '';
-                    for (const [itemName, row] of Object.entries(itemMapping)) {
-                        const normalizedItemName = normalize(itemName);
-                        const inventoryItem = allItems.find(i => normalize(i.name) === normalizedItemName);
-                        const stock = inventoryItem ? inventoryItem.lotes.reduce((sum, l) => sum + l.currentQuantity, 0) : 0;
-                        worksheet.getCell(`${column}${row}`).value = stock;
-                    }
-                }
-
-                const buffer = await workbook.xlsx.writeBuffer();
-                blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-                fileName = `${templateName.replace('.xlsx', '')}_${vehicle.licensePlate}_${format(now, 'yyyy-MM-dd')}.xlsx`;
-                break;
-            }
-            
             case 'invima_dispositivos':
             case 'invima_medicamentos':
             case 'invima_reactivos':
@@ -624,4 +599,3 @@ export function ReportDialog({ isOpen, onOpenChange, vehicles }: ReportDialogPro
     </Dialog>
   );
 }
-

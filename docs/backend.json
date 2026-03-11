@@ -602,6 +602,22 @@
         "dailyEntries": { "type": "object" }
       },
       "required": ["id", "vehiclePlate", "monthId", "auxiliaryId"]
+    },
+    "MonthlyInventorySnapshot": {
+      "title": "Monthly Inventory Snapshot",
+      "type": "object",
+      "description": "Aggregates daily inventory snapshots for a specific vehicle over a month.",
+      "properties": {
+        "id": { "type": "string", "description": "Document ID, typically {vehiclePlate}_{YYYY-MM}." },
+        "vehiclePlate": { "type": "string", "description": "The license plate of the vehicle." },
+        "monthId": { "type": "string", "description": "The month identifier in YYYY-MM format." },
+        "auxiliaryId": { "type": "string", "description": "The ID of the auxiliary user responsible." },
+        "dailyEntries": {
+          "type": "object",
+          "description": "A map of daily inventory snapshots, keyed by day of the month (1-31). Each entry contains a map of supplyItem IDs to their total stock on that day."
+        }
+      },
+      "required": ["id", "vehiclePlate", "monthId", "auxiliaryId"]
     }
   },
   "auth": {
@@ -818,6 +834,15 @@
           "entityName": "MonthlyBiomedicalReport",
           "schema": { "$ref": "#/entities/MonthlyBiomedicalReport" },
           "description": "Stores aggregated monthly biomedical checklist records for a vehicle. The document ID is a composite key of '{vehiclePlate}_{YYYY-MM}'.",
+          "params": [{ "name": "reportId", "description": "Unique ID, usually {vehiclePlate}_{YYYY-MM}" }]
+        }
+      },
+      {
+        "path": "/monthly_inventory_snapshots/{reportId}",
+        "definition": {
+          "entityName": "MonthlyInventorySnapshot",
+          "schema": { "$ref": "#/entities/MonthlyInventorySnapshot" },
+          "description": "Stores aggregated daily inventory snapshots for a vehicle. Auxiliaries can manage snapshots for their assigned vehicle.",
           "params": [{ "name": "reportId", "description": "Unique ID, usually {vehiclePlate}_{YYYY-MM}" }]
         }
       }

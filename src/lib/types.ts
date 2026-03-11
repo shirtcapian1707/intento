@@ -106,4 +106,19 @@ export interface SupplyRequestItem {
   loteEntregado?: string;
   vencimientoEntregado?: string;
 }
-    
+
+export interface MonthlyInventorySnapshot {
+  id: string;
+  vehiclePlate: string;
+  monthId: string;
+  auxiliaryId: string;
+  dailyEntries: {
+    [day: number]: {
+      items: { [supplyItemId: string]: number };
+      timestamp: Timestamp;
+      auxiliaryId: string;
+    }
+  };
+  createdAt: Timestamp;
+  updatedAt?: Timestamp;
+}
