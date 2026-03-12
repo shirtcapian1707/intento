@@ -100,20 +100,24 @@ export default function InvimaPage() {
 
   const handleEditClick = (item: CombinedInventoryItem, category: Category) => {
     setCurrentCategory(category);
-    // The dialog expects a flattened structure, so we pass the item and merge the first lot's details for editing
+    
+    const lotData = item.lotes[0] || { lotNumber: '', currentQuantity: 0, expirationDate: '' };
+    
+    // Construct a flattened object for the dialog form, ensuring the correct supply item ID is preserved.
     const flatItem = {
-      ...item,
-      // The dialog's input for name is bound to 'item', not 'name'. Add 'item' property for compatibility.
-      item: item.name,
-      // Pass the properties of the first lot for simple, single-lot editing in the dialog
-      ...(item.lotes[0] || { lotNumber: '', currentQuantity: 0, expirationDate: '' }),
-      lote: item.lotes[0]?.lotNumber,
-      cantidad: item.lotes[0]?.currentQuantity,
-      vencimiento: item.lotes[0]?.expirationDate,
+      ...item, // Spread item first to get supply_item `id` and `lotes` array.
+      ...lotData, // Spread lot data, its `id` will be overwritten by item's `id`.
+      id: item.id, // Explicitly ensure item ID is preserved.
+      item: item.name, // `item` field for the form's name input
+      lote: lotData.lotNumber,
+      cantidad: lotData.currentQuantity,
+      vencimiento: lotData.expirationDate,
     };
+    
     setEditingItem(flatItem as any);
     setIsDialogOpen(true);
   };
+
 
   const handleSaveItem = async (itemData: any, category: Category, isEditing: boolean) => {
     if (!firestore || !categories || !userProfile?.placa) {
