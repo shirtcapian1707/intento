@@ -487,7 +487,7 @@ a.href = url;
         <CardHeader>
           <CardTitle>Registro de Control para el {format(selectedDate, "PPP", { locale: es })}</CardTitle>
           <CardDescription>
-            Use este botón para guardar una "foto" del estado actual del inventario para el día seleccionado.
+            Use el botón "Registrar Control del Día" para guardar una "foto" del estado actual del inventario para el día seleccionado.
           </CardDescription>
         </CardHeader>
         <CardContent>
