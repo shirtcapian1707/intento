@@ -92,12 +92,14 @@ export default function OxygenPage() {
     try {
       const docSnap = await getDoc(docRef);
       
-      // The Date objects in recordsToSave will be converted to Timestamps by Firestore automatically.
-      // Do not use serverTimestamp() inside an array.
+      const recordsWithFirebaseTimestamps = recordsToSave.map(r => ({
+          ...r,
+          timestamp: r.timestamp instanceof Date ? r.timestamp : (r.timestamp as Timestamp).toDate(),
+      }));
       
       if (docSnap.exists()) {
          await updateDoc(docRef, {
-          [`dailyEntries.${selectedDay}`]: recordsToSave,
+          [`dailyEntries.${selectedDay}`]: recordsWithFirebaseTimestamps,
           updatedAt: serverTimestamp(),
           auxiliaryId: userProfile.id,
         });
@@ -108,7 +110,7 @@ export default function OxygenPage() {
           monthId: selectedMonthId,
           auxiliaryId: userProfile.id,
           dailyEntries: {
-            [selectedDay]: recordsToSave
+            [selectedDay]: recordsWithFirebaseTimestamps
           },
           headerData: { vehicleType: assignedVehicle.type, vehiclePlate: assignedVehicle.plate, sds: userProfile.codSds },
           createdAt: serverTimestamp(),
@@ -177,12 +179,16 @@ export default function OxygenPage() {
     }
     if (!userProfile) return;
 
+    const now = new Date();
+    const recordTimestamp = new Date(selectedDate); // Start with the selected calendar date
+    recordTimestamp.setHours(now.getHours(), now.getMinutes(), now.getSeconds(), now.getMilliseconds()); // Apply current time
+
     const newRecord: OxygenRecord = {
         id: `record_${Date.now()}`,
         balaPortatil,
         balaCentral,
         observaciones,
-        timestamp: new Date(),
+        timestamp: recordTimestamp,
         responsable: `${userProfile.firstName} ${userProfile.lastName}`
     };
 

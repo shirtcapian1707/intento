@@ -202,7 +202,7 @@ export default function DailyControlPage() {
       id: usageRef.id,
       inventoryLotId: details.loteId,
       quantityUsed: details.quantity,
-      usageDate: new Date().toISOString().split('T')[0],
+      usageDate: selectedDate.toISOString().split('T')[0], // Use selectedDate from calendar state
       auxiliaryUserId: userProfile.id,
       vehicleId: vehicleId,
       statusIndicator: 'FALTANTE' as const,
