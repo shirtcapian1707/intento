@@ -377,7 +377,9 @@ export default function DailyControlPage() {
       const tamColumns = ['E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z','AA','AB','AC','AD','AE','AF','AG','AH','AI'];
       const columns = isTam ? tamColumns : tabColumns;
 
-      const supplyItemsSnap = await getDocs(collection(firestore, 'supply_items'));
+      const supplyItemsQuery = query(collection(firestore, 'supply_items'), where('placa', '==', userProfile.placa));
+      const supplyItemsSnap = await getDocs(supplyItemsQuery);
+      
       const nameToIdMap = new Map<string, string>();
       const normalize = (str: string) => str ? str.toLowerCase().replace(/[^a-z0-9]/g, '') : '';
       supplyItemsSnap.docs.forEach(doc => {
