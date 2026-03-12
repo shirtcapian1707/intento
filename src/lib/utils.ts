@@ -6,12 +6,12 @@ export function cn(...inputs: ClassValue[]) {
 }
 
 // Simple debounce function
-export function debounce<T extends (...args: any[]) => void>(
-  func: T,
+export function debounce<F extends (...args: any[]) => any>(
+  func: F,
   delay: number
-): (...args: Parameters<T>) => void {
+): (...args: Parameters<F>) => void {
   let timeout: NodeJS.Timeout;
-  return function (this: any, ...args: Parameters<T>) {
+  return function (this: any, ...args: Parameters<F>) {
     clearTimeout(timeout);
     timeout = setTimeout(() => func.apply(this, args), delay);
   };

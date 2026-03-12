@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
-import { Download, Loader2, PlusCircle, Trash2, Check, AlertCircle } from 'lucide-react';
+import { Download, Loader2, PlusCircle, Trash2, Check, AlertCircle, Calendar as CalendarIcon } from 'lucide-react';
 import {
   Table,
   TableBody,
@@ -20,8 +20,11 @@ import {
 } from "@/components/ui/table";
 import { useFirestore } from '@/firebase';
 import { doc, getDoc, setDoc, serverTimestamp, Timestamp, updateDoc } from 'firebase/firestore';
-import { debounce } from '@/lib/utils';
-
+import { debounce, cn } from '@/lib/utils';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Calendar } from '@/components/ui/calendar';
+import { format } from 'date-fns';
+import { es } from 'date-fns/locale';
 
 interface OxygenRecord {
   id: string;
@@ -46,10 +49,11 @@ interface MonthlyOxygenDoc {
 }
 
 export default function OxygenPage() {
+  const [selectedDate, setSelectedDate] = useState(new Date());
   const [balaPortatil, setBalaPortatil] = useState('');
   const [balaCentral, setBalaCentral] = useState('');
   const [observaciones, setObservaciones] = useState('');
-  const [todayRecords, setTodayRecords] = useState<OxygenRecord[]>([]);
+  const [dayRecords, setDayRecords] = useState<OxygenRecord[]>([]);
 
   const { toast } = useToast();
   const { userProfile } = useAuth();
@@ -60,11 +64,10 @@ export default function OxygenPage() {
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [isExporting, setIsExporting] = useState(false);
   
-  const today = new Date();
-  const currentDay = today.getDate();
-  const currentMonthId = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+  const selectedDay = useMemo(() => selectedDate.getDate(), [selectedDate]);
+  const selectedMonthId = useMemo(() => `${selectedDate.getFullYear()}-${String(selectedDate.getMonth() + 1).padStart(2, '0')}`, [selectedDate]);
   
-  const getDocId = (plate: string) => plate ? `${plate}_${currentMonthId}` : null;
+  const getDocId = (plate: string) => plate ? `${plate}_${selectedMonthId}` : null;
   
   const assignedVehicle = useMemo(() => ({
       type: userProfile?.placa?.startsWith('TAM') ? 'TAM' : 'BÁSICA',
@@ -92,17 +95,17 @@ export default function OxygenPage() {
 
       if (docSnap.exists()) {
          await updateDoc(docRef, {
-          [`dailyEntries.${currentDay}`]: firestoreRecords,
+          [`dailyEntries.${selectedDay}`]: firestoreRecords,
           updatedAt: serverTimestamp(),
         });
       } else {
         const dataToCreate: Partial<MonthlyOxygenDoc> = {
           id: docId,
           vehiclePlate: assignedVehicle.plate,
-          monthId: currentMonthId,
+          monthId: selectedMonthId,
           auxiliaryId: userProfile.id,
           dailyEntries: {
-            [currentDay]: firestoreRecords as OxygenRecord[]
+            [selectedDay]: firestoreRecords as OxygenRecord[]
           },
           headerData: { vehicleType: assignedVehicle.type, vehiclePlate: assignedVehicle.plate, sds: userProfile.codSds },
           createdAt: serverTimestamp(),
@@ -116,7 +119,7 @@ export default function OxygenPage() {
       console.error("Error auto-saving oxygen records:", error);
       setSaveStatus('error');
     }
-  }, 2000), [firestore, userProfile, assignedVehicle, currentMonthId, currentDay]);
+  }, 2000), [firestore, userProfile, assignedVehicle, selectedMonthId, selectedDay]);
 
 
   useEffect(() => {
@@ -135,27 +138,27 @@ export default function OxygenPage() {
       const docRef = doc(firestore, 'monthly_oxygen_reports', docId);
       const docSnap = await getDoc(docRef);
 
+      setDayRecords([]); // Reset records for the new day
       if (docSnap.exists()) {
         const data = docSnap.data() as MonthlyOxygenDoc;
-        const records = data.dailyEntries?.[currentDay] || [];
-        setTodayRecords(records.map(r => ({...r, timestamp: (r.timestamp as any)?.toDate() || new Date()})));
+        const records = data.dailyEntries?.[selectedDay] || [];
+        setDayRecords(records.map(r => ({...r, timestamp: (r.timestamp as any)?.toDate() || new Date()})));
       }
       setIsLoading(false);
+      const timer = setTimeout(() => { isInitialLoad.current = false; }, 100);
+      return () => clearTimeout(timer);
     }
+    isInitialLoad.current = true;
     fetchDailyData();
-  }, [firestore, userProfile]);
+  }, [firestore, userProfile, selectedDate]);
 
   useEffect(() => {
-    if (isLoading) {
-      return;
-    }
-    if (isInitialLoad.current) {
-      isInitialLoad.current = false;
+    if (isLoading || isInitialLoad.current) {
       return;
     }
     setSaveStatus('idle');
-    handleAutoSave(todayRecords);
-  }, [todayRecords, isLoading, handleAutoSave]);
+    handleAutoSave(dayRecords);
+  }, [dayRecords, isLoading, handleAutoSave]);
 
 
   const handleAddRecord = () => {
@@ -174,7 +177,7 @@ export default function OxygenPage() {
         responsable: `${userProfile.firstName} ${userProfile.lastName}`
     };
 
-    setTodayRecords(prev => [...prev, newRecord]);
+    setDayRecords(prev => [...prev, newRecord]);
     setBalaPortatil('');
     setBalaCentral('');
     setObservaciones('');
@@ -182,7 +185,7 @@ export default function OxygenPage() {
   };
   
   const handleRemoveRecord = (id: string) => {
-    setTodayRecords(prev => prev.filter(r => r.id !== id));
+    setDayRecords(prev => prev.filter(r => r.id !== id));
   };
 
   const handleExport = async () => {
@@ -249,7 +252,7 @@ export default function OxygenPage() {
       const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.download = `Control_Oxigeno_${assignedVehicle.plate}_${currentMonthId}.xlsx`;
+      a.download = `Control_Oxigeno_${assignedVehicle.plate}_${selectedMonthId}.xlsx`;
       a.href = url;
       document.body.appendChild(a);
       a.click();
@@ -266,7 +269,7 @@ export default function OxygenPage() {
     }
   };
 
-  if (isLoading) {
+  if (isLoading && isInitialLoad.current) {
     return (
       <div className="flex h-full w-full items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin" />
@@ -282,15 +285,40 @@ export default function OxygenPage() {
           <h1 className="text-2xl font-bold font-headline">Control de Oxígeno</h1>
           <p className="text-muted-foreground">Registre la presión en PSI de las balas de oxígeno a lo largo del día.</p>
         </div>
-        <Button onClick={handleExport} disabled={isExporting}>
-          {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
-          Exportar Reporte Mensual
-        </Button>
+        <div className="flex items-center gap-4">
+            <Popover>
+                <PopoverTrigger asChild>
+                    <Button
+                    variant={"outline"}
+                    className={cn(
+                        "w-[240px] justify-start text-left font-normal",
+                        !selectedDate && "text-muted-foreground"
+                    )}
+                    >
+                    <CalendarIcon className="mr-2 h-4 w-4" />
+                    {selectedDate ? format(selectedDate, "PPP", { locale: es }) : <span>Seleccione fecha</span>}
+                    </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-auto p-0">
+                    <Calendar
+                    mode="single"
+                    selected={selectedDate}
+                    onSelect={(date) => date && setSelectedDate(date)}
+                    disabled={(date) => date > new Date() || date < new Date("2000-01-01")}
+                    initialFocus
+                    />
+                </PopoverContent>
+            </Popover>
+            <Button onClick={handleExport} disabled={isExporting}>
+              {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+              Exportar Reporte Mensual
+            </Button>
+        </div>
       </div>
 
       <Card>
         <CardHeader>
-          <CardTitle>Añadir Nuevo Registro para Hoy</CardTitle>
+          <CardTitle>Añadir Nuevo Registro para {selectedDate ? format(selectedDate, "PPP", { locale: es }) : 'Hoy'}</CardTitle>
           <CardDescription>Los registros se guardan automáticamente al añadirlos.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
@@ -317,11 +345,11 @@ export default function OxygenPage() {
         </CardFooter>
       </Card>
 
-      {todayRecords.length > 0 && (
+      {dayRecords.length > 0 && (
           <Card>
               <CardHeader>
-                  <CardTitle>Registros de Hoy</CardTitle>
-                  <CardDescription>{`Hay ${todayRecords.length} registro(s) para hoy.`}</CardDescription>
+                  <CardTitle>Registros de {selectedDate ? format(selectedDate, "PPP", { locale: es }) : 'Hoy'}</CardTitle>
+                  <CardDescription>{`Hay ${dayRecords.length} registro(s) para este día.`}</CardDescription>
               </CardHeader>
               <CardContent>
                   <div className="border rounded-lg">
@@ -336,7 +364,7 @@ export default function OxygenPage() {
                               </TableRow>
                           </TableHeader>
                           <TableBody>
-                              {todayRecords.map((record) => (
+                              {dayRecords.map((record) => (
                                   <TableRow key={record.id}>
                                       <TableCell>{new Date(record.timestamp).toLocaleTimeString()}</TableCell>
                                       <TableCell>{record.balaCentral}</TableCell>

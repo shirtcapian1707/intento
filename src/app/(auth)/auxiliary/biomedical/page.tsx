@@ -17,12 +17,15 @@ import { tabChecklist, tamChecklist, Equipment, ChecklistItem as ChecklistItemTy
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useToast } from '@/hooks/use-toast';
 import { Textarea } from '@/components/ui/textarea';
-import { Download, Loader2, Check, AlertCircle } from 'lucide-react';
+import { Download, Loader2, Check, AlertCircle, Calendar as CalendarIcon } from 'lucide-react';
 import { tabBiomedicalMapping, tamBiomedicalMapping } from '@/lib/biomedical-export-mapping';
 import { useFirestore } from '@/firebase';
 import { doc, getDoc, setDoc, serverTimestamp, Timestamp, updateDoc } from 'firebase/firestore';
-import { debounce } from '@/lib/utils';
-
+import { debounce, cn } from '@/lib/utils';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Calendar } from '@/components/ui/calendar';
+import { format } from 'date-fns';
+import { es } from 'date-fns/locale';
 
 type ChecklistValue = 'si' | 'no';
 
@@ -105,6 +108,7 @@ export default function BiomedicalPage() {
     const firestore = useFirestore();
     const isInitialLoad = useRef(true);
 
+    const [selectedDate, setSelectedDate] = useState(new Date());
     const [equipmentDetails, setEquipmentDetails] = useState<EquipmentDetailState>({});
     const [checklistValues, setChecklistValues] = useState<ChecklistValueState>({});
     const [observations, setObservations] = useState('');
@@ -119,11 +123,10 @@ export default function BiomedicalPage() {
         id: userProfile?.placa || ''
     }), [userProfile]);
 
-    const today = new Date();
-    const currentDay = today.getDate();
-    const currentMonthId = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+    const selectedDay = useMemo(() => selectedDate.getDate(), [selectedDate]);
+    const selectedMonthId = useMemo(() => `${selectedDate.getFullYear()}-${String(selectedDate.getMonth() + 1).padStart(2, '0')}`, [selectedDate]);
   
-    const getDocId = (plate: string) => plate ? `${plate}_${currentMonthId}` : null;
+    const getDocId = (plate: string) => plate ? `${plate}_${selectedMonthId}` : null;
     
     const handleAutoSave = useCallback(debounce(async (
         currentChecklistValues: ChecklistValueState,
@@ -155,19 +158,19 @@ export default function BiomedicalPage() {
             if (docSnap.exists()) {
                 await updateDoc(docRef, {
                     equipmentDetails: currentEquipmentDetails,
-                    [`dailyEntries.${currentDay}`]: dailyEntry,
+                    [`dailyEntries.${selectedDay}`]: dailyEntry,
                     updatedAt: serverTimestamp(),
                     auxiliaryId: userProfile.id,
                 });
             } else {
-                const dataToCreate: MonthlyBiomedicalDoc = {
+                const dataToCreate: Partial<MonthlyBiomedicalDoc> = {
                     id: docId,
                     vehiclePlate: assignedVehicle.plate,
-                    monthId: currentMonthId,
+                    monthId: selectedMonthId,
                     auxiliaryId: userProfile.id,
                     equipmentDetails: currentEquipmentDetails,
                     dailyEntries: {
-                        [currentDay]: dailyEntry
+                        [selectedDay]: dailyEntry
                     },
                     headerData: {
                          responsable: `${userProfile.firstName} ${userProfile.lastName}`,
@@ -186,7 +189,7 @@ export default function BiomedicalPage() {
             console.error("Error auto-saving biomedical checklist:", error);
             setSaveStatus('error');
         }
-    }, 2000), [firestore, userProfile, assignedVehicle, currentMonthId, currentDay]);
+    }, 2000), [firestore, userProfile, assignedVehicle, selectedMonthId, selectedDay]);
     
     useEffect(() => {
         async function fetchMonthlyData() {
@@ -204,26 +207,34 @@ export default function BiomedicalPage() {
             const docRef = doc(firestore, 'monthly_biomedical_reports', docId);
             const docSnap = await getDoc(docRef);
 
+            // Reset daily state
+            setChecklistValues({});
+            setObservations('');
+
             if (docSnap.exists()) {
                 const data = docSnap.data() as MonthlyBiomedicalDoc;
+                // Monthly state
                 setEquipmentDetails(data.equipmentDetails || {});
-                const todayEntry = data.dailyEntries?.[currentDay];
-                if (todayEntry) {
-                    setChecklistValues(todayEntry.checklistValues || {});
-                    setObservations(todayEntry.observations || '');
+                // Daily state
+                const dayEntry = data.dailyEntries?.[selectedDay];
+                if (dayEntry) {
+                    setChecklistValues(dayEntry.checklistValues || {});
+                    setObservations(dayEntry.observations || '');
                 }
+            } else {
+                // If doc doesn't exist, reset monthly state too
+                setEquipmentDetails({});
             }
             setIsLoading(false);
+            const timer = setTimeout(() => { isInitialLoad.current = false; }, 100);
+            return () => clearTimeout(timer);
         }
+        isInitialLoad.current = true;
         fetchMonthlyData();
-    }, [firestore, userProfile]);
+    }, [firestore, userProfile, selectedDate]);
 
     useEffect(() => {
-        if (isLoading) return;
-        if (isInitialLoad.current) {
-            isInitialLoad.current = false;
-            return;
-        }
+        if (isLoading || isInitialLoad.current) return;
         setSaveStatus('idle');
         handleAutoSave(checklistValues, equipmentDetails, observations);
     }, [checklistValues, equipmentDetails, observations, isLoading, handleAutoSave]);
@@ -286,9 +297,9 @@ export default function BiomedicalPage() {
             await workbook.xlsx.load(arrayBuffer);
             const worksheet = workbook.worksheets[0];
 
-            const now = new Date();
-            worksheet.getCell(mapping.header.mes).value = now.toLocaleString('es-CO', { month: 'long' }).toUpperCase();
-            worksheet.getCell(mapping.header.año).value = now.getFullYear();
+            const currentMonthDate = new Date(selectedMonthId + '-02');
+            worksheet.getCell(mapping.header.mes).value = currentMonthDate.toLocaleString('es-CO', { month: 'long' }).toUpperCase();
+            worksheet.getCell(mapping.header.año).value = currentMonthDate.getFullYear();
             worksheet.getCell(mapping.header.responsable).value = monthlyData.headerData?.responsable || `${userProfile.firstName} ${userProfile.lastName}`;
             worksheet.getCell(mapping.header.sds).value = monthlyData.headerData?.sds || userProfile.codSds;
             worksheet.getCell(mapping.header.codInt).value = monthlyData.headerData?.codInt || userProfile.codInt;
@@ -342,7 +353,7 @@ export default function BiomedicalPage() {
             const url = window.URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
-            a.download = `${templateName.replace('.xlsx', '')}_${assignedVehicle.id}_${currentMonthId}.xlsx`;
+            a.download = `${templateName.replace('.xlsx', '')}_${assignedVehicle.id}_${selectedMonthId}.xlsx`;
             document.body.appendChild(a);
             a.click();
             window.URL.revokeObjectURL(url);
@@ -356,7 +367,7 @@ export default function BiomedicalPage() {
         }
     };
     
-    if (isLoading) {
+    if (isLoading && isInitialLoad.current) {
         return (
           <div className="flex h-full w-full items-center justify-center">
             <Loader2 className="h-8 w-8 animate-spin" />
@@ -372,59 +383,92 @@ export default function BiomedicalPage() {
             <h1 className="text-2xl font-bold font-headline">Checklist de Equipos Biomédicos (Móvil {assignedVehicle.type})</h1>
             <p className="text-muted-foreground">Complete el checklist para cada equipo. Los cambios se guardan automáticamente.</p>
           </div>
-          <Button onClick={handleExportBiomedical} disabled={isExporting}>
-            {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
-            Exportar Checklist
-          </Button>
+          <div className="flex items-center gap-4">
+            <Popover>
+                <PopoverTrigger asChild>
+                    <Button
+                    variant={"outline"}
+                    className={cn(
+                        "w-[240px] justify-start text-left font-normal",
+                        !selectedDate && "text-muted-foreground"
+                    )}
+                    >
+                    <CalendarIcon className="mr-2 h-4 w-4" />
+                    {selectedDate ? format(selectedDate, "PPP", { locale: es }) : <span>Seleccione fecha</span>}
+                    </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-auto p-0">
+                    <Calendar
+                    mode="single"
+                    selected={selectedDate}
+                    onSelect={(date) => date && setSelectedDate(date)}
+                    disabled={(date) => date > new Date() || date < new Date("2000-01-01")}
+                    initialFocus
+                    />
+                </PopoverContent>
+            </Popover>
+            <Button onClick={handleExportBiomedical} disabled={isExporting}>
+              {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+              Exportar Checklist
+            </Button>
+          </div>
       </div>
       
-      <Accordion type="single" collapsible className="w-full" defaultValue={checklistData[0]?.id}>
-        {checklistData.map((equipment: Equipment) => (
-             <AccordionItem value={equipment.id} key={equipment.id}>
-                <AccordionTrigger>{equipment.name}</AccordionTrigger>
-                <AccordionContent>
-                    <Card>
-                        <CardHeader>
-                            <CardTitle className="text-base">Detalles del Equipo (Se guardan para todo el mes)</CardTitle>
-                        </CardHeader>
-                        <CardContent>
-                             <EquipmentDetails 
-                                equipmentId={equipment.id}
-                                details={equipment.details} 
-                                values={equipmentDetails[equipment.id] || {}}
-                                onChange={handleDetailChange}
-                              />
-                             <div className="space-y-4">
-                                {equipment.checks.map(check => (
-                                    <ChecklistItem 
-                                      key={check.id} 
-                                      equipmentId={equipment.id}
-                                      check={check} 
-                                      value={checklistValues[equipment.id]?.[check.id]}
-                                      onChange={handleChecklistChange}
-                                    />
-                                ))}
-                            </div>
-                        </CardContent>
-                    </Card>
-                </AccordionContent>
-            </AccordionItem>
-        ))}
-      </Accordion>
+      {isLoading ? (
+          <div className="flex h-40 w-full items-center justify-center">
+            <Loader2 className="h-8 w-8 animate-spin" />
+          </div>
+      ) : (
+        <>
+          <Accordion type="single" collapsible className="w-full" defaultValue={checklistData[0]?.id}>
+            {checklistData.map((equipment: Equipment) => (
+                <AccordionItem value={equipment.id} key={equipment.id}>
+                    <AccordionTrigger>{equipment.name}</AccordionTrigger>
+                    <AccordionContent>
+                        <Card>
+                            <CardHeader>
+                                <CardTitle className="text-base">Detalles del Equipo (Se guardan para todo el mes)</CardTitle>
+                            </CardHeader>
+                            <CardContent>
+                                <EquipmentDetails 
+                                    equipmentId={equipment.id}
+                                    details={equipment.details} 
+                                    values={equipmentDetails[equipment.id] || {}}
+                                    onChange={handleDetailChange}
+                                  />
+                                <div className="space-y-4">
+                                    {equipment.checks.map(check => (
+                                        <ChecklistItem 
+                                          key={check.id} 
+                                          equipmentId={equipment.id}
+                                          check={check} 
+                                          value={checklistValues[equipment.id]?.[check.id]}
+                                          onChange={handleChecklistChange}
+                                        />
+                                    ))}
+                                </div>
+                            </CardContent>
+                        </Card>
+                    </AccordionContent>
+                </AccordionItem>
+            ))}
+          </Accordion>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Observaciones Generales del Día</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <Textarea 
-            placeholder="Añada cualquier observación relevante sobre el estado o funcionamiento de los equipos..." 
-            rows={4} 
-            value={observations}
-            onChange={(e) => setObservations(e.target.value)}
-          />
-        </CardContent>
-      </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle>Observaciones Generales del {selectedDate ? format(selectedDate, "PPP", { locale: es }) : 'Día'}</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <Textarea 
+                placeholder="Añada cualquier observación relevante sobre el estado o funcionamiento de los equipos..." 
+                rows={4} 
+                value={observations}
+                onChange={(e) => setObservations(e.target.value)}
+              />
+            </CardContent>
+          </Card>
+        </>
+      )}
 
       <div className="fixed bottom-4 right-4 z-50">
         <div className="p-3 bg-card border rounded-lg shadow-lg">

@@ -8,12 +8,14 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
-import { Download, Loader2, Check, AlertCircle } from 'lucide-react';
+import { Download, Loader2, Check, AlertCircle, Calendar as CalendarIcon } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { useFirestore } from '@/firebase';
 import { doc, getDoc, setDoc, serverTimestamp, Timestamp, updateDoc } from 'firebase/firestore';
-import { debounce } from '@/lib/utils';
+import { debounce, cn } from '@/lib/utils';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Calendar } from '@/components/ui/calendar';
 
 
 const wasteCategories = {
@@ -55,6 +57,7 @@ interface MonthlyWasteDoc {
 }
 
 export default function WastePage() {
+  const [selectedDate, setSelectedDate] = useState(new Date());
   const [wasteValues, setWasteValues] = useState<WasteValues>({});
   const { toast } = useToast();
   const { userProfile } = useAuth();
@@ -65,11 +68,10 @@ export default function WastePage() {
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [isExporting, setIsExporting] = useState(false);
   
-  const today = new Date();
-  const currentDay = today.getDate();
-  const currentMonthId = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+  const selectedDay = useMemo(() => selectedDate.getDate(), [selectedDate]);
+  const selectedMonthId = useMemo(() => `${selectedDate.getFullYear()}-${String(selectedDate.getMonth() + 1).padStart(2, '0')}`, [selectedDate]);
   
-  const getDocId = (plate: string) => plate ? `${plate}_${currentMonthId}` : null;
+  const getDocId = (plate: string) => plate ? `${plate}_${selectedMonthId}` : null;
 
   const assignedVehicle = useMemo(() => ({
       id: userProfile?.placa || ''
@@ -80,6 +82,11 @@ export default function WastePage() {
   ) => {
     if (!firestore || !userProfile || !assignedVehicle.id) {
       setSaveStatus('error');
+      return;
+    }
+    // Do not save if all values are empty
+    if (Object.values(currentWasteValues).every(v => !v || v === '0')) {
+      setSaveStatus('idle');
       return;
     }
     setSaveStatus('saving');
@@ -97,17 +104,17 @@ export default function WastePage() {
 
         if (docSnap.exists()) {
             await updateDoc(docRef, {
-                [`dailyEntries.${currentDay}`]: dailyEntry,
+                [`dailyEntries.${selectedDay}`]: dailyEntry,
                 updatedAt: serverTimestamp(),
             });
         } else {
             const dataToCreate: Partial<MonthlyWasteDoc> = {
                 id: docId,
                 vehiclePlate: assignedVehicle.id,
-                monthId: currentMonthId,
+                monthId: selectedMonthId,
                 auxiliaryId: userProfile.id,
                 dailyEntries: {
-                    [currentDay]: dailyEntry
+                    [selectedDay]: dailyEntry
                 },
                 headerData: { 
                     vehicleId: assignedVehicle.id,
@@ -124,7 +131,7 @@ export default function WastePage() {
         console.error("Error auto-saving waste data:", error);
         setSaveStatus('error');
     }
-  }, 2000), [firestore, userProfile, assignedVehicle, currentMonthId, currentDay]);
+  }, 2000), [firestore, userProfile, assignedVehicle, selectedMonthId, selectedDay]);
 
 
   useEffect(() => {
@@ -143,24 +150,24 @@ export default function WastePage() {
         const docRef = doc(firestore, 'monthly_waste_reports', docId);
         const docSnap = await getDoc(docRef);
 
+        setWasteValues({});
         if (docSnap.exists()) {
             const data = docSnap.data() as MonthlyWasteDoc;
-            const todayEntry = data.dailyEntries?.[currentDay];
-            if (todayEntry) {
-                setWasteValues(todayEntry.values);
+            const dayEntry = data.dailyEntries?.[selectedDay];
+            if (dayEntry) {
+                setWasteValues(dayEntry.values);
             }
         }
         setIsLoading(false);
+        const timer = setTimeout(() => { isInitialLoad.current = false; }, 100);
+        return () => clearTimeout(timer);
     }
+    isInitialLoad.current = true;
     fetchDailyData();
-  }, [firestore, userProfile]);
+  }, [firestore, userProfile, selectedDate]);
 
   useEffect(() => {
-    if (isLoading) return;
-    if (isInitialLoad.current) {
-        isInitialLoad.current = false;
-        return;
-    }
+    if (isLoading || isInitialLoad.current) return;
     setSaveStatus('idle');
     handleAutoSave(wasteValues);
   }, [wasteValues, isLoading, handleAutoSave]);
@@ -198,9 +205,9 @@ export default function WastePage() {
       await workbook.xlsx.load(arrayBuffer);
       const worksheet = workbook.worksheets[0];
 
-      const now = new Date();
-      const monthName = format(now, 'MMMM', { locale: es }).toUpperCase();
-      const year = now.getFullYear();
+      const currentMonthDate = new Date(selectedMonthId + '-02');
+      const monthName = format(currentMonthDate, 'MMMM', { locale: es }).toUpperCase();
+      const year = currentMonthDate.getFullYear();
 
       worksheet.getCell('C7').value = monthName;
       worksheet.getCell('C8').value = year;
@@ -227,7 +234,7 @@ export default function WastePage() {
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `Residuos_RH1_${assignedVehicle.id}_${currentMonthId}.xlsx`;
+      a.download = `Residuos_RH1_${assignedVehicle.id}_${selectedMonthId}.xlsx`;
       document.body.appendChild(a);
       a.click();
       window.URL.revokeObjectURL(url);
@@ -242,7 +249,7 @@ export default function WastePage() {
     }
   };
 
-  if (isLoading) {
+  if (isLoading && isInitialLoad.current) {
     return (
       <div className="flex h-full w-full items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin" />
@@ -258,36 +265,67 @@ export default function WastePage() {
           <h1 className="text-2xl font-bold font-headline">Registro de Residuos</h1>
           <p className="text-muted-foreground">Registre el peso en KG para cada tipo de residuo. Los datos se guardan automáticamente.</p>
         </div>
-         <Button onClick={handleExport} disabled={isExporting}>
-            {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
-            Exportar Reporte Mensual
-          </Button>
+         <div className="flex items-center gap-4">
+            <Popover>
+                <PopoverTrigger asChild>
+                    <Button
+                    variant={"outline"}
+                    className={cn(
+                        "w-[240px] justify-start text-left font-normal",
+                        !selectedDate && "text-muted-foreground"
+                    )}
+                    >
+                    <CalendarIcon className="mr-2 h-4 w-4" />
+                    {selectedDate ? format(selectedDate, "PPP", { locale: es }) : <span>Seleccione fecha</span>}
+                    </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-auto p-0">
+                    <Calendar
+                    mode="single"
+                    selected={selectedDate}
+                    onSelect={(date) => date && setSelectedDate(date)}
+                    disabled={(date) => date > new Date() || date < new Date("2000-01-01")}
+                    initialFocus
+                    />
+                </PopoverContent>
+            </Popover>
+            <Button onClick={handleExport} disabled={isExporting}>
+              {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+              Exportar Reporte Mensual
+            </Button>
+         </div>
       </div>
 
       <div className="space-y-6">
-        {Object.entries(wasteCategories).map(([category, items]) => (
-          <Card key={category}>
-            <CardHeader>
-              <CardTitle>{category}</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                {items.map(item => (
-                  <div key={item.id} className="space-y-2">
-                    <Label htmlFor={item.id}>{item.label}</Label>
-                    <Input 
-                      id={item.id} 
-                      type="number" 
-                      placeholder="0.0" 
-                      value={wasteValues[item.id] || ''}
-                      onChange={(e) => handleInputChange(item.id, e.target.value)}
-                    />
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        ))}
+        {isLoading ? (
+          <div className="flex items-center justify-center h-64">
+            <Loader2 className="h-8 w-8 animate-spin" />
+          </div>
+        ) : (
+          Object.entries(wasteCategories).map(([category, items]) => (
+            <Card key={category}>
+              <CardHeader>
+                <CardTitle>{category}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                  {items.map(item => (
+                    <div key={item.id} className="space-y-2">
+                      <Label htmlFor={item.id}>{item.label}</Label>
+                      <Input 
+                        id={item.id} 
+                        type="number" 
+                        placeholder="0.0" 
+                        value={wasteValues[item.id] || ''}
+                        onChange={(e) => handleInputChange(item.id, e.target.value)}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          ))
+        )}
       </div>
       
       <div className="fixed bottom-4 right-4 z-50">

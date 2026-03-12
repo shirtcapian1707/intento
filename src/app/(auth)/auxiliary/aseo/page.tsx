@@ -10,10 +10,14 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
-import { Download, Loader2, Check, AlertCircle } from 'lucide-react';
+import { Download, Loader2, Check, AlertCircle, Calendar as CalendarIcon } from 'lucide-react';
 import { useFirestore } from '@/firebase';
 import { doc, getDoc, setDoc, serverTimestamp, Timestamp, updateDoc } from 'firebase/firestore';
-import { debounce } from '@/lib/utils';
+import { debounce, cn } from '@/lib/utils';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Calendar } from '@/components/ui/calendar';
+import { format } from 'date-fns';
+import { es } from 'date-fns/locale';
 
 const cleaningTasks = [
     { id: "parcial", label: "Desinfección parcial" },
@@ -46,6 +50,7 @@ interface MonthlyCleaningDoc {
 
 
 export default function AseoPage() {
+  const [selectedDate, setSelectedDate] = useState(new Date());
   const [fechaProgramada, setFechaProgramada] = useState('');
   const [fechaEjecucion, setFechaEjecucion] = useState('');
   const [observaciones, setObservaciones] = useState('');
@@ -60,11 +65,10 @@ export default function AseoPage() {
   const [isExporting, setIsExporting] = useState(false);
   const isInitialLoad = useRef(true);
   
-  const today = new Date();
-  const currentDay = today.getDate();
-  const currentMonthId = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+  const selectedDay = useMemo(() => selectedDate.getDate(), [selectedDate]);
+  const selectedMonthId = useMemo(() => `${selectedDate.getFullYear()}-${String(selectedDate.getMonth() + 1).padStart(2, '0')}`, [selectedDate]);
   
-  const getDocId = (plate: string) => plate ? `${plate}_${currentMonthId}` : null;
+  const getDocId = (plate: string) => plate ? `${plate}_${selectedMonthId}` : null;
 
   const handleAutoSave = useCallback(debounce(async (
     currentFechaProgramada: string,
@@ -100,20 +104,18 @@ export default function AseoPage() {
 
       if (docSnap.exists()) {
         await updateDoc(docRef, {
-          [`dailyEntries.${currentDay}`]: dailyEntry,
+          [`dailyEntries.${selectedDay}`]: dailyEntry,
           updatedAt: serverTimestamp(),
           auxiliaryId: userProfile.id,
-          vehiclePlate: userProfile.placa,
-          monthId: currentMonthId,
         });
       } else {
-        const dataToCreate: MonthlyCleaningDoc = {
+        const dataToCreate: Partial<MonthlyCleaningDoc> = {
           id: docId,
           vehiclePlate: userProfile.placa,
-          monthId: currentMonthId,
+          monthId: selectedMonthId,
           auxiliaryId: userProfile.id,
           dailyEntries: {
-            [currentDay]: dailyEntry
+            [selectedDay]: dailyEntry
           },
           createdAt: serverTimestamp() as Timestamp,
           updatedAt: serverTimestamp() as Timestamp,
@@ -125,7 +127,7 @@ export default function AseoPage() {
       console.error("Error auto-saving cleaning report:", error);
       setSaveStatus('error');
     }
-  }, 2000), [firestore, userProfile, currentMonthId, currentDay]);
+  }, 2000), [firestore, userProfile, selectedMonthId, selectedDay]);
 
 
   useEffect(() => {
@@ -144,28 +146,35 @@ export default function AseoPage() {
       const docRef = doc(firestore, 'monthly_cleaning_reports', docId);
       const docSnap = await getDoc(docRef);
 
+      // Reset form state before loading new data
+      setFechaProgramada('');
+      setFechaEjecucion('');
+      setObservaciones('');
+      setCheckedTasks({});
+
       if (docSnap.exists()) {
         const data = docSnap.data() as MonthlyCleaningDoc;
-        const todayEntry = data.dailyEntries?.[currentDay];
-        if (todayEntry) {
-          setFechaProgramada(todayEntry.fechaProgramada || '');
-          setFechaEjecucion(todayEntry.fechaEjecucion || '');
-          setObservaciones(todayEntry.observaciones || '');
-          setCheckedTasks(todayEntry.tasks || {});
+        const dayEntry = data.dailyEntries?.[selectedDay];
+        if (dayEntry) {
+          setFechaProgramada(dayEntry.fechaProgramada || '');
+          setFechaEjecucion(dayEntry.fechaEjecucion || '');
+          setObservaciones(dayEntry.observaciones || '');
+          setCheckedTasks(dayEntry.tasks || {});
         }
       }
       setIsLoading(false);
+      // After first load for the date, allow auto-save
+      const timer = setTimeout(() => { isInitialLoad.current = false; }, 100);
+      return () => clearTimeout(timer);
     }
+    
+    isInitialLoad.current = true;
     fetchDailyData();
-  }, [firestore, userProfile]);
+  }, [firestore, userProfile, selectedDate]);
 
   useEffect(() => {
-    if (isLoading) {
+    if (isLoading || isInitialLoad.current) {
       return;
-    }
-    if (isInitialLoad.current) {
-        isInitialLoad.current = false;
-        return;
     }
     setSaveStatus('idle');
     handleAutoSave(fechaProgramada, fechaEjecucion, checkedTasks, observaciones);
@@ -236,7 +245,7 @@ export default function AseoPage() {
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `Limpieza_y_desinfeccion_${userProfile.placa}_${currentMonthId}.xlsx`;
+      a.download = `Limpieza_y_desinfeccion_${userProfile.placa}_${selectedMonthId}.xlsx`;
       document.body.appendChild(a);
       a.click();
       window.URL.revokeObjectURL(url);
@@ -251,7 +260,7 @@ export default function AseoPage() {
     }
   };
 
-  if (isLoading) {
+  if (isLoading && isInitialLoad.current) {
     return (
       <div className="flex h-full w-full items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin" />
@@ -267,58 +276,90 @@ export default function AseoPage() {
           <h1 className="text-2xl font-bold font-headline">Registro de Aseo y Desinfección</h1>
           <p className="text-muted-foreground">Documente las tareas de limpieza y desinfección de la unidad.</p>
         </div>
-         <Button onClick={handleExport} disabled={isExporting}>
-            {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
-            Exportar Reporte Mensual
-          </Button>
+        <div className="flex items-center gap-4">
+            <Popover>
+                <PopoverTrigger asChild>
+                    <Button
+                    variant={"outline"}
+                    className={cn(
+                        "w-[240px] justify-start text-left font-normal",
+                        !selectedDate && "text-muted-foreground"
+                    )}
+                    >
+                    <CalendarIcon className="mr-2 h-4 w-4" />
+                    {selectedDate ? format(selectedDate, "PPP", { locale: es }) : <span>Seleccione fecha</span>}
+                    </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-auto p-0">
+                    <Calendar
+                    mode="single"
+                    selected={selectedDate}
+                    onSelect={(date) => date && setSelectedDate(date)}
+                    disabled={(date) => date > new Date() || date < new Date("2000-01-01")}
+                    initialFocus
+                    />
+                </PopoverContent>
+            </Popover>
+             <Button onClick={handleExport} disabled={isExporting}>
+                {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+                Exportar Reporte Mensual
+              </Button>
+        </div>
       </div>
 
       <Card>
         <CardHeader>
-            <CardTitle>Detalles del Registro del Día</CardTitle>
+            <CardTitle>Detalles del Registro para el {selectedDate ? format(selectedDate, "PPP", { locale: es }) : 'Día'}</CardTitle>
             <CardDescription>Los datos se guardan automáticamente a medida que los ingresa.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div className="space-y-2">
-                    <Label htmlFor="fecha-programada">Fecha Programada</Label>
-                    <Input id="fecha-programada" type="date" value={fechaProgramada} onChange={(e) => setFechaProgramada(e.target.value)} />
-                </div>
-                <div className="space-y-2">
-                    <Label htmlFor="fecha-ejecucion">Fecha de Ejecución</Label>
-                    <Input id="fecha-ejecucion" type="date" value={fechaEjecucion} onChange={(e) => setFechaEjecucion(e.target.value)} />
-                </div>
+          {isLoading ? (
+            <div className="flex items-center justify-center h-40">
+              <Loader2 className="h-6 w-6 animate-spin" />
             </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <div className="space-y-2">
+                      <Label htmlFor="fecha-programada">Fecha Programada</Label>
+                      <Input id="fecha-programada" type="date" value={fechaProgramada} onChange={(e) => setFechaProgramada(e.target.value)} />
+                  </div>
+                  <div className="space-y-2">
+                      <Label htmlFor="fecha-ejecucion">Fecha de Ejecución</Label>
+                      <Input id="fecha-ejecucion" type="date" value={fechaEjecucion} onChange={(e) => setFechaEjecucion(e.target.value)} />
+                  </div>
+              </div>
 
-            <div className="space-y-4">
-                <Label>Descripción del Proceso</Label>
-                <div className="space-y-3 rounded-lg border p-4">
-                    {cleaningTasks.map((task) => (
-                        <div key={task.id} className="flex items-center space-x-3">
-                            <Checkbox 
-                              id={task.id} 
-                              checked={!!checkedTasks[task.id]}
-                              onCheckedChange={() => handleCheckboxChange(task.id)}
-                            />
-                            <Label htmlFor={task.id} className="font-normal normal-case">
-                                {task.label}
-                            </Label>
-                        </div>
-                    ))}
-                </div>
-            </div>
-            
-            <div className="space-y-2">
-                <Label htmlFor="observaciones">Observaciones</Label>
-                <Textarea 
-                  id="observaciones" 
-                  placeholder="Añada cualquier observación relevante sobre el proceso de aseo..." 
-                  rows={4} 
-                  value={observaciones}
-                  onChange={(e) => setObservaciones(e.target.value)}
-                />
-            </div>
-
+              <div className="space-y-4">
+                  <Label>Descripción del Proceso</Label>
+                  <div className="space-y-3 rounded-lg border p-4">
+                      {cleaningTasks.map((task) => (
+                          <div key={task.id} className="flex items-center space-x-3">
+                              <Checkbox 
+                                id={task.id} 
+                                checked={!!checkedTasks[task.id]}
+                                onCheckedChange={() => handleCheckboxChange(task.id)}
+                              />
+                              <Label htmlFor={task.id} className="font-normal normal-case">
+                                  {task.label}
+                              </Label>
+                          </div>
+                      ))}
+                  </div>
+              </div>
+              
+              <div className="space-y-2">
+                  <Label htmlFor="observaciones">Observaciones</Label>
+                  <Textarea 
+                    id="observaciones" 
+                    placeholder="Añada cualquier observación relevante sobre el proceso de aseo..." 
+                    rows={4} 
+                    value={observaciones}
+                    onChange={(e) => setObservaciones(e.target.value)}
+                  />
+              </div>
+            </>
+          )}
         </CardContent>
       </Card>
       

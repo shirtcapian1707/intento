@@ -8,15 +8,16 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter }
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
-import { AlertCircle, Clock, Download, Loader2, Check } from 'lucide-react';
+import { AlertCircle, Clock, Download, Loader2, Check, Calendar as CalendarIcon } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { useFirestore } from '@/firebase';
 import { doc, getDoc, setDoc, serverTimestamp, Timestamp, updateDoc } from 'firebase/firestore';
-import { debounce } from '@/lib/utils';
-
+import { debounce, cn } from '@/lib/utils';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Calendar } from '@/components/ui/calendar';
 
 const TEMP_MIN = 5;
 const TEMP_MAX = 31;
@@ -58,6 +59,7 @@ export default function TemperaturePage() {
   const firestore = useFirestore();
   const isInitialLoad = useRef(true);
 
+  const [selectedDate, setSelectedDate] = useState(new Date());
   const [observations, setObservations] = useState('');
   const [amReading, setAmReading] = useState<Reading>({ temp: '', hum: '', time: null, tempError: false, humError: false });
   const [pmReading, setPmReading] = useState<Reading>({ temp: '', hum: '', time: null, tempError: false, humError: false });
@@ -66,11 +68,10 @@ export default function TemperaturePage() {
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [isExporting, setIsExporting] = useState(false);
   
-  const today = new Date();
-  const currentDay = today.getDate();
-  const currentMonthId = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+  const selectedDay = useMemo(() => selectedDate.getDate(), [selectedDate]);
+  const selectedMonthId = useMemo(() => `${selectedDate.getFullYear()}-${String(selectedDate.getMonth() + 1).padStart(2, '0')}`, [selectedDate]);
   
-  const getDocId = (plate: string) => plate ? `${plate}_${currentMonthId}` : null;
+  const getDocId = (plate: string) => plate ? `${plate}_${selectedMonthId}` : null;
   
   const assignedVehicle = useMemo(() => ({
       id: userProfile?.placa || ''
@@ -100,17 +101,17 @@ export default function TemperaturePage() {
 
         if (docSnap.exists()) {
             await updateDoc(docRef, {
-                [`dailyEntries.${currentDay}`]: dailyEntry,
+                [`dailyEntries.${selectedDay}`]: dailyEntry,
                 updatedAt: serverTimestamp(),
             });
         } else {
             const dataToCreate: Partial<MonthlyTemperatureDoc> = {
                 id: docId,
                 vehiclePlate: assignedVehicle.id,
-                monthId: currentMonthId,
+                monthId: selectedMonthId,
                 auxiliaryId: userProfile.id,
                 dailyEntries: {
-                    [currentDay]: dailyEntry
+                    [selectedDay]: dailyEntry
                 },
                 headerData: {
                     responsableName: `${userProfile.firstName} ${userProfile.lastName}`,
@@ -130,7 +131,7 @@ export default function TemperaturePage() {
         console.error("Error auto-saving temperature data:", error);
         setSaveStatus('error');
     }
-  }, 2000), [firestore, userProfile, assignedVehicle, currentMonthId, currentDay]);
+  }, 2000), [firestore, userProfile, assignedVehicle, selectedMonthId, selectedDay]);
 
 
   useEffect(() => {
@@ -148,27 +149,31 @@ export default function TemperaturePage() {
 
         const docRef = doc(firestore, 'monthly_temperature_reports', docId);
         const docSnap = await getDoc(docRef);
+        
+        // Reset form for new day
+        setAmReading({ temp: '', hum: '', time: null, tempError: false, humError: false });
+        setPmReading({ temp: '', hum: '', time: null, tempError: false, humError: false });
+        setObservations('');
 
         if (docSnap.exists()) {
             const data = docSnap.data() as MonthlyTemperatureDoc;
-            const todayEntry = data.dailyEntries?.[currentDay];
-            if (todayEntry) {
-                setAmReading(todayEntry.am);
-                setPmReading(todayEntry.pm);
-                setObservations(todayEntry.observations);
+            const dayEntry = data.dailyEntries?.[selectedDay];
+            if (dayEntry) {
+                setAmReading(dayEntry.am);
+                setPmReading(dayEntry.pm);
+                setObservations(dayEntry.observations);
             }
         }
         setIsLoading(false);
+        const timer = setTimeout(() => { isInitialLoad.current = false; }, 100);
+        return () => clearTimeout(timer);
     }
+    isInitialLoad.current = true;
     fetchDailyData();
-  }, [firestore, userProfile]);
+  }, [firestore, userProfile, selectedDate]);
 
   useEffect(() => {
-    if (isLoading) return;
-    if (isInitialLoad.current) {
-        isInitialLoad.current = false;
-        return;
-    }
+    if (isLoading || isInitialLoad.current) return;
     setSaveStatus('idle');
     handleAutoSave(amReading, pmReading, observations);
   }, [amReading, pmReading, observations, isLoading, handleAutoSave]);
@@ -223,9 +228,9 @@ export default function TemperaturePage() {
         await workbook.xlsx.load(arrayBuffer);
         const worksheet = workbook.worksheets[0];
 
-        const now = new Date();
-        const monthName = format(now, 'MMMM', { locale: es }).toUpperCase();
-        const year = now.getFullYear();
+        const currentMonthDate = new Date(selectedMonthId + '-02');
+        const monthName = format(currentMonthDate, 'MMMM', { locale: es }).toUpperCase();
+        const year = currentMonthDate.getFullYear();
 
         // Header
         worksheet.getCell('G4').value = monthlyData.headerData?.vehicleId || assignedVehicle.id;
@@ -292,7 +297,7 @@ export default function TemperaturePage() {
         const url = window.URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `temperatura_y_humedad_${assignedVehicle.id}_${currentMonthId}.xlsx`;
+        a.download = `temperatura_y_humedad_${assignedVehicle.id}_${selectedMonthId}.xlsx`;
         document.body.appendChild(a);
         a.click();
         window.URL.revokeObjectURL(url);
@@ -307,7 +312,7 @@ export default function TemperaturePage() {
     }
   };
 
-  if (isLoading) {
+  if (isLoading && isInitialLoad.current) {
     return (
       <div className="flex h-full w-full items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin" />
@@ -362,26 +367,58 @@ export default function TemperaturePage() {
             <h1 className="text-2xl font-bold font-headline">Control de Temperatura y Humedad</h1>
             <p className="text-muted-foreground">Realice los registros para los turnos de AM y PM. Los datos se guardan automáticamente.</p>
         </div>
-        <Button size="lg" variant="outline" onClick={handleExport} disabled={isExporting}>
-            {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
-            Exportar Reporte Mensual
-        </Button>
+        <div className="flex items-center gap-4">
+            <Popover>
+                <PopoverTrigger asChild>
+                    <Button
+                    variant={"outline"}
+                    className={cn(
+                        "w-[240px] justify-start text-left font-normal",
+                        !selectedDate && "text-muted-foreground"
+                    )}
+                    >
+                    <CalendarIcon className="mr-2 h-4 w-4" />
+                    {selectedDate ? format(selectedDate, "PPP", { locale: es }) : <span>Seleccione fecha</span>}
+                    </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-auto p-0">
+                    <Calendar
+                    mode="single"
+                    selected={selectedDate}
+                    onSelect={(date) => date && setSelectedDate(date)}
+                    disabled={(date) => date > new Date() || date < new Date("2000-01-01")}
+                    initialFocus
+                    />
+                </PopoverContent>
+            </Popover>
+            <Button size="lg" variant="outline" onClick={handleExport} disabled={isExporting}>
+                {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+                Exportar Reporte Mensual
+            </Button>
+        </div>
       </div>
+      {isLoading ? (
+        <div className="flex items-center justify-center h-64">
+          <Loader2 className="h-8 w-8 animate-spin" />
+        </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+            {renderReadingCard('Registro AM', 'am', amReading)}
+            {renderReadingCard('Registro PM', 'pm', pmReading)}
+          </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-        {renderReadingCard('Registro AM', 'am', amReading)}
-        {renderReadingCard('Registro PM', 'pm', pmReading)}
-      </div>
-
-       <Card>
-        <CardHeader>
-          <CardTitle>Observaciones del Día</CardTitle>
-          <CardDescription>Añada cualquier observación o evento relevante ocurrido durante el turno.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Textarea placeholder="Ej: Se realizó limpieza del sensor de temperatura a las 10:00 AM..." rows={4} className="normal-case" value={observations} onChange={(e) => setObservations(e.target.value)} />
-        </CardContent>
-      </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle>Observaciones del {selectedDate ? format(selectedDate, "PPP", { locale: es }) : 'Día'}</CardTitle>
+              <CardDescription>Añada cualquier observación o evento relevante ocurrido durante el turno.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Textarea placeholder="Ej: Se realizó limpieza del sensor de temperatura a las 10:00 AM..." rows={4} className="normal-case" value={observations} onChange={(e) => setObservations(e.target.value)} />
+            </CardContent>
+          </Card>
+        </>
+      )}
 
       <div className="fixed bottom-4 right-4 z-50">
         <div className="p-3 bg-card border rounded-lg shadow-lg">
