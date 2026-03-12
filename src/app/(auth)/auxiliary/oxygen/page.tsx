@@ -91,12 +91,15 @@ export default function OxygenPage() {
     
     try {
       const docSnap = await getDoc(docRef);
-      const firestoreRecords = recordsToSave.map(r => ({...r, timestamp: r.timestamp instanceof Date ? serverTimestamp() : r.timestamp}));
-
+      
+      // The Date objects in recordsToSave will be converted to Timestamps by Firestore automatically.
+      // Do not use serverTimestamp() inside an array.
+      
       if (docSnap.exists()) {
          await updateDoc(docRef, {
-          [`dailyEntries.${selectedDay}`]: firestoreRecords,
+          [`dailyEntries.${selectedDay}`]: recordsToSave,
           updatedAt: serverTimestamp(),
+          auxiliaryId: userProfile.id,
         });
       } else {
         const dataToCreate: Partial<MonthlyOxygenDoc> = {
@@ -105,7 +108,7 @@ export default function OxygenPage() {
           monthId: selectedMonthId,
           auxiliaryId: userProfile.id,
           dailyEntries: {
-            [selectedDay]: firestoreRecords as OxygenRecord[]
+            [selectedDay]: recordsToSave
           },
           headerData: { vehicleType: assignedVehicle.type, vehiclePlate: assignedVehicle.plate, sds: userProfile.codSds },
           createdAt: serverTimestamp(),
@@ -117,9 +120,15 @@ export default function OxygenPage() {
       setSaveStatus('saved');
     } catch(error) {
       console.error("Error auto-saving oxygen records:", error);
+      toast({
+        variant: "destructive",
+        title: "Error de Guardado Automático",
+        description: `Error: ${(error as Error).message}. Revise la consola para más detalles.`,
+        duration: 9000,
+      });
       setSaveStatus('error');
     }
-  }, 2000), [firestore, userProfile, assignedVehicle, selectedMonthId, selectedDay]);
+  }, 2000), [firestore, userProfile, assignedVehicle, selectedMonthId, selectedDay, toast]);
 
 
   useEffect(() => {

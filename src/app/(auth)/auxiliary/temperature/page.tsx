@@ -103,6 +103,7 @@ export default function TemperaturePage() {
             await updateDoc(docRef, {
                 [`dailyEntries.${selectedDay}`]: dailyEntry,
                 updatedAt: serverTimestamp(),
+                auxiliaryId: userProfile.id,
             });
         } else {
             const dataToCreate: Partial<MonthlyTemperatureDoc> = {
