@@ -717,18 +717,32 @@ export default function InspectionPage() {
             <CardHeader><CardTitle>Observaciones y Evidencia Fotográfica</CardTitle></CardHeader>
             <CardContent className="space-y-6">
               <div>
-                <Label htmlFor="daily-observation">OBSERVACIONES DEL DÍA</Label>
-                <Textarea 
-                    id="daily-observation"
-                    placeholder="Añada cualquier observación relevante sobre la inspección de hoy..." 
-                    value={observation}
-                    onChange={(e) => setObservation(e.target.value)}
-                    className="mt-2"
-                    rows={4} 
-                />
+                <Label className="text-base font-medium">Observación Diaria</Label>
+                <div className="mt-2 flex flex-col md:flex-row items-start gap-4 rounded-lg border p-4">
+                    <div className="space-y-1">
+                      <Label htmlFor="observation-date" className="text-xs text-muted-foreground">Fecha de Observación</Label>
+                      <Input
+                        id="observation-date"
+                        type="text"
+                        value={format(selectedDate, "PPP", { locale: es })}
+                        readOnly
+                        className="w-full md:w-48 text-center font-medium bg-muted/50"
+                      />
+                    </div>
+                    <div className="flex-1 w-full space-y-1">
+                      <Label htmlFor="daily-observation" className="text-xs text-muted-foreground">Detalle de la Observación</Label>
+                      <Textarea 
+                          id="daily-observation"
+                          placeholder="Añada cualquier observación relevante sobre la inspección para la fecha seleccionada..." 
+                          value={observation}
+                          onChange={(e) => setObservation(e.target.value)}
+                          rows={4} 
+                      />
+                    </div>
+                </div>
               </div>
               <div>
-                <Label>FOTOS (MÁXIMO 6)</Label>
+                <Label className="text-base font-medium">Evidencia Fotográfica (Máximo 6)</Label>
                 <div className="mt-2 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
                    {[...Array(6)].map((_, i) => (
                     <PhotoUploadSlot
@@ -757,3 +771,5 @@ export default function InspectionPage() {
     </div>
   );
 }
+
+    
