@@ -15,7 +15,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { PlusCircle, Download, Loader2 } from "lucide-react";
+import { PlusCircle, Download, Loader2, Search } from "lucide-react";
+import { Input } from '@/components/ui/input';
 import { InvimaItemDialog, Category } from '@/components/auxiliary/InvimaItemDialog';
 import { useToast } from '@/hooks/use-toast';
 import { getVencimientoInfo } from '@/lib/status-helper';
@@ -39,6 +40,7 @@ export default function InvimaPage() {
   const [currentCategory, setCurrentCategory] = useState<Category | null>(null);
   const [editingItem, setEditingItem] = useState<CombinedInventoryItem | null>(null);
   const [isExporting, setIsExporting] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
 
   const { firestore } = useFirebase();
   const { toast } = useToast();
@@ -91,6 +93,34 @@ export default function InvimaPage() {
 
     return grouped;
   }, [isLoading, categories, supplyItems, inventoryLots]);
+
+  // Filtered inventory based on search term
+  const filteredInventory = useMemo(() => {
+    if (!searchTerm.trim()) {
+      return inventory;
+    }
+
+    const lowercasedTerm = searchTerm.toLowerCase();
+    const filtered: { [key: string]: CombinedInventoryItem[] } = {
+      dispositivos: [], medicamentos: [], varios: [], reactivos: []
+    };
+
+    for (const category in inventory) {
+      if (Object.prototype.hasOwnProperty.call(inventory, category)) {
+        filtered[category as keyof typeof filtered] = inventory[category as keyof typeof inventory].filter(item => {
+          const nameMatch = item.name.toLowerCase().includes(lowercasedTerm);
+          const loteMatch = item.lotes.some(lote => lote.lotNumber.toLowerCase().includes(lowercasedTerm));
+          const invimaMatch = item.registroInvima?.toLowerCase().includes(lowercasedTerm) || false;
+          const marcaMatch = item.marca?.toLowerCase().includes(lowercasedTerm) || false;
+          const serieMatch = item.serie?.toLowerCase().includes(lowercasedTerm) || false;
+          const principioActivoMatch = item.principioActivo?.toLowerCase().includes(lowercasedTerm) || false;
+
+          return nameMatch || loteMatch || invimaMatch || marcaMatch || serieMatch || principioActivoMatch;
+        });
+      }
+    }
+    return filtered;
+  }, [inventory, searchTerm]);
 
   const handleAddClick = (category: Category) => {
     setCurrentCategory(category);
@@ -390,6 +420,16 @@ export default function InvimaPage() {
         <p className="text-muted-foreground">Administre el inventario y controle las fechas de vencimiento.</p>
       </div>
 
+      <div className="relative">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+        <Input 
+          placeholder="Buscar por nombre, lote, registro invima, marca..." 
+          className="pl-10"
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+        />
+      </div>
+
       <Tabs defaultValue="dispositivos">
         <TabsList className="grid w-full grid-cols-2 md:grid-cols-4">
           {tabsConfig.map(tab => (
@@ -427,8 +467,8 @@ export default function InvimaPage() {
                           <Loader2 className="mx-auto h-6 w-6 animate-spin" />
                         </TableCell>
                       </TableRow>
-                  ) : inventory[tab.value as keyof typeof inventory].length > 0 ? (
-                    inventory[tab.value as keyof typeof inventory].map((supply) => {
+                  ) : filteredInventory[tab.value as keyof typeof filteredInventory].length > 0 ? (
+                    filteredInventory[tab.value as keyof typeof filteredInventory].map((supply) => {
                       const totalStock = supply.lotes.reduce((sum, l) => sum + l.currentQuantity, 0);
                       const { variant, label, date } = getVencimientoInfo(supply.lotes);
                       
@@ -452,7 +492,7 @@ export default function InvimaPage() {
                   ) : (
                      <TableRow>
                         <TableCell colSpan={6} className="h-24 text-center">
-                          No hay insumos en esta categoría.
+                          No hay insumos que coincidan con la búsqueda.
                         </TableCell>
                       </TableRow>
                   )}
