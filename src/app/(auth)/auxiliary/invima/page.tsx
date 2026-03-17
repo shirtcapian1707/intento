@@ -5,24 +5,6 @@ import * as ExcelJS from 'exceljs';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 
-import {
-  DndContext,
-  closestCenter,
-  KeyboardSensor,
-  PointerSensor,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-} from '@dnd-kit/core';
-import {
-  arrayMove,
-  SortableContext,
-  sortableKeyboardCoordinates,
-  verticalListSortingStrategy,
-  useSortable,
-} from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
-
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -33,7 +15,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { PlusCircle, Download, Loader2, Search, GripVertical } from "lucide-react";
+import { PlusCircle, Download, Loader2, Search, ArrowUp, ArrowDown } from "lucide-react";
 import { Input } from '@/components/ui/input';
 import { InvimaItemDialog, Category } from '@/components/auxiliary/InvimaItemDialog';
 import { useToast } from '@/hooks/use-toast';
@@ -52,17 +34,21 @@ const tabsConfig = [
   { value: "reactivos", label: "Reactivos", categoryName: "Reactivos" },
 ];
 
-const SortableTableRow = ({ item, category, handleEditClick }: { item: CombinedInventoryItem, category: Category, handleEditClick: (item: CombinedInventoryItem, category: Category) => void }) => {
-  const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id: item.id });
-  const style = { transform: CSS.Transform.toString(transform), transition };
-
+const ItemTableRow = ({ item, category, handleEditClick, handleMoveItem, index, totalItems }: { item: CombinedInventoryItem, category: Category, handleEditClick: (item: CombinedInventoryItem, category: Category) => void, handleMoveItem: (id: string, direction: 'up' | 'down') => void, index: number, totalItems: number }) => {
   const totalStock = item.lotes.reduce((sum, l) => sum + l.currentQuantity, 0);
   const { variant, label, date } = getVencimientoInfo(item.lotes);
 
   return (
-    <TableRow ref={setNodeRef} style={style}>
-      <TableCell {...attributes} {...listeners} className="cursor-grab">
-        <GripVertical />
+    <TableRow>
+      <TableCell className="w-12">
+        <div className="flex flex-col items-center">
+          <Button variant="ghost" size="icon" className="h-6 w-6" disabled={index === 0} onClick={() => handleMoveItem(item.id, 'up')}>
+            <ArrowUp className="h-4 w-4" />
+          </Button>
+          <Button variant="ghost" size="icon" className="h-6 w-6" disabled={index === totalItems - 1} onClick={() => handleMoveItem(item.id, 'down')}>
+            <ArrowDown className="h-4 w-4" />
+          </Button>
+        </div>
       </TableCell>
       <TableCell className="font-medium">{item.name}</TableCell>
       <TableCell>{item.lotes.map(l => l.lotNumber).join(', ')}</TableCell>
@@ -177,43 +163,41 @@ export default function InvimaPage() {
     return filtered;
   }, [inventoryByCategory, searchTerm]);
 
-  const sensors = useSensors(
-    useSensor(PointerSensor),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-    })
-  );
-
-  const handleDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
-
-    if (!over || active.id === over.id) {
-      return;
-    }
-    
+  const handleMoveItem = (itemId: string, direction: 'up' | 'down') => {
     const items = inventoryByCategory[activeTab];
     if (!items) return;
 
-    const oldIndex = items.findIndex(item => item.id === active.id);
-    const newIndex = items.findIndex(item => item.id === over.id);
+    const currentIndex = items.findIndex((item) => item.id === itemId);
 
-    const newItems = arrayMove(items, oldIndex, newIndex);
+    if ((direction === 'up' && currentIndex === 0) || (direction === 'down' && currentIndex === items.length - 1)) {
+      return;
+    }
 
-    setInventoryByCategory(prev => ({
+    const newIndex = direction === 'up' ? currentIndex - 1 : currentIndex + 1;
+    
+    const reorderedItems = [...items];
+    const [movedItem] = reorderedItems.splice(currentIndex, 1);
+    reorderedItems.splice(newIndex, 0, movedItem);
+
+    setInventoryByCategory((prev) => ({
       ...prev,
-      [activeTab]: newItems,
+      [activeTab]: reorderedItems,
     }));
 
-    newItems.forEach((item, index) => {
+    // Persist changes to Firestore
+    reorderedItems.forEach((item, index) => {
       if (item.position !== index) {
         if (!firestore) return;
         const itemRef = doc(firestore, 'supply_items', item.id);
         updateDocumentNonBlocking(itemRef, { position: index });
       }
     });
-    toast({ title: 'Orden guardado', description: 'El nuevo orden de los insumos ha sido guardado.' });
-  };
 
+    toast({
+      title: 'Orden actualizado',
+      description: 'El nuevo orden de los insumos ha sido guardado.',
+    });
+  };
 
   const handleAddClick = (category: Category) => {
     setCurrentCategory(category);
@@ -550,44 +534,48 @@ export default function InvimaPage() {
         </div>
       </div>
 
-      <DndContext sensors={sensors} collisionDetector={closestCenter} onDragEnd={handleDragEnd}>
-        <SortableContext items={filteredInventory[activeTab]?.map(i => i.id) || []} strategy={verticalListSortingStrategy}>
-          <div className="border rounded-lg overflow-hidden">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-12"></TableHead>
-                  <TableHead>Ítem</TableHead>
-                  <TableHead>Lotes</TableHead>
-                  <TableHead>Vencimiento Próximo</TableHead>
-                  <TableHead>Cantidad Total</TableHead>
-                  <TableHead>Estado</TableHead>
-                  <TableHead className="text-right">Acciones</TableHead>
+      <div className="border rounded-lg overflow-hidden">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead className="w-12">Mover</TableHead>
+              <TableHead>Ítem</TableHead>
+              <TableHead>Lotes</TableHead>
+              <TableHead>Vencimiento Próximo</TableHead>
+              <TableHead>Cantidad Total</TableHead>
+              <TableHead>Estado</TableHead>
+              <TableHead className="text-right">Acciones</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {isLoading ? (
+              <TableRow>
+                  <TableCell colSpan={7} className="h-24 text-center">
+                    <Loader2 className="mx-auto h-6 w-6 animate-spin" />
+                  </TableCell>
                 </TableRow>
-              </TableHeader>
-              <TableBody>
-                {isLoading ? (
-                  <TableRow>
-                      <TableCell colSpan={7} className="h-24 text-center">
-                        <Loader2 className="mx-auto h-6 w-6 animate-spin" />
-                      </TableCell>
-                    </TableRow>
-                ) : filteredInventory[activeTab]?.length > 0 ? (
-                  filteredInventory[activeTab].map((supply) => (
-                    <SortableTableRow key={supply.id} item={supply} category={activeTab} handleEditClick={handleEditClick} />
-                  ))
-                ) : (
-                  <TableRow>
-                      <TableCell colSpan={7} className="h-24 text-center">
-                        No hay insumos que coincidan con la búsqueda.
-                      </TableCell>
-                    </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </div>
-        </SortableContext>
-      </DndContext>
+            ) : filteredInventory[activeTab]?.length > 0 ? (
+              filteredInventory[activeTab].map((supply, index) => (
+                <ItemTableRow 
+                    key={supply.id} 
+                    item={supply} 
+                    category={activeTab} 
+                    handleEditClick={handleEditClick}
+                    handleMoveItem={handleMoveItem}
+                    index={index}
+                    totalItems={filteredInventory[activeTab].length}
+                />
+              ))
+            ) : (
+              <TableRow>
+                  <TableCell colSpan={7} className="h-24 text-center">
+                    No hay insumos que coincidan con la búsqueda.
+                  </TableCell>
+                </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </div>
       
       <InvimaItemDialog 
         isOpen={isDialogOpen} 
