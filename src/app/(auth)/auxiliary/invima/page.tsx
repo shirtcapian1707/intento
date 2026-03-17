@@ -32,7 +32,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PlusCircle, Download, Loader2, Search, GripVertical } from "lucide-react";
 import { Input } from '@/components/ui/input';
 import { InvimaItemDialog, Category } from '@/components/auxiliary/InvimaItemDialog';
@@ -43,6 +43,7 @@ import { useFirebase, useCollection, useMemoFirebase, updateDocumentNonBlocking 
 import { collection, doc, setDoc, serverTimestamp, Timestamp, getDoc, query, where } from 'firebase/firestore';
 import type { SupplyCategory, SupplyItem, InventoryLot, CombinedInventoryItem } from '@/lib/types';
 import { Badge } from '@/components/ui/badge';
+import { Label } from '@/components/ui/label';
 
 const tabsConfig = [
   { value: "dispositivos", label: "Dispositivos Médicos", categoryName: "Dispositivos Medicos" },
@@ -523,65 +524,71 @@ export default function InvimaPage() {
         />
       </div>
 
-      <Tabs defaultValue="dispositivos" onValueChange={(value) => setActiveTab(value as Category)}>
-        <TabsList className="grid w-full grid-cols-2 md:grid-cols-4">
-          {tabsConfig.map(tab => (
-            <TabsTrigger key={tab.value} value={tab.value}>{tab.label}</TabsTrigger>
-          ))}
-        </TabsList>
-        {tabsConfig.map(tab => (
-          <TabsContent key={tab.value} value={tab.value}>
-            <div className="flex justify-end mb-4 gap-2">
-                <Button variant="outline" onClick={() => handleExport(tab.value as Category)} disabled={isLoading || isExporting}>
-                  {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
-                  Exportar
-                </Button>
-              <Button onClick={() => handleAddClick(tab.value as Category)} disabled={isLoading}>
-                <PlusCircle className="mr-2 h-4 w-4" />
-                Agregar Insumo
-              </Button>
-            </div>
-            <DndContext sensors={sensors} collisionDetector={closestCenter} onDragEnd={handleDragEnd}>
-              <SortableContext items={filteredInventory[tab.value as keyof typeof filteredInventory]?.map(i => i.id) || []} strategy={verticalListSortingStrategy}>
-                <div className="border rounded-lg overflow-hidden">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead className="w-12"></TableHead>
-                        <TableHead>Ítem</TableHead>
-                        <TableHead>Lotes</TableHead>
-                        <TableHead>Vencimiento Próximo</TableHead>
-                        <TableHead>Cantidad Total</TableHead>
-                        <TableHead>Estado</TableHead>
-                        <TableHead className="text-right">Acciones</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {isLoading ? (
-                        <TableRow>
-                            <TableCell colSpan={7} className="h-24 text-center">
-                              <Loader2 className="mx-auto h-6 w-6 animate-spin" />
-                            </TableCell>
-                          </TableRow>
-                      ) : filteredInventory[tab.value as keyof typeof filteredInventory]?.length > 0 ? (
-                        filteredInventory[tab.value as keyof typeof filteredInventory].map((supply) => (
-                          <SortableTableRow key={supply.id} item={supply} category={tab.value as Category} handleEditClick={handleEditClick} />
-                        ))
-                      ) : (
-                        <TableRow>
-                            <TableCell colSpan={7} className="h-24 text-center">
-                              No hay insumos que coincidan con la búsqueda.
-                            </TableCell>
-                          </TableRow>
-                      )}
-                    </TableBody>
-                  </Table>
-                </div>
-              </SortableContext>
-            </DndContext>
-          </TabsContent>
-        ))}
-      </Tabs>
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
+        <div className="w-full sm:w-auto space-y-2">
+          <Label>Categoría</Label>
+          <Select value={activeTab} onValueChange={(value) => setActiveTab(value as Category)}>
+            <SelectTrigger className="w-full sm:w-[280px]">
+              <SelectValue placeholder="Seleccione una categoría" />
+            </SelectTrigger>
+            <SelectContent>
+              {tabsConfig.map(tab => (
+                <SelectItem key={tab.value} value={tab.value}>{tab.label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="flex gap-2 self-end">
+          <Button variant="outline" onClick={() => handleExport(activeTab)} disabled={isLoading || isExporting}>
+            {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+            Exportar
+          </Button>
+          <Button onClick={() => handleAddClick(activeTab)} disabled={isLoading}>
+            <PlusCircle className="mr-2 h-4 w-4" />
+            Agregar Insumo
+          </Button>
+        </div>
+      </div>
+
+      <DndContext sensors={sensors} collisionDetector={closestCenter} onDragEnd={handleDragEnd}>
+        <SortableContext items={filteredInventory[activeTab]?.map(i => i.id) || []} strategy={verticalListSortingStrategy}>
+          <div className="border rounded-lg overflow-hidden">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-12"></TableHead>
+                  <TableHead>Ítem</TableHead>
+                  <TableHead>Lotes</TableHead>
+                  <TableHead>Vencimiento Próximo</TableHead>
+                  <TableHead>Cantidad Total</TableHead>
+                  <TableHead>Estado</TableHead>
+                  <TableHead className="text-right">Acciones</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {isLoading ? (
+                  <TableRow>
+                      <TableCell colSpan={7} className="h-24 text-center">
+                        <Loader2 className="mx-auto h-6 w-6 animate-spin" />
+                      </TableCell>
+                    </TableRow>
+                ) : filteredInventory[activeTab]?.length > 0 ? (
+                  filteredInventory[activeTab].map((supply) => (
+                    <SortableTableRow key={supply.id} item={supply} category={activeTab} handleEditClick={handleEditClick} />
+                  ))
+                ) : (
+                  <TableRow>
+                      <TableCell colSpan={7} className="h-24 text-center">
+                        No hay insumos que coincidan con la búsqueda.
+                      </TableCell>
+                    </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </SortableContext>
+      </DndContext>
+      
       <InvimaItemDialog 
         isOpen={isDialogOpen} 
         onOpenChange={(isOpen) => {
