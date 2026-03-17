@@ -267,6 +267,10 @@
         "placa": {
           "type": "string",
           "description": "The license plate of the vehicle this supply item belongs to."
+        },
+        "position": {
+          "type": "number",
+          "description": "The user-defined order for this supply item in lists."
         }
       },
       "required": [

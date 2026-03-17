@@ -5,6 +5,24 @@ import * as ExcelJS from 'exceljs';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 
+import {
+  DndContext,
+  closestCenter,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from '@dnd-kit/core';
+import {
+  arrayMove,
+  SortableContext,
+  sortableKeyboardCoordinates,
+  verticalListSortingStrategy,
+  useSortable,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -15,17 +33,16 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { PlusCircle, Download, Loader2, Search } from "lucide-react";
+import { PlusCircle, Download, Loader2, Search, GripVertical } from "lucide-react";
 import { Input } from '@/components/ui/input';
 import { InvimaItemDialog, Category } from '@/components/auxiliary/InvimaItemDialog';
 import { useToast } from '@/hooks/use-toast';
 import { getVencimientoInfo } from '@/lib/status-helper';
 import { useAuth } from '@/contexts/AuthContext';
-import { useFirebase, useCollection, useMemoFirebase } from '@/firebase';
+import { useFirebase, useCollection, useMemoFirebase, updateDocumentNonBlocking } from '@/firebase';
 import { collection, doc, setDoc, serverTimestamp, Timestamp, getDoc, query, where } from 'firebase/firestore';
 import type { SupplyCategory, SupplyItem, InventoryLot, CombinedInventoryItem } from '@/lib/types';
 import { Badge } from '@/components/ui/badge';
-
 
 const tabsConfig = [
   { value: "dispositivos", label: "Dispositivos Médicos", categoryName: "Dispositivos Medicos" },
@@ -34,6 +51,34 @@ const tabsConfig = [
   { value: "reactivos", label: "Reactivos", categoryName: "Reactivos" },
 ];
 
+const SortableTableRow = ({ item, category, handleEditClick }: { item: CombinedInventoryItem, category: Category, handleEditClick: (item: CombinedInventoryItem, category: Category) => void }) => {
+  const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id: item.id });
+  const style = { transform: CSS.Transform.toString(transform), transition };
+
+  const totalStock = item.lotes.reduce((sum, l) => sum + l.currentQuantity, 0);
+  const { variant, label, date } = getVencimientoInfo(item.lotes);
+
+  return (
+    <TableRow ref={setNodeRef} style={style}>
+      <TableCell {...attributes} {...listeners} className="cursor-grab">
+        <GripVertical />
+      </TableCell>
+      <TableCell className="font-medium">{item.name}</TableCell>
+      <TableCell>{item.lotes.map(l => l.lotNumber).join(', ')}</TableCell>
+      <TableCell>{date}</TableCell>
+      <TableCell>{totalStock}</TableCell>
+      <TableCell>
+        <Badge variant={totalStock <= 0 ? 'destructive' : variant}>
+          {totalStock <= 0 ? 'FALTANTE' : label}
+        </Badge>
+      </TableCell>
+      <TableCell className="text-right">
+        <Button variant="ghost" size="sm" onClick={() => handleEditClick(item, category)}>Editar</Button>
+      </TableCell>
+    </TableRow>
+  );
+};
+
 
 export default function InvimaPage() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -41,10 +86,16 @@ export default function InvimaPage() {
   const [editingItem, setEditingItem] = useState<CombinedInventoryItem | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
+  const [activeTab, setActiveTab] = useState<Category>('dispositivos');
 
   const { firestore } = useFirebase();
   const { toast } = useToast();
   const { userProfile } = useAuth();
+  
+  // Local state to manage re-ordering
+  const [inventoryByCategory, setInventoryByCategory] = useState<{ [key: string]: CombinedInventoryItem[] }>({
+    dispositivos: [], medicamentos: [], varios: [], reactivos: []
+  });
   
   // Fetch data from Firestore
   const categoriesQuery = useMemoFirebase(() => firestore ? collection(firestore, 'supply_categories') : null, [firestore]);
@@ -64,40 +115,43 @@ export default function InvimaPage() {
 
   const isLoading = isLoadingCategories || isLoadingItems || isLoadingLots;
 
-  // Combine and group data
-  const inventory = useMemo(() => {
-    const grouped: { [key: string]: CombinedInventoryItem[] } = {
-        dispositivos: [], medicamentos: [], varios: [], reactivos: []
-    };
-
+  // Combine and group data, then set it to state
+  useEffect(() => {
     if (isLoading || !categories || !supplyItems || !inventoryLots) {
-        return grouped;
+      return;
     }
     
     const categoryMap = new Map(categories.map(c => [c.id, c.name]));
     
-    const combinedItems = supplyItems.map(item => {
-        return {
-            ...item,
-            lotes: inventoryLots.filter(lot => lot.supplyItemId === item.id),
-            category: categoryMap.get(item.supplyCategoryId) || 'Desconocido'
-        };
-    });
+    const combinedItems = supplyItems.map(item => ({
+      ...item,
+      lotes: inventoryLots.filter(lot => lot.supplyItemId === item.id),
+      category: categoryMap.get(item.supplyCategoryId) || 'Desconocido'
+    }));
+
+    const grouped: { [key: string]: CombinedInventoryItem[] } = {
+        dispositivos: [], medicamentos: [], varios: [], reactivos: []
+    };
 
     for (const item of combinedItems) {
-        const tabKey = tabsConfig.find(t => t.categoryName === item.category)?.value;
-        if (tabKey) {
-            grouped[tabKey].push(item);
-        }
+      const tabKey = tabsConfig.find(t => t.categoryName === item.category)?.value;
+      if (tabKey) {
+        grouped[tabKey].push(item);
+      }
     }
 
-    return grouped;
+    // Sort each category by position
+    for (const key in grouped) {
+      grouped[key].sort((a, b) => (a.position ?? Infinity) - (b.position ?? Infinity));
+    }
+    
+    setInventoryByCategory(grouped);
   }, [isLoading, categories, supplyItems, inventoryLots]);
 
-  // Filtered inventory based on search term
+  // Filtered inventory based on search term and local state
   const filteredInventory = useMemo(() => {
     if (!searchTerm.trim()) {
-      return inventory;
+      return inventoryByCategory;
     }
 
     const lowercasedTerm = searchTerm.toLowerCase();
@@ -105,9 +159,9 @@ export default function InvimaPage() {
       dispositivos: [], medicamentos: [], varios: [], reactivos: []
     };
 
-    for (const category in inventory) {
-      if (Object.prototype.hasOwnProperty.call(inventory, category)) {
-        filtered[category as keyof typeof filtered] = inventory[category as keyof typeof inventory].filter(item => {
+    for (const category in inventoryByCategory) {
+      if (Object.prototype.hasOwnProperty.call(inventoryByCategory, category)) {
+        filtered[category as keyof typeof filtered] = inventoryByCategory[category as keyof typeof inventoryByCategory].filter(item => {
           const nameMatch = item.name.toLowerCase().includes(lowercasedTerm);
           const loteMatch = item.lotes.some(lote => lote.lotNumber.toLowerCase().includes(lowercasedTerm));
           const invimaMatch = item.registroInvima?.toLowerCase().includes(lowercasedTerm) || false;
@@ -120,7 +174,45 @@ export default function InvimaPage() {
       }
     }
     return filtered;
-  }, [inventory, searchTerm]);
+  }, [inventoryByCategory, searchTerm]);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    })
+  );
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+
+    if (!over || active.id === over.id) {
+      return;
+    }
+    
+    const items = inventoryByCategory[activeTab];
+    if (!items) return;
+
+    const oldIndex = items.findIndex(item => item.id === active.id);
+    const newIndex = items.findIndex(item => item.id === over.id);
+
+    const newItems = arrayMove(items, oldIndex, newIndex);
+
+    setInventoryByCategory(prev => ({
+      ...prev,
+      [activeTab]: newItems,
+    }));
+
+    newItems.forEach((item, index) => {
+      if (item.position !== index) {
+        if (!firestore) return;
+        const itemRef = doc(firestore, 'supply_items', item.id);
+        updateDocumentNonBlocking(itemRef, { position: index });
+      }
+    });
+    toast({ title: 'Orden guardado', description: 'El nuevo orden de los insumos ha sido guardado.' });
+  };
+
 
   const handleAddClick = (category: Category) => {
     setCurrentCategory(category);
@@ -133,12 +225,11 @@ export default function InvimaPage() {
     
     const lotData = item.lotes[0] || { lotNumber: '', currentQuantity: 0, expirationDate: '' };
     
-    // Construct a flattened object for the dialog form, ensuring the correct supply item ID is preserved.
     const flatItem = {
-      ...item, // Spread item first to get supply_item `id` and `lotes` array.
-      ...lotData, // Spread lot data, its `id` will be overwritten by item's `id`.
-      id: item.id, // Explicitly ensure item ID is preserved.
-      item: item.name, // `item` field for the form's name input
+      ...item,
+      ...lotData,
+      id: item.id,
+      item: item.name,
       lote: lotData.lotNumber,
       cantidad: lotData.currentQuantity,
       vencimiento: lotData.expirationDate,
@@ -163,7 +254,6 @@ export default function InvimaPage() {
 
     let categoryId = categories.find(c => c.name === categoryInfo.categoryName)?.id;
 
-    // If category does not exist, create it.
     if (!categoryId) {
         try {
             const newCatId = categoryInfo.categoryName.toLowerCase().replace(/\s/g, '_').replace(/[^\w-]/g, '');
@@ -184,7 +274,7 @@ export default function InvimaPage() {
         } catch (error) {
             console.error("Error creating category:", error);
             toast({ variant: 'destructive', title: 'Error de Permisos', description: 'No se pudo crear la categoría necesaria. Pida a un administrador que la cree.' });
-            return; // Stop execution if category creation fails
+            return;
         }
     }
 
@@ -202,6 +292,10 @@ export default function InvimaPage() {
 
         const { lote, cantidad, vencimiento, lotes, category: itemCategory, ...supplyItemData } = itemData;
         const supplyItemRef = doc(firestore, 'supply_items', supplyItemId);
+        
+        const currentItems = inventoryByCategory[category] || [];
+        const newPosition = isEditing ? itemData.position : currentItems.length;
+
         const supplyItemPayload: Omit<SupplyItem, 'createdAt' | 'updatedAt'> & { createdAt?: any, updatedAt?: any } = {
             ...supplyItemData,
             id: supplyItemId,
@@ -209,6 +303,7 @@ export default function InvimaPage() {
             supplyCategoryId: categoryId,
             unitOfMeasure: itemData.unitOfMeasure || 'units',
             placa: userProfile.placa,
+            position: newPosition,
         };
         
         if (isEditing) {
@@ -266,19 +361,19 @@ export default function InvimaPage() {
     switch(category) {
         case 'dispositivos':
             templateName = 'INVIMA.DISPOSITIVOS.MEDICOS.xlsx';
-            itemsToExport = inventory.dispositivos;
+            itemsToExport = inventoryByCategory.dispositivos;
             break;
         case 'medicamentos':
             templateName = 'INVIMA.MEDICAMENTOS.xlsx';
-            itemsToExport = inventory.medicamentos;
+            itemsToExport = inventoryByCategory.medicamentos;
             break;
         case 'varios':
             templateName = 'INVIMA.VARIOS.xlsx';
-            itemsToExport = inventory.varios;
+            itemsToExport = inventoryByCategory.varios;
             break;
         case 'reactivos':
             templateName = 'INVIMA.REACTIVOS.xlsx';
-            itemsToExport = inventory.reactivos;
+            itemsToExport = inventoryByCategory.reactivos;
             break;
     }
     
@@ -308,7 +403,6 @@ export default function InvimaPage() {
         return isNaN(date.getTime()) ? null : date;
       };
 
-      // Header - Assume it's the same for all INVIMA templates
       worksheet.getCell('B7').value = format(new Date(), 'MMMM', { locale: es }).toUpperCase();
       worksheet.getCell('E7').value = new Date().getFullYear();
       worksheet.getCell('H7').value = assignedVehicle.id;
@@ -317,7 +411,6 @@ export default function InvimaPage() {
       worksheet.getCell('Q7').value = `${userProfile.firstName} ${userProfile.lastName}`;
       worksheet.getCell('U7').value = userProfile.docNumber;
 
-      // Body - Specific logic per category
       if (category === 'dispositivos') {
         itemsToExport.forEach((item, index) => {
             const row = 13 + (index * 2);
@@ -340,16 +433,16 @@ export default function InvimaPage() {
             const row = 13 + index;
             const lote = item.lotes[0] || {};
 
-            worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro || ''); // Fecha Registro
-            worksheet.getCell(`B${row}`).value = item.name; // Nombre
-            worksheet.getCell(`C${row}`).value = item.principioActivo; // Principio Activo
-            worksheet.getCell(`D${row}`).value = item.formaFarmaceutica; // Forma Farmaceutica
-            worksheet.getCell(`E${row}`).value = item.concentracion; // Concentracion
-            worksheet.getCell(`F${row}`).value = item.presentacionComercial; // Presentacion Comercial
-            worksheet.getCell(`G${row}`).value = item.registroInvima; // Registro Invima
-            worksheet.getCell(`H${row}`).value = lote.lotNumber || ''; // Lote
-            worksheet.getCell(`I${row}`).value = parseDate(lote.expirationDate); // Vencimiento
-            worksheet.getCell(`J${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null; // Cantidad
+            worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro || '');
+            worksheet.getCell(`B${row}`).value = item.name;
+            worksheet.getCell(`C${row}`).value = item.principioActivo;
+            worksheet.getCell(`D${row}`).value = item.formaFarmaceutica;
+            worksheet.getCell(`E${row}`).value = item.concentracion;
+            worksheet.getCell(`F${row}`).value = item.presentacionComercial;
+            worksheet.getCell(`G${row}`).value = item.registroInvima;
+            worksheet.getCell(`H${row}`).value = lote.lotNumber || '';
+            worksheet.getCell(`I${row}`).value = parseDate(lote.expirationDate);
+            worksheet.getCell(`J${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
         });
       } else if (category === 'varios') {
         itemsToExport.forEach((item, index) => {
@@ -430,7 +523,7 @@ export default function InvimaPage() {
         />
       </div>
 
-      <Tabs defaultValue="dispositivos">
+      <Tabs defaultValue="dispositivos" onValueChange={(value) => setActiveTab(value as Category)}>
         <TabsList className="grid w-full grid-cols-2 md:grid-cols-4">
           {tabsConfig.map(tab => (
             <TabsTrigger key={tab.value} value={tab.value}>{tab.label}</TabsTrigger>
@@ -448,57 +541,44 @@ export default function InvimaPage() {
                 Agregar Insumo
               </Button>
             </div>
-            <div className="border rounded-lg overflow-hidden">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Ítem</TableHead>
-                    <TableHead>Lotes</TableHead>
-                    <TableHead>Vencimiento Próximo</TableHead>
-                    <TableHead>Cantidad Total</TableHead>
-                    <TableHead>Estado</TableHead>
-                    <TableHead className="text-right">Acciones</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {isLoading ? (
-                     <TableRow>
-                        <TableCell colSpan={6} className="h-24 text-center">
-                          <Loader2 className="mx-auto h-6 w-6 animate-spin" />
-                        </TableCell>
+            <DndContext sensors={sensors} collisionDetector={closestCenter} onDragEnd={handleDragEnd}>
+              <SortableContext items={filteredInventory[tab.value as keyof typeof filteredInventory]?.map(i => i.id) || []} strategy={verticalListSortingStrategy}>
+                <div className="border rounded-lg overflow-hidden">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="w-12"></TableHead>
+                        <TableHead>Ítem</TableHead>
+                        <TableHead>Lotes</TableHead>
+                        <TableHead>Vencimiento Próximo</TableHead>
+                        <TableHead>Cantidad Total</TableHead>
+                        <TableHead>Estado</TableHead>
+                        <TableHead className="text-right">Acciones</TableHead>
                       </TableRow>
-                  ) : filteredInventory[tab.value as keyof typeof filteredInventory].length > 0 ? (
-                    filteredInventory[tab.value as keyof typeof filteredInventory].map((supply) => {
-                      const totalStock = supply.lotes.reduce((sum, l) => sum + l.currentQuantity, 0);
-                      const { variant, label, date } = getVencimientoInfo(supply.lotes);
-                      
-                      return (
-                        <TableRow key={supply.id}>
-                          <TableCell className="font-medium">{supply.name}</TableCell>
-                          <TableCell>{supply.lotes.map(l => l.lotNumber).join(', ')}</TableCell>
-                          <TableCell>{date}</TableCell>
-                          <TableCell>{totalStock}</TableCell>
-                          <TableCell>
-                            <Badge variant={totalStock <= 0 ? 'destructive' : variant}>
-                              {totalStock <= 0 ? 'FALTANTE' : label}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="text-right">
-                            <Button variant="ghost" size="sm" onClick={() => handleEditClick(supply, tab.value as Category)}>Editar</Button>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })
-                  ) : (
-                     <TableRow>
-                        <TableCell colSpan={6} className="h-24 text-center">
-                          No hay insumos que coincidan con la búsqueda.
-                        </TableCell>
-                      </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            </div>
+                    </TableHeader>
+                    <TableBody>
+                      {isLoading ? (
+                        <TableRow>
+                            <TableCell colSpan={7} className="h-24 text-center">
+                              <Loader2 className="mx-auto h-6 w-6 animate-spin" />
+                            </TableCell>
+                          </TableRow>
+                      ) : filteredInventory[tab.value as keyof typeof filteredInventory]?.length > 0 ? (
+                        filteredInventory[tab.value as keyof typeof filteredInventory].map((supply) => (
+                          <SortableTableRow key={supply.id} item={supply} category={tab.value as Category} handleEditClick={handleEditClick} />
+                        ))
+                      ) : (
+                        <TableRow>
+                            <TableCell colSpan={7} className="h-24 text-center">
+                              No hay insumos que coincidan con la búsqueda.
+                            </TableCell>
+                          </TableRow>
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
+              </SortableContext>
+            </DndContext>
           </TabsContent>
         ))}
       </Tabs>

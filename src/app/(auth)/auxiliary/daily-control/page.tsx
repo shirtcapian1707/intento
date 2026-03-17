@@ -86,11 +86,15 @@ export default function DailyControlPage() {
     
     const categoryMap = new Map(categories.map(c => [c.id, c.name]));
 
-    return supplyItems.map(item => ({
+    const combined = supplyItems.map(item => ({
         ...item,
         lotes: inventoryLots.filter(lot => lot.supplyItemId === item.id),
         category: categoryMap.get(item.supplyCategoryId) || 'Desconocido'
     })).filter(item => item.lotes.length > 0);
+
+    combined.sort((a, b) => (a.position ?? Infinity) - (b.position ?? Infinity));
+
+    return combined;
   }, [isLoading, supplyItems, inventoryLots, categories]);
 
   const handleSaveSnapshot = async () => {

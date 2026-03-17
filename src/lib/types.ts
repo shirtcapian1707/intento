@@ -57,6 +57,7 @@ export interface SupplyItem {
   principioActivo?: string;
   formaFarmaceutica?: string;
   concentracion?: string;
+  position?: number;
 }
 
 export interface InventoryLot {
