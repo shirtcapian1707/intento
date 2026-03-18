@@ -72,7 +72,7 @@ export function AppSidebar() {
   const currentNav = role ? navItems[role] : [];
 
   return (
-    <Sidebar collapsible="none">
+    <Sidebar collapsible="icon">
       <SidebarHeader>
         <AppLogo />
       </SidebarHeader>
