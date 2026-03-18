@@ -38,9 +38,27 @@ const vehicleFormSchema = z.object({
   vehicleType: z.enum(['TAB', 'TAM'], { required_error: "El tipo de vehículo es requerido."}),
   licensePlate: z.string().min(1, "La placa es requerida."),
   description: z.string().optional(),
-  assignedDriverId: z.string().optional(),
-  assignedAuxiliaryId: z.string().optional(),
+  assignedDriverId1: z.string().optional(),
+  assignedDriverId2: z.string().optional(),
+  assignedAuxiliaryId1: z.string().optional(),
+  assignedAuxiliaryId2: z.string().optional(),
   isActive: z.boolean().default(true),
+}).refine(data => {
+    if (data.assignedDriverId1 && data.assignedDriverId2 && data.assignedDriverId1 !== 'unassigned' && data.assignedDriverId2 !== 'unassigned') {
+        return data.assignedDriverId1 !== data.assignedDriverId2;
+    }
+    return true;
+}, {
+    message: "No puede asignar el mismo conductor dos veces.",
+    path: ["assignedDriverId2"],
+}).refine(data => {
+    if (data.assignedAuxiliaryId1 && data.assignedAuxiliaryId2 && data.assignedAuxiliaryId1 !== 'unassigned' && data.assignedAuxiliaryId2 !== 'unassigned') {
+        return data.assignedAuxiliaryId1 !== data.assignedAuxiliaryId2;
+    }
+    return true;
+}, {
+    message: "No puede asignar el mismo auxiliar dos veces.",
+    path: ["assignedAuxiliaryId2"],
 });
 
 type VehicleFormValues = z.infer<typeof vehicleFormSchema>;
@@ -70,8 +88,10 @@ export function VehicleDialog({ isOpen, onOpenChange, vehicleToEdit }: VehicleDi
       vehicleType: undefined,
       licensePlate: '',
       description: '',
-      assignedDriverId: '',
-      assignedAuxiliaryId: '',
+      assignedDriverId1: '',
+      assignedDriverId2: '',
+      assignedAuxiliaryId1: '',
+      assignedAuxiliaryId2: '',
       isActive: true,
     },
   });
@@ -84,8 +104,10 @@ export function VehicleDialog({ isOpen, onOpenChange, vehicleToEdit }: VehicleDi
                 vehicleType: vehicleToEdit.vehicleType,
                 licensePlate: vehicleToEdit.licensePlate,
                 description: vehicleToEdit.description || '',
-                assignedDriverId: vehicleToEdit.assignedDriverId || '',
-                assignedAuxiliaryId: vehicleToEdit.assignedAuxiliaryId || '',
+                assignedDriverId1: vehicleToEdit.assignedDriverIds?.[0] || '',
+                assignedDriverId2: vehicleToEdit.assignedDriverIds?.[1] || '',
+                assignedAuxiliaryId1: vehicleToEdit.assignedAuxiliaryIds?.[0] || '',
+                assignedAuxiliaryId2: vehicleToEdit.assignedAuxiliaryIds?.[1] || '',
                 isActive: vehicleToEdit.isActive,
             });
         } else {
@@ -94,8 +116,10 @@ export function VehicleDialog({ isOpen, onOpenChange, vehicleToEdit }: VehicleDi
                 vehicleType: undefined,
                 licensePlate: '',
                 description: '',
-                assignedDriverId: '',
-                assignedAuxiliaryId: '',
+                assignedDriverId1: '',
+                assignedDriverId2: '',
+                assignedAuxiliaryId1: '',
+                assignedAuxiliaryId2: '',
                 isActive: true,
             });
         }
@@ -107,10 +131,18 @@ export function VehicleDialog({ isOpen, onOpenChange, vehicleToEdit }: VehicleDi
     try {
         const vehicleDocRef = doc(firestore, 'vehicles', data.cardIdentifier);
         
+        const assignedDriverIds = [data.assignedDriverId1, data.assignedDriverId2]
+            .filter(id => id && id !== 'unassigned') as string[];
+        
+        const assignedAuxiliaryIds = [data.assignedAuxiliaryId1, data.assignedAuxiliaryId2]
+            .filter(id => id && id !== 'unassigned') as string[];
+
+        const { assignedDriverId1, assignedDriverId2, assignedAuxiliaryId1, assignedAuxiliaryId2, ...restOfData } = data;
+
         const vehicleData = {
-            ...data,
-            assignedDriverId: data.assignedDriverId === 'unassigned' ? undefined : data.assignedDriverId,
-            assignedAuxiliaryId: data.assignedAuxiliaryId === 'unassigned' ? undefined : data.assignedAuxiliaryId,
+            ...restOfData,
+            assignedDriverIds: [...new Set(assignedDriverIds)],
+            assignedAuxiliaryIds: [...new Set(assignedAuxiliaryIds)],
             updatedAt: serverTimestamp(),
             ...(isEditing ? {} : { createdAt: serverTimestamp() }),
         };
@@ -186,33 +218,63 @@ export function VehicleDialog({ isOpen, onOpenChange, vehicleToEdit }: VehicleDi
                 </FormItem>
             )}/>
             
-            <FormField control={form.control} name="assignedDriverId" render={({ field }) => (
-                <FormItem>
-                    <FormLabel>Conductor Asignado</FormLabel>
-                    <Select onValueChange={field.onChange} value={field.value || ''}>
-                        <FormControl><SelectTrigger><SelectValue placeholder={isLoadingUsers ? "Cargando..." : "Seleccione conductor"} /></SelectTrigger></FormControl>
-                        <SelectContent>
-                            <SelectItem value="unassigned">Sin Asignar</SelectItem>
-                            {drivers.map(d => <SelectItem key={d.id} value={d.id}>{d.firstName} {d.lastName}</SelectItem>)}
-                        </SelectContent>
-                    </Select>
-                    <FormMessage />
-                </FormItem>
-            )}/>
+             <div className="grid grid-cols-2 gap-4">
+                <FormField control={form.control} name="assignedDriverId1" render={({ field }) => (
+                    <FormItem>
+                        <FormLabel>Conductor Asignado 1</FormLabel>
+                        <Select onValueChange={field.onChange} value={field.value || ''}>
+                            <FormControl><SelectTrigger><SelectValue placeholder={isLoadingUsers ? "Cargando..." : "Seleccione conductor"} /></SelectTrigger></FormControl>
+                            <SelectContent>
+                                <SelectItem value="unassigned">Sin Asignar</SelectItem>
+                                {drivers.map(d => <SelectItem key={d.id} value={d.id}>{d.firstName} {d.lastName}</SelectItem>)}
+                            </SelectContent>
+                        </Select>
+                        <FormMessage />
+                    </FormItem>
+                )}/>
+                 <FormField control={form.control} name="assignedDriverId2" render={({ field }) => (
+                    <FormItem>
+                        <FormLabel>Conductor Asignado 2</FormLabel>
+                        <Select onValueChange={field.onChange} value={field.value || ''}>
+                            <FormControl><SelectTrigger><SelectValue placeholder={isLoadingUsers ? "Cargando..." : "Seleccione conductor"} /></SelectTrigger></FormControl>
+                            <SelectContent>
+                                <SelectItem value="unassigned">Sin Asignar</SelectItem>
+                                {drivers.map(d => <SelectItem key={d.id} value={d.id}>{d.firstName} {d.lastName}</SelectItem>)}
+                            </SelectContent>
+                        </Select>
+                        <FormMessage />
+                    </FormItem>
+                )}/>
+            </div>
             
-            <FormField control={form.control} name="assignedAuxiliaryId" render={({ field }) => (
-                <FormItem>
-                    <FormLabel>Auxiliar Asignado</FormLabel>
-                    <Select onValueChange={field.onChange} value={field.value || ''}>
-                        <FormControl><SelectTrigger><SelectValue placeholder={isLoadingUsers ? "Cargando..." : "Seleccione auxiliar"} /></SelectTrigger></FormControl>
-                        <SelectContent>
-                            <SelectItem value="unassigned">Sin Asignar</SelectItem>
-                            {auxiliaries.map(a => <SelectItem key={a.id} value={a.id}>{a.firstName} {a.lastName}</SelectItem>)}
-                        </SelectContent>
-                    </Select>
-                    <FormMessage />
-                </FormItem>
-            )}/>
+            <div className="grid grid-cols-2 gap-4">
+                <FormField control={form.control} name="assignedAuxiliaryId1" render={({ field }) => (
+                    <FormItem>
+                        <FormLabel>Auxiliar Asignado 1</FormLabel>
+                        <Select onValueChange={field.onChange} value={field.value || ''}>
+                            <FormControl><SelectTrigger><SelectValue placeholder={isLoadingUsers ? "Cargando..." : "Seleccione auxiliar"} /></SelectTrigger></FormControl>
+                            <SelectContent>
+                                <SelectItem value="unassigned">Sin Asignar</SelectItem>
+                                {auxiliaries.map(a => <SelectItem key={a.id} value={a.id}>{a.firstName} {a.lastName}</SelectItem>)}
+                            </SelectContent>
+                        </Select>
+                        <FormMessage />
+                    </FormItem>
+                )}/>
+                 <FormField control={form.control} name="assignedAuxiliaryId2" render={({ field }) => (
+                    <FormItem>
+                        <FormLabel>Auxiliar Asignado 2</FormLabel>
+                        <Select onValueChange={field.onChange} value={field.value || ''}>
+                            <FormControl><SelectTrigger><SelectValue placeholder={isLoadingUsers ? "Cargando..." : "Seleccione auxiliar"} /></SelectTrigger></FormControl>
+                            <SelectContent>
+                                <SelectItem value="unassigned">Sin Asignar</SelectItem>
+                                {auxiliaries.map(a => <SelectItem key={a.id} value={a.id}>{a.firstName} {a.lastName}</SelectItem>)}
+                            </SelectContent>
+                        </Select>
+                        <FormMessage />
+                    </FormItem>
+                )}/>
+            </div>
 
              <FormField control={form.control} name="isActive" render={({ field }) => (
                 <FormItem className="flex flex-row items-center justify-between rounded-lg border p-3 shadow-sm">
@@ -238,3 +300,5 @@ export function VehicleDialog({ isOpen, onOpenChange, vehicleToEdit }: VehicleDi
     </Dialog>
   );
 }
+
+    

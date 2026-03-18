@@ -7,8 +7,8 @@ export interface Vehicle {
   cardIdentifier: string;
   vehicleType: 'TAB' | 'TAM';
   licensePlate: string;
-  assignedDriverId?: string;
-  assignedAuxiliaryId?: string;
+  assignedDriverIds?: string[];
+  assignedAuxiliaryIds?: string[];
   description?: string;
   isActive: boolean;
   createdAt: Timestamp;
@@ -123,3 +123,5 @@ export interface MonthlyInventorySnapshot {
   createdAt: Timestamp;
   updatedAt?: Timestamp;
 }
+
+    

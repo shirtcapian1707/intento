@@ -59,12 +59,15 @@ export default function VehiclesPage() {
     if (!vehicles) return [];
     const lowercasedTerm = searchTerm.toLowerCase();
     
-    return vehicles.filter(vehicle => 
-      vehicle.cardIdentifier.toLowerCase().includes(lowercasedTerm) ||
-      vehicle.licensePlate.toLowerCase().includes(lowercasedTerm) ||
-      usersMap.get(vehicle.assignedDriverId || '')?.toLowerCase().includes(lowercasedTerm) ||
-      usersMap.get(vehicle.assignedAuxiliaryId || '')?.toLowerCase().includes(lowercasedTerm)
-    );
+    return vehicles.filter(vehicle => {
+      const driverNames = vehicle.assignedDriverIds?.map(id => usersMap.get(id) || '').join(' ').toLowerCase() || '';
+      const auxiliaryNames = vehicle.assignedAuxiliaryIds?.map(id => usersMap.get(id) || '').join(' ').toLowerCase() || '';
+      
+      return vehicle.cardIdentifier.toLowerCase().includes(lowercasedTerm) ||
+             vehicle.licensePlate.toLowerCase().includes(lowercasedTerm) ||
+             driverNames.includes(lowercasedTerm) ||
+             auxiliaryNames.includes(lowercasedTerm);
+    });
   }, [vehicles, searchTerm, usersMap]);
 
   return (
@@ -99,8 +102,8 @@ export default function VehiclesPage() {
               <TableHead>ID</TableHead>
               <TableHead>Placa</TableHead>
               <TableHead>Tipo</TableHead>
-              <TableHead>Conductor</TableHead>
-              <TableHead>Auxiliar</TableHead>
+              <TableHead>Conductor(es)</TableHead>
+              <TableHead>Auxiliar(es)</TableHead>
               <TableHead>Estado</TableHead>
               <TableHead className="text-right">Acciones</TableHead>
             </TableRow>
@@ -118,8 +121,28 @@ export default function VehiclesPage() {
                   <TableCell className="font-medium">{vehicle.cardIdentifier}</TableCell>
                   <TableCell>{vehicle.licensePlate}</TableCell>
                   <TableCell>{vehicle.vehicleType}</TableCell>
-                  <TableCell className="text-muted-foreground">{usersMap.get(vehicle.assignedDriverId || '') || 'Sin asignar'}</TableCell>
-                  <TableCell className="text-muted-foreground">{usersMap.get(vehicle.assignedAuxiliaryId || '') || 'Sin asignar'}</TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {vehicle.assignedDriverIds && vehicle.assignedDriverIds.length > 0 ? (
+                    <div className="flex flex-col gap-1">
+                        {vehicle.assignedDriverIds.map(id => (
+                        <div key={id}>{usersMap.get(id) || 'ID no válido'}</div>
+                        ))}
+                    </div>
+                    ) : (
+                    'Sin asignar'
+                    )}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {vehicle.assignedAuxiliaryIds && vehicle.assignedAuxiliaryIds.length > 0 ? (
+                    <div className="flex flex-col gap-1">
+                        {vehicle.assignedAuxiliaryIds.map(id => (
+                        <div key={id}>{usersMap.get(id) || 'ID no válido'}</div>
+                        ))}
+                    </div>
+                    ) : (
+                    'Sin asignar'
+                    )}
+                  </TableCell>
                   <TableCell>
                     <Badge variant={vehicle.isActive ? "success" : "destructive"}>
                       {vehicle.isActive ? "Activo" : "Inactivo"}
@@ -148,3 +171,5 @@ export default function VehiclesPage() {
     </div>
   );
 }
+
+    

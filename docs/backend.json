@@ -132,13 +132,19 @@
           "type": "string",
           "description": "The vehicle's official license plate number."
         },
-        "assignedDriverId": {
-          "type": "string",
-          "description": "Reference to the User (Driver) currently assigned to operate this vehicle, if any. (Relationship: User 1:N Vehicle)"
+        "assignedDriverIds": {
+          "type": "array",
+          "description": "References to the Users (Drivers) currently assigned to operate this vehicle. Can have up to two drivers.",
+          "items": {
+            "type": "string"
+          }
         },
-        "assignedAuxiliaryId": {
-          "type": "string",
-          "description": "Reference to the User (Auxiliary) currently assigned to this vehicle for operational tasks, if any. (Relationship: User 1:N Vehicle)"
+        "assignedAuxiliaryIds": {
+          "type": "array",
+          "description": "References to the Users (Auxiliaries) currently assigned to this vehicle. Can have up to two auxiliaries.",
+          "items": {
+            "type": "string"
+          }
         },
         "description": {
           "type": "string",
@@ -671,7 +677,7 @@
           "schema": {
             "$ref": "#/entities/Vehicle"
           },
-          "description": "Stores information about vehicles. Readable by all authenticated users for lookup, writable only by system administrators. `assignedDriverId` and `assignedAuxiliaryId` are stored directly on the document for easy reference.",
+          "description": "Stores information about vehicles. Readable by all authenticated users for lookup, writable only by system administrators. `assignedDriverIds` and `assignedAuxiliaryIds` are stored directly on the document for easy reference.",
           "params": [
             {
               "name": "vehicleId",
@@ -853,3 +859,5 @@
     ]
   }
 }
+
+    
