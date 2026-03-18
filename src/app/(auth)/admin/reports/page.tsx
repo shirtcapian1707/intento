@@ -92,7 +92,7 @@ export default function ReportsPage() {
     return map;
   }, [selectedDay, inspectionData, cleaningData, oxygenData, tempData, wasteData, biomedicalData, inventoryData]);
 
-  const sortedVehicles = useMemo(() => vehicles?.filter(v => v.isActive).sort((a, b) => a.cardIdentifier.localeCompare(b.cardIdentifier)) || [], [vehicles]);
+  const sortedVehicles = useMemo(() => vehicles?.filter(v => v.isActive).sort((a, b) => a.cardIdentifier.localeCompare(b.cardIdentifier, undefined, { numeric: true })) || [], [vehicles]);
 
   return (
     <div className="flex flex-col gap-6">

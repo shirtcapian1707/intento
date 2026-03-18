@@ -59,7 +59,7 @@ export default function VehiclesPage() {
     if (!vehicles) return [];
     const lowercasedTerm = searchTerm.toLowerCase();
     
-    return vehicles.filter(vehicle => {
+    const filtered = vehicles.filter(vehicle => {
       const driverNames = vehicle.assignedDriverIds?.map(id => usersMap.get(id) || '').join(' ').toLowerCase() || '';
       const auxiliaryNames = vehicle.assignedAuxiliaryIds?.map(id => usersMap.get(id) || '').join(' ').toLowerCase() || '';
       
@@ -68,6 +68,8 @@ export default function VehiclesPage() {
              driverNames.includes(lowercasedTerm) ||
              auxiliaryNames.includes(lowercasedTerm);
     });
+
+    return filtered.sort((a, b) => a.cardIdentifier.localeCompare(b.cardIdentifier, undefined, { numeric: true }));
   }, [vehicles, searchTerm, usersMap]);
 
   return (
@@ -171,5 +173,3 @@ export default function VehiclesPage() {
     </div>
   );
 }
-
-    
