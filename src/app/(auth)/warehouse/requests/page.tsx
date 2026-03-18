@@ -203,6 +203,15 @@ export default function RequestsPage() {
       return;
     }
 
+    if (selectedIds.size > 10) {
+      toast({
+        variant: "destructive",
+        title: "Límite de 10 insumos excedido",
+        description: "Solo puede exportar hasta 10 insumos a la vez.",
+      });
+      return;
+    }
+
     const itemsToExport = items.filter(item => selectedIds.has(item.id));
     const requestIds = new Set(itemsToExport.map(item => item.supplyRequestId));
 
@@ -210,7 +219,7 @@ export default function RequestsPage() {
         toast({
             variant: "destructive",
             title: "Múltiples Solicitudes",
-            description: "Por favor, exporte los items de una sola solicitud a la vez.",
+            description: "Para exportar, todos los insumos deben pertenecer a la misma solicitud (y por tanto, a la misma móvil).",
         });
         return;
     }
