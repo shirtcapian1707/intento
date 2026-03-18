@@ -8,6 +8,7 @@ import {
   SidebarMenuItem,
   SidebarMenuButton,
   SidebarFooter,
+  SidebarRail,
 } from '@/components/ui/sidebar';
 import { AppLogo } from '../icons/logo';
 import {
@@ -73,6 +74,7 @@ export function AppSidebar() {
 
   return (
     <Sidebar collapsible="icon">
+      <SidebarRail />
       <SidebarHeader>
         <AppLogo />
       </SidebarHeader>
