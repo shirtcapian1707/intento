@@ -112,37 +112,19 @@ const InspectionRadioGroup = ({ label, value, onChange }: { label: string, value
   );
 };
 
-const PhotoUploadSlot = ({ id, imageUrl, isUploading, onFileSelect, onRemove }: { id: number, imageUrl: string | null, isUploading: boolean, onFileSelect: (file: File) => void, onRemove: () => void }) => {
-  const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (file) {
-      onFileSelect(file);
-    }
-  };
-
+const ImageSlot = ({ imageUrl, onRemove, isUploading }: { imageUrl: string, onRemove: () => void, isUploading: boolean }) => {
   return (
     <div className="aspect-square w-full relative group/upload">
-      <Label
-        htmlFor={`file-upload-${id}`}
-        className={cn(
-          "flex h-full w-full cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-input bg-card",
-          !isUploading && "hover:bg-muted"
-        )}
-      >
-        {imageUrl ? (
-          <Image src={imageUrl} alt={`Evidencia ${id + 1}`} fill className="object-cover rounded-md" />
-        ) : isUploading ? (
+      <div className="flex h-full w-full items-center justify-center rounded-lg border-2 border-input bg-card p-0">
+        {isUploading ? (
           <div className="flex flex-col items-center justify-center w-full h-full p-2">
             <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
           </div>
         ) : (
-          <>
-            <Upload className="h-8 w-8 text-muted-foreground" />
-            <span className="mt-2 text-xs text-muted-foreground text-center">SUBIR FOTO</span>
-          </>
+          <Image src={imageUrl} alt="Evidencia" fill className="object-cover rounded-md" />
         )}
-      </Label>
-      {imageUrl && !isUploading && (
+      </div>
+      {!isUploading && (
         <Button
           type="button"
           variant="destructive"
@@ -153,7 +135,40 @@ const PhotoUploadSlot = ({ id, imageUrl, isUploading, onFileSelect, onRemove }: 
           <Trash2 className="h-4 w-4" />
         </Button>
       )}
-      <Input id={`file-upload-${id}`} type="file" accept="image/*" className="sr-only" onChange={handleFileChange} disabled={isUploading || !!imageUrl} />
+    </div>
+  );
+};
+
+const UploadSlot = ({ onFilesSelect, isUploading, disabled }: { onFilesSelect: (files: FileList) => void, isUploading: boolean, disabled: boolean }) => {
+  const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = event.target.files;
+    if (files && files.length > 0) {
+      onFilesSelect(files);
+      event.target.value = '';
+    }
+  };
+  return (
+    <div className="aspect-square w-full relative">
+      <Label
+        htmlFor="multi-file-upload"
+        className={cn(
+          "flex h-full w-full flex-col items-center justify-center rounded-lg border-2 border-dashed border-input bg-card",
+          !isUploading && !disabled && "cursor-pointer hover:bg-muted",
+          disabled && "cursor-not-allowed opacity-50"
+        )}
+      >
+        {isUploading ? (
+          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+        ) : (
+          <>
+            <Upload className="h-8 w-8 text-muted-foreground" />
+            <span className="mt-2 text-xs text-muted-foreground text-center">
+              {disabled ? 'LÍMITE ALCANZADO' : 'SUBIR FOTOS'}
+            </span>
+          </>
+        )}
+      </Label>
+      <Input id="multi-file-upload" type="file" accept="image/*" className="sr-only" onChange={handleFileChange} disabled={isUploading || disabled} multiple />
     </div>
   );
 };
@@ -458,6 +473,34 @@ export default function InspectionPage() {
     }
   };
 
+  const handleFilesSelect = async (files: FileList) => {
+    const filesToUpload = Array.from(files);
+    
+    const availableSlots: number[] = [];
+    imageUrls.forEach((url, index) => {
+        if (url === null) {
+            availableSlots.push(index);
+        }
+    });
+
+    if (filesToUpload.length > availableSlots.length) {
+        toast({
+            variant: "destructive",
+            title: "Demasiadas imágenes",
+            description: `Solo puede subir ${availableSlots.length} imágenes más. Ha seleccionado ${filesToUpload.length}.`,
+        });
+    }
+
+    const filesForSlots = filesToUpload.slice(0, availableSlots.length);
+
+    const uploadPromises = filesForSlots.map((file, i) => {
+        const slotIndex = availableSlots[i];
+        return handleImageUpload(file, slotIndex);
+    });
+    
+    await Promise.all(uploadPromises);
+  };
+
 
   const handleImageRemove = async (index: number) => {
     const url = imageUrls[index];
@@ -586,6 +629,9 @@ export default function InspectionPage() {
       </div>
     );
   }
+  
+  const uploadedImagesCount = imageUrls.filter(url => url !== null).length;
+  const isUploadingAny = uploadProgress.some(p => p === true);
 
   return (
     <div className="flex flex-col gap-6 pb-20">
@@ -744,16 +790,23 @@ export default function InspectionPage() {
               <div>
                 <Label className="text-base font-medium">Evidencia Fotográfica (Máximo 6)</Label>
                 <div className="mt-2 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-                   {[...Array(6)].map((_, i) => (
-                    <PhotoUploadSlot
-                      key={i}
-                      id={i}
-                      imageUrl={imageUrls[i]}
-                      isUploading={!!uploadProgress[i]}
-                      onFileSelect={(file) => handleImageUpload(file, i)}
-                      onRemove={() => handleImageRemove(i)}
-                    />
+                  {imageUrls.map((url, index) => (
+                    url ? (
+                        <ImageSlot
+                            key={index}
+                            imageUrl={url}
+                            isUploading={!!uploadProgress[index]}
+                            onRemove={() => handleImageRemove(index)}
+                        />
+                    ) : null
                   ))}
+                  {uploadedImagesCount < 6 && (
+                      <UploadSlot
+                          onFilesSelect={handleFilesSelect}
+                          isUploading={isUploadingAny}
+                          disabled={uploadedImagesCount >= 6 || isUploadingAny}
+                      />
+                  )}
                 </div>
               </div>
             </CardContent>
@@ -771,5 +824,3 @@ export default function InspectionPage() {
     </div>
   );
 }
-
-    
