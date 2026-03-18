@@ -27,6 +27,7 @@ import { collection, collectionGroup, getDocs, query, doc, updateDoc, serverTime
 import type { Vehicle, UserProfile, SupplyItem, SupplyRequest, SupplyRequestItem as SupplyRequestItemType } from "@/lib/types";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/contexts/AuthContext";
+import { Label } from "@/components/ui/label";
 
 type Status = "Requested" | "Fulfilled" | "Unavailable";
 
@@ -54,6 +55,8 @@ export default function RequestsPage() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [items, setItems] = useState<EnrichedRequestItem[]>([]);
   const [activeTab, setActiveTab] = useState('pending');
+  const [temperatura, setTemperatura] = useState('');
+  const [humedad, setHumedad] = useState('');
 
   const { data: vehicles } = useCollection<Vehicle>(
     useMemoFirebase(() => firestore ? collection(firestore, 'vehicles') : null, [firestore])
@@ -130,7 +133,7 @@ export default function RequestsPage() {
   const handleSave = async (itemToSave: EnrichedRequestItem) => {
     if (!firestore) return;
     
-    const { id, supplyRequestId, fulfilledQuantity, loteEntregado, itemStatus, vencimientoEntregado } = itemToSave;
+    const { id, supplyRequestId, fulfilledQuantity, loteEntregado, itemStatus, vencimientoEntregado, registroInvimaEntregado } = itemToSave;
     const itemRef = doc(firestore, `supply_requests/${supplyRequestId}/items`, id);
 
     try {
@@ -139,6 +142,7 @@ export default function RequestsPage() {
         loteEntregado: loteEntregado || '',
         itemStatus: itemStatus,
         vencimientoEntregado: vencimientoEntregado || '',
+        registroInvimaEntregado: registroInvimaEntregado || '',
         updatedAt: serverTimestamp(),
       });
       
@@ -251,6 +255,8 @@ export default function RequestsPage() {
         worksheet.getCell('B4').value = format(firstItem.requestDateObject || new Date(), 'dd/MM/yyyy');
         worksheet.getCell('E4').value = firstItem.vehicleIdentifier;
         worksheet.getCell('I4').value = firstItem.requesterCodSds || '';
+        worksheet.getCell('G4').value = temperatura ? `${temperatura}°C` : '';
+        worksheet.getCell('H4').value = humedad ? `${humedad}%` : '';
 
         const solicitadosOverflow = Math.max(0, itemsToExport.length - 10);
         if (solicitadosOverflow > 0) {
@@ -291,7 +297,7 @@ export default function RequestsPage() {
                 worksheet.getCell(`F${row}`).value = new Date(item.vencimientoEntregado + 'T00:00:00');
             }
             worksheet.getCell(`G${row}`).value = item.loteEntregado;
-            worksheet.getCell(`H${row}`).value = item.registroInvima;
+            worksheet.getCell(`H${row}`).value = item.registroInvimaEntregado || item.registroInvima || '';
             worksheet.getCell(`J${row}`).value = item.fulfilledQuantity;
         });
         
@@ -342,10 +348,12 @@ export default function RequestsPage() {
             <TableHead>Ítem</TableHead>
             <TableHead>Móvil</TableHead>
             <TableHead>Solicitó</TableHead>
+            <TableHead>R. Invima Solicitado</TableHead>
             <TableHead>Cant. Solicitada</TableHead>
             <TableHead>HC/Motivo</TableHead>
             <TableHead>Estado</TableHead>
             <TableHead>Lote Entregado</TableHead>
+            <TableHead>R. Invima Entregado</TableHead>
             <TableHead>Vencimiento Entrega</TableHead>
             <TableHead>Cant. Entregada</TableHead>
             <TableHead className="text-right">Acciones</TableHead>
@@ -353,7 +361,7 @@ export default function RequestsPage() {
         </TableHeader>
         <TableBody>
             {isLoading ? (
-              <TableRow><TableCell colSpan={12} className="h-24 text-center"><Loader2 className="mx-auto h-6 w-6 animate-spin" /></TableCell></TableRow>
+              <TableRow><TableCell colSpan={14} className="h-24 text-center"><Loader2 className="mx-auto h-6 w-6 animate-spin" /></TableCell></TableRow>
             ) : listItems.length > 0 ? (
               listItems.map(item => (
                 <TableRow key={item.id}>
@@ -370,6 +378,7 @@ export default function RequestsPage() {
                   <TableCell className="font-medium">{item.itemName}</TableCell>
                   <TableCell>{item.vehicleIdentifier}</TableCell>
                   <TableCell>{item.requesterName}</TableCell>
+                  <TableCell>{item.registroInvima || '-'}</TableCell>
                   <TableCell>{item.requestedQuantity}</TableCell>
                   <TableCell>{item.notes || '-'}</TableCell>
                   <TableCell>
@@ -393,6 +402,19 @@ export default function RequestsPage() {
                         />
                       ) : (
                         item.loteEntregado || '-'
+                      )}
+                  </TableCell>
+                  <TableCell>
+                      {type === 'pending' ? (
+                        <Input
+                          className="w-32"
+                          placeholder="Invima..."
+                          value={item.registroInvimaEntregado || ''}
+                          onChange={(e) => handleUpdateItem(item.id, 'registroInvimaEntregado', e.target.value)}
+                          disabled={item.itemStatus === 'Unavailable'}
+                        />
+                      ) : (
+                        item.registroInvimaEntregado || '-'
                       )}
                   </TableCell>
                   <TableCell>
@@ -432,7 +454,7 @@ export default function RequestsPage() {
                 </TableRow>
               ))
             ) : (
-              <TableRow><TableCell colSpan={12} className="h-24 text-center">{type === 'pending' ? 'No hay solicitudes pendientes.' : 'No hay items entregados.'}</TableCell></TableRow>
+              <TableRow><TableCell colSpan={14} className="h-24 text-center">{type === 'pending' ? 'No hay solicitudes pendientes.' : 'No hay items entregados.'}</TableCell></TableRow>
             )}
         </TableBody>
       </Table>
@@ -449,6 +471,14 @@ export default function RequestsPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1">
+              <Label htmlFor="temperatura" className="text-xs shrink-0">Temp(°C)</Label>
+              <Input id="temperatura" type="number" placeholder="°C" className="w-20 h-9" value={temperatura} onChange={e => setTemperatura(e.target.value)} />
+          </div>
+          <div className="flex items-center gap-1">
+              <Label htmlFor="humedad" className="text-xs shrink-0">Hum(%)</Label>
+              <Input id="humedad" type="number" placeholder="%" className="w-20 h-9" value={humedad} onChange={e => setHumedad(e.target.value)} />
+          </div>
           <Button variant="outline" size="icon" onClick={fetchData} disabled={isLoading}>
             <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
           </Button>

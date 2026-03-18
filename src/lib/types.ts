@@ -106,6 +106,7 @@ export interface SupplyRequestItem {
   updatedAt?: Timestamp;
   loteEntregado?: string;
   vencimientoEntregado?: string;
+  registroInvimaEntregado?: string;
 }
 
 export interface MonthlyInventorySnapshot {
@@ -123,5 +124,3 @@ export interface MonthlyInventorySnapshot {
   createdAt: Timestamp;
   updatedAt?: Timestamp;
 }
-
-    
