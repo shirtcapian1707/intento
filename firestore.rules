@@ -75,7 +75,8 @@ service cloud.firestore {
 
     match /users/{userId} {
       allow create: if isAdmin();
-      allow get, update: if isOwner(userId) || isAdmin();
+      allow get: if isSignedIn();
+      allow update: if isOwner(userId) || isAdmin();
       allow list: if (request.auth == null && request.query.limit == 1) || isAdmin();
     }
     
