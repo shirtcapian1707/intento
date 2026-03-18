@@ -72,12 +72,9 @@ export function AppSidebar() {
   const currentNav = role ? navItems[role] : [];
 
   return (
-    <Sidebar collapsible="icon">
+    <Sidebar collapsible="none">
       <SidebarHeader>
-        <AppLogo
-          className="group-data-[collapsible=icon]:justify-center"
-          textClassName="duration-200 group-data-[collapsible=icon]:opacity-0 group-data-[collapsible=icon]:w-0"
-        />
+        <AppLogo />
       </SidebarHeader>
       <SidebarContent className="p-2">
         <SidebarMenu>
