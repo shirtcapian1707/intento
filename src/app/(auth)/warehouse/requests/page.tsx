@@ -213,13 +213,13 @@ export default function RequestsPage() {
     }
 
     const itemsToExport = items.filter(item => selectedIds.has(item.id));
-    const requestIds = new Set(itemsToExport.map(item => item.supplyRequestId));
+    const vehicleIdentifiers = new Set(itemsToExport.map(item => item.vehicleIdentifier));
 
-    if (requestIds.size > 1) {
+    if (vehicleIdentifiers.size > 1) {
         toast({
             variant: "destructive",
-            title: "Múltiples Solicitudes",
-            description: "Para exportar, todos los insumos deben pertenecer a la misma solicitud (y por tanto, a la misma móvil).",
+            title: "Múltiples Móviles",
+            description: "Para exportar, todos los insumos deben pertenecer a la misma móvil.",
         });
         return;
     }
