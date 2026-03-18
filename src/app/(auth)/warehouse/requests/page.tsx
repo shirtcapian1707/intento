@@ -20,14 +20,24 @@ import {
 } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Filter, Download, Loader2, RefreshCw } from "lucide-react";
+import { Filter, Download, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useFirebase, useCollection, useMemoFirebase } from "@/firebase";
-import { collection, collectionGroup, getDocs, query, doc, updateDoc, serverTimestamp, orderBy } from "firebase/firestore";
+import { collection, collectionGroup, getDocs, query, doc, updateDoc, serverTimestamp, orderBy, deleteDoc } from "firebase/firestore";
 import type { Vehicle, UserProfile, SupplyItem, SupplyRequest, SupplyRequestItem as SupplyRequestItemType } from "@/lib/types";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/contexts/AuthContext";
 import { Label } from "@/components/ui/label";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 type Status = "Requested" | "Fulfilled" | "Unavailable";
 
@@ -57,6 +67,7 @@ export default function RequestsPage() {
   const [activeTab, setActiveTab] = useState('pending');
   const [temperatura, setTemperatura] = useState('');
   const [humedad, setHumedad] = useState('');
+  const [deleteAlert, setDeleteAlert] = useState<{ isOpen: boolean; item: EnrichedRequestItem | null }>({ isOpen: false, item: null });
 
   const { data: vehicles } = useCollection<Vehicle>(
     useMemoFirebase(() => firestore ? collection(firestore, 'vehicles') : null, [firestore])
@@ -169,11 +180,12 @@ export default function RequestsPage() {
   };
   
   const filteredItems = useMemo(() => {
-    if (filterUnit === 'all') return items;
-    return items.filter(item => {
-      const vehicle = vehicles?.find(v => v.id === filterUnit);
-      return vehicle?.cardIdentifier === item.vehicleIdentifier;
+    const itemsByVehicle = items.filter(item => {
+      if (filterUnit === 'all') return true;
+      const vehicle = vehicles?.find(v => v.cardIdentifier === item.vehicleIdentifier);
+      return vehicle?.id === filterUnit;
     });
+    return itemsByVehicle;
   }, [items, filterUnit, vehicles]);
 
   const pendingItems = useMemo(() => {
@@ -354,6 +366,31 @@ export default function RequestsPage() {
     }
   };
 
+  const handleConfirmDelete = async () => {
+    if (!firestore || !deleteAlert.item) return;
+
+    const { supplyRequestId, id, itemName } = deleteAlert.item;
+    const itemRef = doc(firestore, `supply_requests/${supplyRequestId}/items`, id);
+
+    try {
+        await deleteDoc(itemRef);
+        toast({
+            title: "Insumo Eliminado",
+            description: `El item "${itemName}" ha sido eliminado del historial de solicitudes.`,
+        });
+        fetchData(); // Refresh the list
+    } catch (error) {
+        console.error("Error deleting item:", error);
+        toast({
+            variant: "destructive",
+            title: "Error al eliminar",
+            description: "No se pudo eliminar el insumo.",
+        });
+    } finally {
+        setDeleteAlert({ isOpen: false, item: null });
+    }
+  };
+
   const renderTable = (listItems: EnrichedRequestItem[], type: 'pending' | 'completed') => (
     <div className="border rounded-lg overflow-x-auto">
       <Table className="min-w-max">
@@ -467,11 +504,16 @@ export default function RequestsPage() {
                       )}
                   </TableCell>
                   <TableCell className="text-right">
-                      {type === 'pending' ? (
-                        <Button variant="ghost" size="sm" onClick={() => handleSave(item)} disabled={!item.isModified}>
-                          Guardar
-                        </Button>
-                      ) : '-'}
+                    {type === 'pending' ? (
+                      <Button variant="ghost" size="sm" onClick={() => handleSave(item)} disabled={!item.isModified}>
+                        Guardar
+                      </Button>
+                    ) : (
+                      <Button variant="ghost" size="icon" onClick={() => setDeleteAlert({ isOpen: true, item })}>
+                          <Trash2 className="h-4 w-4 text-destructive" />
+                          <span className="sr-only">Eliminar</span>
+                      </Button>
+                    )}
                   </TableCell>
                 </TableRow>
               ))
@@ -537,6 +579,22 @@ export default function RequestsPage() {
           {renderTable(completedItems, 'completed')}
         </TabsContent>
       </Tabs>
+
+      <AlertDialog open={deleteAlert.isOpen} onOpenChange={(isOpen) => setDeleteAlert({ ...deleteAlert, isOpen })}>
+        <AlertDialogContent>
+            <AlertDialogHeader>
+                <AlertDialogTitle>¿Está seguro?</AlertDialogTitle>
+                <AlertDialogDescription>
+                    Esta acción es irreversible. El insumo entregado
+                    &quot;{deleteAlert.item?.itemName}&quot; será eliminado permanentemente del historial de esta solicitud.
+                </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+                <AlertDialogCancel onClick={() => setDeleteAlert({ isOpen: false, item: null })}>Cancelar</AlertDialogCancel>
+                <AlertDialogAction onClick={handleConfirmDelete} className="bg-destructive hover:bg-destructive/90">Confirmar Eliminación</AlertDialogAction>
+            </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
