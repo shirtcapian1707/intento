@@ -252,46 +252,65 @@ export default function RequestsPage() {
         const warehouseRole = "Almacén";
         const deliveryDate = new Date();
 
+        // --- HEADER ---
         worksheet.getCell('B4').value = format(firstItem.requestDateObject || new Date(), 'dd/MM/yyyy');
         worksheet.getCell('E4').value = firstItem.vehicleIdentifier;
         worksheet.getCell('I4').value = firstItem.requesterCodSds || '';
-        worksheet.getCell('G4').value = temperatura ? `${temperatura}°C` : '';
-        worksheet.getCell('H4').value = humedad ? `${humedad}%` : '';
-
-        const solicitadosOverflow = Math.max(0, itemsToExport.length - 10);
+        
+        // --- SECTION 1: SOLICITADOS ---
+        const solicitadosRowCount = itemsToExport.length;
+        const solicitadosOverflow = Math.max(0, solicitadosRowCount - 10);
         if (solicitadosOverflow > 0) {
-           worksheet.spliceRows(17, solicitadosOverflow); // Remove old empty rows if any
-           worksheet.insertRows(17, Array(solicitadosOverflow).fill([]));
+           worksheet.insertRows(17, solicitadosOverflow);
         }
 
-        itemsToExport.slice(0, 10 + solicitadosOverflow).forEach((item, index) => {
+        itemsToExport.forEach((item, index) => {
             const row = 7 + index;
             worksheet.getCell(`A${row}`).value = item.itemName;
-            const historyNumberMatch = item.notes?.match(/HC:\s*(.*)/);
+            
+            const historyNumberMatch = item.notes?.match(/HC:\s*([\w\d]+)/);
             worksheet.getCell(`C${row}`).value = historyNumberMatch ? historyNumberMatch[1].trim() : '';
-            worksheet.getCell(`E${row}`).value = 'X';
-            worksheet.getCell(`H${row}`).value = item.registroInvima;
+            
+            const motivoGasto = item.notes?.toLowerCase().includes("vencimiento") ? 'vencimiento' : 'consumo';
+            if (motivoGasto === 'consumo') {
+                worksheet.getCell(`E${row}`).value = 'X';
+            } else {
+                worksheet.getCell(`F${row}`).value = 'X';
+            }
+
+            worksheet.getCell(`G${row}`).value = ''; // Lote gastado - No hay datos para esto.
+            worksheet.getCell(`H${row}`).value = item.registroInvima || '';
             worksheet.getCell(`J${row}`).value = item.requestedQuantity;
         });
 
         const signatureRowShift = solicitadosOverflow;
+        
+        // --- FIRMAS 1 ---
         worksheet.getCell(`A${19 + signatureRowShift}`).value = requesterName;
         worksheet.getCell(`B${20 + signatureRowShift}`).value = requesterRole;
         worksheet.getCell(`H${19 + signatureRowShift}`).value = warehouseName;
         worksheet.getCell(`I${20 + signatureRowShift}`).value = warehouseRole;
-
+        
+        // --- DATOS ENTREGA ---
         worksheet.getCell(`A${26 + signatureRowShift}`).value = format(deliveryDate, 'dd/MM/yyyy');
         worksheet.getCell(`E${25 + signatureRowShift}`).value = format(deliveryDate, 'HH:mm');
+        worksheet.getCell(`G${26 + signatureRowShift}`).value = temperatura ? `${temperatura}°C` : '';
+        worksheet.getCell(`I${26 + signatureRowShift}`).value = humedad ? `${humedad}%` : '';
 
+        // --- SECTION 2: ENTREGADOS ---
         const fulfilledItems = itemsToExport.filter(item => item.itemStatus === 'Fulfilled');
-        const entregadosOverflow = Math.max(0, fulfilledItems.length - 10);
+        const entregadosRowCount = fulfilledItems.length;
+        const entregadosOverflow = Math.max(0, entregadosRowCount - 10);
+        
+        const entregadosBaseRow = 28 + signatureRowShift;
+        const entregadosInsertionRow = entregadosBaseRow + 10;
+        
         if (entregadosOverflow > 0) {
-            worksheet.spliceRows(38 + signatureRowShift, entregadosOverflow);
-            worksheet.insertRows(38 + signatureRowShift, Array(entregadosOverflow).fill([]));
+           worksheet.insertRows(entregadosInsertionRow, entregadosOverflow);
         }
 
-        fulfilledItems.slice(0, 10 + entregadosOverflow).forEach((item, index) => {
-            const row = 28 + signatureRowShift + index;
+        fulfilledItems.forEach((item, index) => {
+            const row = entregadosBaseRow + index;
             worksheet.getCell(`A${row}`).value = item.itemName;
             if (item.vencimientoEntregado) {
                 worksheet.getCell(`F${row}`).value = new Date(item.vencimientoEntregado + 'T00:00:00');
@@ -302,10 +321,13 @@ export default function RequestsPage() {
         });
         
         const totalOverflow = signatureRowShift + entregadosOverflow;
+        
+        // --- FIRMAS 2 ---
         worksheet.getCell(`A${40 + totalOverflow}`).value = warehouseName;
         worksheet.getCell(`B${42 + totalOverflow}`).value = warehouseRole;
         worksheet.getCell(`H${40 + totalOverflow}`).value = requesterName;
         worksheet.getCell(`I${42 + totalOverflow}`).value = requesterRole;
+
 
         const buffer = await workbook.xlsx.writeBuffer();
         const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
