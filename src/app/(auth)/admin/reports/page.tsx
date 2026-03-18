@@ -4,7 +4,7 @@ import { useFirestore, useCollection, useMemoFirebase } from '@/firebase';
 import { collection, query, where } from 'firebase/firestore';
 import type { Vehicle } from '@/lib/types';
 import { Button } from '@/components/ui/button';
-import { FileDown, Calendar as CalendarIcon, CheckCircle, XCircle, Loader2 } from 'lucide-react';
+import { FileDown, Calendar as CalendarIcon, CheckCircle, XCircle, Loader2, Camera } from 'lucide-react';
 import { ReportDialog } from '@/components/admin/ReportDialog';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -12,6 +12,8 @@ import { Calendar } from '@/components/ui/calendar';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { cn } from '@/lib/utils';
+import { useToast } from '@/hooks/use-toast';
+import { InspectionPhotoViewer } from '@/components/admin/InspectionPhotoViewer';
 
 // Define the reports to track
 const reportFormats = [
@@ -29,6 +31,11 @@ export default function ReportsPage() {
   const firestore = useFirestore();
   const [isReportDialogOpen, setIsReportDialogOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState(new Date());
+
+  const [isPhotoViewerOpen, setIsPhotoViewerOpen] = useState(false);
+  const [selectedImages, setSelectedImages] = useState<(string | null)[]>([]);
+  const [selectedVehicleIdentifier, setSelectedVehicleIdentifier] = useState('');
+  const { toast } = useToast();
 
   const vehiclesQuery = useMemoFirebase(() => {
     if (!firestore) return null;
@@ -91,6 +98,23 @@ export default function ReportsPage() {
 
     return map;
   }, [selectedDay, inspectionData, cleaningData, oxygenData, tempData, wasteData, biomedicalData, inventoryData]);
+
+  const handleViewPhotos = (vehiclePlate: string, vehicleIdentifier: string) => {
+    // We already know an entry exists because the button is only shown when hasEntry is true.
+    const report = inspectionData?.find((doc) => doc.vehiclePlate === vehiclePlate);
+    const images = report?.dailyEntries?.[selectedDay]?.imageUrls;
+
+    if (images && images.some((url: string | null) => url)) {
+        setSelectedImages(images);
+        setSelectedVehicleIdentifier(vehicleIdentifier);
+        setIsPhotoViewerOpen(true);
+    } else {
+        toast({
+            title: "Sin Fotos",
+            description: "No se encontraron fotos para esta inspección en el día seleccionado.",
+        });
+    }
+  };
 
   const sortedVehicles = useMemo(() => vehicles?.filter(v => v.isActive).sort((a, b) => a.cardIdentifier.localeCompare(b.cardIdentifier, undefined, { numeric: true })) || [], [vehicles]);
 
@@ -161,13 +185,22 @@ export default function ReportsPage() {
                                return (
                                 <li key={format.id} className="flex items-center justify-between text-sm">
                                     <span className="text-muted-foreground">{format.name}</span>
-                                    {isLoadingReports ? (
-                                        <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-                                    ) : hasEntry ? (
-                                        <CheckCircle className="h-5 w-5 text-green-500" />
-                                    ) : (
-                                        <XCircle className="h-5 w-5 text-gray-300" />
-                                    )}
+                                    <div className="flex items-center gap-1">
+                                        {isLoadingReports ? (
+                                            <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                                        ) : hasEntry ? (
+                                            <CheckCircle className="h-5 w-5 text-green-500" />
+                                        ) : (
+                                            <XCircle className="h-5 w-5 text-gray-300" />
+                                        )}
+                                        
+                                        {format.id === 'inspection' && hasEntry && !isLoadingReports && (
+                                            <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => handleViewPhotos(vehicle.licensePlate, vehicle.cardIdentifier)}>
+                                                <Camera className="h-4 w-4" />
+                                                <span className="sr-only">Ver Fotos</span>
+                                            </Button>
+                                        )}
+                                    </div>
                                 </li>
                                );
                            })}
@@ -182,6 +215,13 @@ export default function ReportsPage() {
         isOpen={isReportDialogOpen} 
         onOpenChange={setIsReportDialogOpen} 
         vehicles={vehicles || []}
+      />
+
+      <InspectionPhotoViewer
+        isOpen={isPhotoViewerOpen}
+        onOpenChange={setIsPhotoViewerOpen}
+        imageUrls={selectedImages}
+        vehicleIdentifier={selectedVehicleIdentifier}
       />
     </div>
   );
