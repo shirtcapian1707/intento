@@ -23,7 +23,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Progress } from '@/components/ui/progress';
 import { inspectionSections } from '@/lib/driver-inspection-data';
-import { headerMapping, dayColumns, itemRowMapping, observationsMapping } from '@/lib/driver-inspection-mapping';
+import { headerMapping, dayColumns, itemRowMapping, observationsMapping, signaturesMapping } from '@/lib/driver-inspection-mapping';
 import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
@@ -606,7 +606,7 @@ export default function InspectionPage() {
 
       // Add observations to the sheet, handling overflow
       const obsBaseRow = 104;
-      const obsMaxRows = 4; // As per original mapping
+      const obsMaxRows = 4;
       const obsOverflow = Math.max(0, observationsData.length - obsMaxRows);
       
       if (obsOverflow > 0) {
@@ -618,19 +618,21 @@ export default function InspectionPage() {
         const year = parseInt(monthlyData.headerData.ano);
         const month = parseInt(monthlyData.headerData.mes) - 1;
         
-        // Use the mapping for cell locations if it exists, otherwise use calculated row.
-        const mapping = observationsMapping[index as keyof typeof observationsMapping];
-        const fechaCell = mapping ? mapping.fecha : `A${row}`;
-        const textoCell = mapping ? mapping.texto : `E${row}`;
+        const fechaCell = `A${row}`;
+        const textoCell = `E${row}`;
         
         worksheet.getCell(fechaCell).value = new Date(year, month, obs.day);
         worksheet.getCell(textoCell).value = obs.text;
       });
 
-      const signatureRow = 114 + obsOverflow;
-      const adminName = 'ADMINISTRADOR'; 
-      worksheet.getCell(`A${signatureRow}`).value = monthlyData.headerData.nombreConductor ? `FIRMADO: ${monthlyData.headerData.nombreConductor} - ${monthlyData.headerData.identificacionConductor}`: '';
-      worksheet.getCell(`AA${signatureRow}`).value = `FIRMADO: ${adminName}`;
+      const signatureRow = signaturesMapping.conductor.replace(/\d+/,'') + (parseInt(signaturesMapping.conductor.replace( /^\D+/g, '')) + obsOverflow);
+      const adminSignatureRow = signaturesMapping.administrador.replace(/\d+/,'') + (parseInt(signaturesMapping.administrador.replace( /^\D+/g, '')) + obsOverflow);
+
+      worksheet.getCell(signatureRow).value = monthlyData.headerData.nombreConductor
+        ? `FIRMADO: ${monthlyData.headerData.nombreConductor} - ${monthlyData.headerData.identificacionConductor}`
+        : 'FIRMA Y TIPO Y NUMERO DE DOCUMENTO DEL CONDUCTOR';
+      
+      worksheet.getCell(adminSignatureRow).value = 'FIRMA Y TIPO Y NUMERO DE DOCUMENTO DEL ADMINISTRADOR';
 
       const buffer = await workbook.xlsx.writeBuffer();
       const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
