@@ -1,3 +1,4 @@
+
 'use client';
 
 import { useState, useMemo, useEffect } from "react";
@@ -384,24 +385,34 @@ export default function DailyControlPage() {
       const supplyItemsQuery = query(collection(firestore, 'supply_items'), where('placa', '==', userProfile.placa));
       const supplyItemsSnap = await getDocs(supplyItemsQuery);
       
-      const nameToIdMap = new Map<string, string>();
+      const idToNameMap = new Map<string, string>();
       const normalize = (str: string) => str ? str.toLowerCase().replace(/[^a-z0-9]/g, '') : '';
       supplyItemsSnap.docs.forEach(doc => {
           const item = doc.data() as SupplyItem;
-          nameToIdMap.set(normalize(item.name), doc.id);
+          idToNameMap.set(doc.id, normalize(item.name));
       });
 
       for (let day = 1; day <= 31; day++) {
           const dailyEntry = monthlyData.dailyEntries?.[day];
+          const column = columns[day - 1];
+          if (!column) continue;
+          
+          const stockByNormalizedName = new Map<string, number>();
           if (dailyEntry && dailyEntry.items) {
-              const column = columns[day - 1];
-              if (column) {
-                  for (const [itemName, row] of Object.entries(itemMapping)) {
-                      const supplyItemId = nameToIdMap.get(normalize(itemName));
-                      if (supplyItemId && dailyEntry.items[supplyItemId] !== undefined) {
-                          worksheet.getCell(`${column}${row}`).value = dailyEntry.items[supplyItemId];
-                      }
+              for (const [supplyItemId, stock] of Object.entries(dailyEntry.items)) {
+                  const normalizedName = idToNameMap.get(supplyItemId);
+                  if (normalizedName) {
+                      const currentStock = stockByNormalizedName.get(normalizedName) || 0;
+                      stockByNormalizedName.set(normalizedName, currentStock + stock);
                   }
+              }
+          }
+          
+          for (const [templateItemName, row] of Object.entries(itemMapping)) {
+              const normalizedTemplateName = normalize(templateItemName);
+              const totalStock = stockByNormalizedName.get(normalizedTemplateName);
+              if (totalStock !== undefined) {
+                  worksheet.getCell(`${column}${row}`).value = totalStock;
               }
           }
       }
@@ -410,7 +421,7 @@ export default function DailyControlPage() {
       const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
-a.href = url;
+      a.href = url;
       a.download = `${templateName.replace('.xlsx', '')}_${assignedVehicle.id}_${selectedMonthId}.xlsx`;
       document.body.appendChild(a);
       a.click();
