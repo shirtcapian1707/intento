@@ -23,7 +23,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Progress } from '@/components/ui/progress';
 import { inspectionSections } from '@/lib/driver-inspection-data';
-import { headerMapping, dayColumns, itemRowMapping } from '@/lib/driver-inspection-mapping';
+import { headerMapping, dayColumns, itemRowMapping, observationsMapping } from '@/lib/driver-inspection-mapping';
 import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
@@ -575,16 +575,24 @@ export default function InspectionPage() {
       Object.entries(headerMapping.static).forEach(([key, cell]) => {
         worksheet.getCell(cell).value = monthlyData.headerData[key as keyof HeaderData] || null;
       });
-      if (monthlyData.headerData.vencimientoSoat) worksheet.getCell(headerMapping.static.vencimientoSoat).value = new Date(monthlyData.headerData.vencimientoSoat);
-      if (monthlyData.headerData.vencimientoTecno) worksheet.getCell(headerMapping.static.vencimientoTecno).value = new Date(monthlyData.headerData.vencimientoTecno);
+      if (monthlyData.headerData.vencimientoSoat) worksheet.getCell(headerMapping.static.vencimientoSoat).value = new Date(monthlyData.headerData.vencimientoSoat + 'T00:00:00');
+      if (monthlyData.headerData.vencimientoTecno) worksheet.getCell(headerMapping.static.vencimientoTecno).value = new Date(monthlyData.headerData.vencimientoTecno + 'T00:00:00');
       if (monthlyData.headerData.traccion) worksheet.getCell(headerMapping.traccion[monthlyData.headerData.traccion]).value = 'X';
       if (monthlyData.headerData.tipoAmbulancia) worksheet.getCell(headerMapping.tipoAmbulancia[monthlyData.headerData.tipoAmbulancia]).value = 'X';
+      
+      const observationsData: { day: number, text: string }[] = [];
+      const sortedDays = Object.keys(monthlyData.dailyEntries).map(Number).sort((a, b) => a - b);
 
-      // Fill Daily Entries
-      for (const day in monthlyData.dailyEntries) {
-          const column = dayColumns[parseInt(day) as keyof typeof dayColumns];
+      // Fill Daily Entries and Collect Observations
+      for (const day of sortedDays) {
+          const entry = monthlyData.dailyEntries[day];
+          
+          if (entry.observation) {
+              observationsData.push({ day, text: entry.observation });
+          }
+          
+          const column = dayColumns[day as keyof typeof dayColumns];
           if (column) {
-              const entry = monthlyData.dailyEntries[parseInt(day)];
               Object.entries(entry.values).forEach(([itemId, value]) => {
                   const row = itemRowMapping[itemId as keyof typeof itemRowMapping];
                   if (row && value) {
@@ -596,9 +604,33 @@ export default function InspectionPage() {
           }
       }
 
+      // Add observations to the sheet, handling overflow
+      const obsBaseRow = 104;
+      const obsMaxRows = 4; // As per original mapping
+      const obsOverflow = Math.max(0, observationsData.length - obsMaxRows);
+      
+      if (obsOverflow > 0) {
+        worksheet.insertRows(obsBaseRow + obsMaxRows, obsOverflow);
+      }
+
+      observationsData.forEach((obs, index) => {
+        const row = obsBaseRow + index;
+        const year = parseInt(monthlyData.headerData.ano);
+        const month = parseInt(monthlyData.headerData.mes) - 1;
+        
+        // Use the mapping for cell locations if it exists, otherwise use calculated row.
+        const mapping = observationsMapping[index as keyof typeof observationsMapping];
+        const fechaCell = mapping ? mapping.fecha : `A${row}`;
+        const textoCell = mapping ? mapping.texto : `E${row}`;
+        
+        worksheet.getCell(fechaCell).value = new Date(year, month, obs.day);
+        worksheet.getCell(textoCell).value = obs.text;
+      });
+
+      const signatureRow = 114 + obsOverflow;
       const adminName = 'ADMINISTRADOR'; 
-      worksheet.getCell('A114').value = monthlyData.headerData.nombreConductor ? `FIRMADO: ${monthlyData.headerData.nombreConductor} - ${monthlyData.headerData.identificacionConductor}`: '';
-      worksheet.getCell('AA114').value = `FIRMADO: ${adminName}`;
+      worksheet.getCell(`A${signatureRow}`).value = monthlyData.headerData.nombreConductor ? `FIRMADO: ${monthlyData.headerData.nombreConductor} - ${monthlyData.headerData.identificacionConductor}`: '';
+      worksheet.getCell(`AA${signatureRow}`).value = `FIRMADO: ${adminName}`;
 
       const buffer = await workbook.xlsx.writeBuffer();
       const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
