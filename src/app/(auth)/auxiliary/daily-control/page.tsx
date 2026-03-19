@@ -1,4 +1,3 @@
-
 'use client';
 
 import { useState, useMemo, useEffect } from "react";
@@ -386,7 +385,7 @@ export default function DailyControlPage() {
       const supplyItemsSnap = await getDocs(supplyItemsQuery);
       
       const idToNameMap = new Map<string, string>();
-      const normalize = (str: string) => str ? str.toLowerCase().replace(/[^a-z0-9]/g, '') : '';
+      const normalize = (str: string) => str ? str.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, '') : '';
       supplyItemsSnap.docs.forEach(doc => {
           const item = doc.data() as SupplyItem;
           idToNameMap.set(doc.id, normalize(item.name));

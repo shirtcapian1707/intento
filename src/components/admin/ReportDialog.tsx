@@ -1,4 +1,3 @@
-
 'use client';
 
 import { useState } from 'react';
@@ -335,11 +334,11 @@ export function ReportDialog({ isOpen, onOpenChange, vehicles }: ReportDialogPro
                     const supplyItemsQuery = query(collection(firestore, 'supply_items'), where('placa', '==', vehicle.licensePlate));
                     const supplyItemsSnap = await getDocs(supplyItemsQuery);
                     
-                    const nameToIdMap = new Map<string, string>();
-                    const normalize = (str: string) => str ? str.toLowerCase().replace(/[^a-z0-9]/g, '') : '';
+                    const idToNameMap = new Map<string, string>();
+                    const normalize = (str: string) => str ? str.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, '') : '';
                     supplyItemsSnap.docs.forEach(doc => {
                         const item = doc.data() as SupplyItem;
-                        nameToIdMap.set(normalize(item.name), doc.id);
+                        idToNameMap.set(doc.id, normalize(item.name));
                     });
 
                     for (let day = 1; day <= 31; day++) {
@@ -347,10 +346,20 @@ export function ReportDialog({ isOpen, onOpenChange, vehicles }: ReportDialogPro
                         if (dailyEntry && dailyEntry.items) {
                             const column = columns[day - 1];
                             if (column) {
+                                const stockByNormalizedName = new Map<string, number>();
+                                for (const [supplyItemId, stock] of Object.entries(dailyEntry.items)) {
+                                    const normalizedName = idToNameMap.get(supplyItemId);
+                                    if (normalizedName) {
+                                        const currentStock = stockByNormalizedName.get(normalizedName) || 0;
+                                        stockByNormalizedName.set(normalizedName, currentStock + stock);
+                                    }
+                                }
+
                                 for (const [itemName, row] of Object.entries(itemMapping)) {
-                                    const supplyItemId = nameToIdMap.get(normalize(itemName));
-                                    if (supplyItemId && dailyEntry.items[supplyItemId] !== undefined) {
-                                        worksheet.getCell(`${column}${row}`).value = dailyEntry.items[supplyItemId];
+                                    const normalizedTemplateName = normalize(itemName);
+                                    const totalStock = stockByNormalizedName.get(normalizedTemplateName);
+                                    if (totalStock !== undefined) {
+                                        worksheet.getCell(`${column}${row}`).value = totalStock;
                                     }
                                 }
                             }
@@ -369,7 +378,7 @@ export function ReportDialog({ isOpen, onOpenChange, vehicles }: ReportDialogPro
             case 'invima_reactivos':
             case 'invima_varios': {
                  let user: UserProfile | null = null;
-                 const auxiliaryId = vehicle.assignedAuxiliaryId;
+                 const auxiliaryId = vehicle.assignedAuxiliaryIds?.[0]; // Assuming first auxiliary
                  if (auxiliaryId) {
                     const userRef = doc(firestore, 'users', auxiliaryId);
                     const userSnap = await getDoc(userRef);
