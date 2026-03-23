@@ -503,7 +503,7 @@ export default function DailyControlPage() {
         <CardHeader>
           <CardTitle>Registro de Control para el {format(selectedDate, "PPP", { locale: es })}</CardTitle>
           <CardDescription>
-            Use el botón "Registrar Control del Día" para guardar una "foto" del estado actual del inventario para el día seleccionado.
+            Para generar los reportes mensuales, es crucial guardar un registro del inventario de cada día. Use el botón "Registrar Control del Día" para guardar una "foto" del estado actual de su stock. Este registro se usa para llenar el archivo Excel.
           </CardDescription>
         </CardHeader>
         <CardContent>
