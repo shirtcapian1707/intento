@@ -386,6 +386,28 @@ export default function DailyControlPage() {
       
       const idToNameMap = new Map<string, string>();
       const normalize = (str: string) => str ? str.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, '') : '';
+      
+      const findRowForItem = (normalizedDbItemName: string, mapping: { [key: string]: number }): number | null => {
+        const normalizeForMatch = (str: string) => 
+            str.toLowerCase()
+               .normalize("NFD")
+               .replace(/[\u0300-\u036f]/g, "")
+               .split('/')[0]
+               .split('(')[0]
+               .split('#')[0]
+               .replace(/[^a-z0-9]/g, '')
+               .trim();
+
+        for (const [templateItemName, row] of Object.entries(mapping)) {
+            const baseTemplateName = normalizeForMatch(templateItemName);
+            if (baseTemplateName.length < 5) continue; 
+            if (normalizedDbItemName.startsWith(baseTemplateName)) {
+                return row;
+            }
+        }
+        return null;
+      };
+
       supplyItemsSnap.docs.forEach(doc => {
           const item = doc.data() as SupplyItem;
           idToNameMap.set(doc.id, normalize(item.name));
@@ -394,23 +416,23 @@ export default function DailyControlPage() {
       for (let day = 1; day <= 31; day++) {
           const dailyEntry = monthlyData.dailyEntries?.[day];
           const column = columns[day - 1];
-          if (!column) continue;
-          
-          const stockByNormalizedName = new Map<string, number>();
-          if (dailyEntry && dailyEntry.items) {
-              for (const [supplyItemId, stock] of Object.entries(dailyEntry.items)) {
-                  const normalizedName = idToNameMap.get(supplyItemId);
-                  if (normalizedName) {
-                      const currentStock = stockByNormalizedName.get(normalizedName) || 0;
-                      stockByNormalizedName.set(normalizedName, currentStock + stock);
+          if (!column || !dailyEntry || !dailyEntry.items) continue;
+
+          const stockByExcelRow = new Map<number, number>();
+
+          for (const [supplyItemId, stock] of Object.entries(dailyEntry.items)) {
+              const normalizedName = idToNameMap.get(supplyItemId);
+              if (normalizedName) {
+                  const row = findRowForItem(normalizedName, itemMapping);
+                  if (row !== null) {
+                      const currentRowStock = stockByExcelRow.get(row) || 0;
+                      stockByExcelRow.set(row, currentRowStock + stock);
                   }
               }
           }
           
-          for (const [templateItemName, row] of Object.entries(itemMapping)) {
-              const normalizedTemplateName = normalize(templateItemName);
-              const totalStock = stockByNormalizedName.get(normalizedTemplateName);
-              if (totalStock !== undefined) {
+          for (const [row, totalStock] of stockByExcelRow.entries()) {
+              if (totalStock > 0) {
                   worksheet.getCell(`${column}${row}`).value = totalStock;
               }
           }
@@ -503,7 +525,7 @@ export default function DailyControlPage() {
         <CardHeader>
           <CardTitle>Registro de Control para el {format(selectedDate, "PPP", { locale: es })}</CardTitle>
           <CardDescription>
-            Para generar los reportes mensuales, es crucial guardar un registro del inventario de cada día. Use el botón "Registrar Control del Día" para guardar una "foto" del estado actual de su stock. Este registro se usa para llenar el archivo Excel.
+            Para generar los reportes mensuales, es crucial guardar un registro del inventario de cada día. Use el botón &quot;Registrar Control del Día&quot; para guardar una &quot;foto&quot; del estado actual de su stock. Este registro se usa para llenar el archivo Excel.
           </CardDescription>
         </CardHeader>
         <CardContent>

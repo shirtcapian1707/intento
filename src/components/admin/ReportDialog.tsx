@@ -336,6 +336,28 @@ export function ReportDialog({ isOpen, onOpenChange, vehicles }: ReportDialogPro
                     
                     const idToNameMap = new Map<string, string>();
                     const normalize = (str: string) => str ? str.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, '') : '';
+                    
+                    const findRowForItem = (normalizedDbItemName: string, mapping: { [key: string]: number }): number | null => {
+                        const normalizeForMatch = (str: string) => 
+                            str.toLowerCase()
+                               .normalize("NFD")
+                               .replace(/[\u0300-\u036f]/g, "")
+                               .split('/')[0]
+                               .split('(')[0]
+                               .split('#')[0]
+                               .replace(/[^a-z0-9]/g, '')
+                               .trim();
+
+                        for (const [templateItemName, row] of Object.entries(mapping)) {
+                            const baseTemplateName = normalizeForMatch(templateItemName);
+                            if (baseTemplateName.length < 5) continue; 
+                            if (normalizedDbItemName.startsWith(baseTemplateName)) {
+                                return row;
+                            }
+                        }
+                        return null;
+                    };
+
                     supplyItemsSnap.docs.forEach(doc => {
                         const item = doc.data() as SupplyItem;
                         idToNameMap.set(doc.id, normalize(item.name));
@@ -343,25 +365,25 @@ export function ReportDialog({ isOpen, onOpenChange, vehicles }: ReportDialogPro
 
                     for (let day = 1; day <= 31; day++) {
                         const dailyEntry = monthlyData.dailyEntries?.[day];
-                        if (dailyEntry && dailyEntry.items) {
-                            const column = columns[day - 1];
-                            if (column) {
-                                const stockByNormalizedName = new Map<string, number>();
-                                for (const [supplyItemId, stock] of Object.entries(dailyEntry.items)) {
-                                    const normalizedName = idToNameMap.get(supplyItemId);
-                                    if (normalizedName) {
-                                        const currentStock = stockByNormalizedName.get(normalizedName) || 0;
-                                        stockByNormalizedName.set(normalizedName, currentStock + stock);
-                                    }
-                                }
+                        const column = columns[day - 1];
+                        if (!column || !dailyEntry || !dailyEntry.items) continue;
 
-                                for (const [itemName, row] of Object.entries(itemMapping)) {
-                                    const normalizedTemplateName = normalize(itemName);
-                                    const totalStock = stockByNormalizedName.get(normalizedTemplateName);
-                                    if (totalStock !== undefined) {
-                                        worksheet.getCell(`${column}${row}`).value = totalStock;
-                                    }
+                        const stockByExcelRow = new Map<number, number>();
+
+                        for (const [supplyItemId, stock] of Object.entries(dailyEntry.items)) {
+                            const normalizedName = idToNameMap.get(supplyItemId);
+                            if (normalizedName) {
+                                const row = findRowForItem(normalizedName, itemMapping);
+                                if (row !== null) {
+                                    const currentRowStock = stockByExcelRow.get(row) || 0;
+                                    stockByExcelRow.set(row, currentRowStock + stock);
                                 }
+                            }
+                        }
+                        
+                        for (const [row, totalStock] of stockByExcelRow.entries()) {
+                             if (totalStock > 0) {
+                                worksheet.getCell(`${column}${row}`).value = totalStock;
                             }
                         }
                     }
