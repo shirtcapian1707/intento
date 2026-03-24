@@ -384,50 +384,78 @@ export default function DailyControlPage() {
       const supplyItemsQuery = query(collection(firestore, 'supply_items'), where('placa', '==', userProfile.placa));
       const supplyItemsSnap = await getDocs(supplyItemsQuery);
       
-      const idToNameMap = new Map<string, string>();
-      const normalize = (str: string) => str ? str.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, '') : '';
-      
-      const findRowForItem = (normalizedDbItemName: string, mapping: { [key: string]: number }): number | null => {
-        const normalizeForMatch = (str: string) => 
-            str.toLowerCase()
-               .normalize("NFD")
-               .replace(/[\u0300-\u036f]/g, "")
-               .split('/')[0]
-               .split('(')[0]
-               .split('#')[0]
-               .replace(/[^a-z0-9]/g, '')
-               .trim();
-
-        for (const [templateItemName, row] of Object.entries(mapping)) {
-            const baseTemplateName = normalizeForMatch(templateItemName);
-            if (baseTemplateName.length < 5) continue; 
-            if (normalizedDbItemName.startsWith(baseTemplateName)) {
-                return row;
-            }
-        }
-        return null;
-      };
-
+      const idToOriginalNameMap = new Map<string, string>();
       supplyItemsSnap.docs.forEach(doc => {
           const item = doc.data() as SupplyItem;
-          idToNameMap.set(doc.id, normalize(item.name));
+          idToOriginalNameMap.set(doc.id, item.name);
       });
+      
+      const kitDePartoItems = ['Pinza de Maguil (estéril)', 'Pinza Rochester (estéril)', 'Clip Umbilical', 'Batas desechables', 'Tijeras de material (estéril)', 'Pañal para bebe etapa 0', 'Pañal Adulto', 'Par de Guantes Quirurgicos', 'Gasas Esteril Pre-cortada', 'Perilla de Succión'];
+      const kitDeDerramesItems = ['Guantes de caucho', 'Gel solidificante de fluidos', 'Escobilla', 'Recogedor', 'Toallas de papel', 'Bolsas Rojas (Patógenos)', 'Precillas de Seguridad para sellar bolsas', 'monogafas para protección', 'Jeringa de 50 ml', 'Tapabocas'];
+
+      const findBestMatchRow = (itemName: string, mapping: { [key: string]: number }): number | null => {
+        const normalize = (str: string) => str.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9#\s]/g, '').replace(/\s+/g, ' ').trim();
+        
+        const normalizedItemName = normalize(itemName);
+        let bestMatch = { row: null as number | null, score: -1 };
+
+        for (const [templateName, row] of Object.entries(mapping)) {
+            const normalizedTemplateName = normalize(templateName);
+            
+            if (normalizedItemName === normalizedTemplateName) {
+                return row; // Perfect match
+            }
+
+            const itemWords = new Set(normalizedItemName.split(' '));
+            const templateWords = new Set(normalizedTemplateName.split(' '));
+            
+            const intersection = new Set([...itemWords].filter(x => templateWords.has(x)));
+            const union = new Set([...itemWords, ...templateWords]);
+            
+            const score = intersection.size / union.size;
+
+            if (score > bestMatch.score) {
+                bestMatch = { row, score };
+            }
+        }
+        
+        return bestMatch.score > 0.5 ? bestMatch.row : null;
+      };
 
       for (let day = 1; day <= 31; day++) {
           const dailyEntry = monthlyData.dailyEntries?.[day];
           const column = columns[day - 1];
           if (!column || !dailyEntry || !dailyEntry.items) continue;
 
-          const stockByExcelRow = new Map<number, number>();
+          const stockByName: { [name: string]: number } = {};
+          for (const [itemId, stock] of Object.entries(dailyEntry.items)) {
+              const originalName = idToOriginalNameMap.get(itemId);
+              if (!originalName) continue;
 
-          for (const [supplyItemId, stock] of Object.entries(dailyEntry.items)) {
-              const normalizedName = idToNameMap.get(supplyItemId);
-              if (normalizedName) {
-                  const row = findRowForItem(normalizedName, itemMapping);
-                  if (row !== null) {
-                      const currentRowStock = stockByExcelRow.get(row) || 0;
-                      stockByExcelRow.set(row, currentRowStock + stock);
-                  }
+              let isKit = false;
+              if (/kit de parto/i.test(originalName)) {
+                  isKit = true;
+                  kitDePartoItems.forEach(kitItem => {
+                      stockByName[kitItem] = (stockByName[kitItem] || 0) + stock;
+                  });
+              }
+              if (/kit de derrames/i.test(originalName)) {
+                   isKit = true;
+                  kitDeDerramesItems.forEach(kitItem => {
+                      stockByName[kitItem] = (stockByName[kitItem] || 0) + stock;
+                  });
+              }
+              
+              if (!isKit) {
+                  stockByName[originalName] = (stockByName[originalName] || 0) + stock;
+              }
+          }
+          
+          const stockByExcelRow = new Map<number, number>();
+          for(const [itemName, stock] of Object.entries(stockByName)) {
+              const row = findBestMatchRow(itemName, itemMapping);
+              if (row !== null) {
+                  stockByExcelRow.set(row, (stockByExcelRow.get(row) || 0) + stock);
               }
           }
           
@@ -525,7 +553,7 @@ export default function DailyControlPage() {
         <CardHeader>
           <CardTitle>Registro de Control para el {format(selectedDate, "PPP", { locale: es })}</CardTitle>
           <CardDescription>
-            Para generar los reportes mensuales, es crucial guardar un registro del inventario de cada día. Use el botón &quot;Registrar Control del Día&quot; para guardar una &quot;foto&quot; del estado actual de su stock. Este registro se usa para llenar el archivo Excel.
+            Para generar los reportes mensuales, es crucial guardar un registro del inventario de cada día. Use este botón para guardar una "foto" del estado actual de su stock. Este registro se usa para llenar el archivo Excel.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -542,7 +570,7 @@ export default function DailyControlPage() {
                     <AlertCircle className="h-4 w-4" />
                     <AlertTitle>Pendiente de Registro</AlertTitle>
                     <AlertDescription>
-                        No se ha guardado ningún control de inventario para este día.
+                        No se ha guardado ningún control de inventario para este día. Haga clic en el botón de abajo para registrarlo.
                     </AlertDescription>
                 </Alert>
             )}
