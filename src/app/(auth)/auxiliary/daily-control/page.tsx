@@ -113,6 +113,10 @@ export default function DailyControlPage() {
         return acc;
     }, {} as Record<string, CombinedInventoryItem[]>);
   }, [allItems]);
+  
+  const defaultAccordionOpen = useMemo(() => {
+    return Object.keys(itemsByCategory).filter(category => itemsByCategory[category].some(item => item.lotes.length > 0));
+  }, [itemsByCategory]);
 
   useEffect(() => {
     async function checkSnapshotStatus() {
@@ -527,11 +531,6 @@ export default function DailyControlPage() {
       </div>
     );
   }
-
-  const defaultAccordionOpen = useMemo(() => {
-    return Object.keys(itemsByCategory).filter(category => itemsByCategory[category].some(item => item.lotes.length > 0));
-  }, [itemsByCategory]);
-
 
   return (
     <div className="flex flex-col gap-6">
