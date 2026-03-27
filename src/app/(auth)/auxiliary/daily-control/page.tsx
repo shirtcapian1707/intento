@@ -21,6 +21,8 @@ import { Calendar } from '@/components/ui/calendar';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { tabDailyControlList, tamDailyControlList } from "@/lib/daily-control-list";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 
 
 export default function DailyControlPage() {
@@ -34,29 +36,83 @@ export default function DailyControlPage() {
   const { userProfile } = useAuth();
   const { toast } = useToast();
 
+  const assignedVehicle = useMemo(() => ({
+      id: userProfile?.placa || '',
+      type: userProfile?.placa?.startsWith('TAM') ? 'TAM' : 'TAB'
+  }), [userProfile]);
+
   // Fetch data
   const itemsQuery = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.placa) return null;
-    return query(collection(firestore, 'supply_items'), where('placa', '==', userProfile.placa))
-  }, [firestore, userProfile?.placa]);
+    if (!firestore || !assignedVehicle.id) return null;
+    return query(collection(firestore, 'supply_items'), where('placa', '==', assignedVehicle.id))
+  }, [firestore, assignedVehicle.id]);
   const { data: supplyItems, isLoading: isLoadingItems } = useCollection<SupplyItem>(itemsQuery);
 
   const lotsQuery = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.placa) return null;
-    return query(collection(firestore, 'inventory_lots'), where('placa', '==', userProfile.placa))
-  }, [firestore, userProfile?.placa]);
+    if (!firestore || !assignedVehicle.id) return null;
+    return query(collection(firestore, 'inventory_lots'), where('placa', '==', assignedVehicle.id))
+  }, [firestore, assignedVehicle.id]);
   const { data: inventoryLots, isLoading: isLoadingLots } = useCollection<InventoryLot>(lotsQuery);
 
-  const categoriesQuery = useMemoFirebase(() => firestore ? collection(firestore, 'supply_categories') : null, [firestore]);
-  const { data: categories, isLoading: isLoadingCategories } = useCollection<SupplyCategory>(categoriesQuery);
+  const isLoading = isLoadingItems || isLoadingLots;
 
+  const allItems = useMemo(() => {
+    if (isLoading || !supplyItems || !inventoryLots) return [];
 
-  const isLoading = isLoadingItems || isLoadingLots || isLoadingCategories;
-  
-  const assignedVehicle = useMemo(() => ({
-      id: userProfile?.placa || '',
-      type: userProfile?.placa?.startsWith('TAM') ? 'TAM' : 'BÁSICA'
-  }), [userProfile]);
+    const allSupplyItemsFromDB = supplyItems.map(item => ({
+        ...item,
+        lotes: inventoryLots.filter(lot => lot.supplyItemId === item.id),
+    }));
+
+    const masterList = assignedVehicle.type === 'TAM' ? tamDailyControlList : tabDailyControlList;
+
+    const finalList: CombinedInventoryItem[] = masterList.flatMap(category => 
+        category.items.map(masterItem => {
+            const matchingDBItems = allSupplyItemsFromDB.filter(dbItem => masterItem.isMatch(dbItem.name));
+            const allLotes = matchingDBItems.flatMap(item => item.lotes);
+            const firstItem = matchingDBItems[0];
+
+            return {
+                id: masterItem.name, // Unique key for React
+                name: masterItem.name,
+                category: category.name,
+                lotes: allLotes,
+                supplyCategoryId: firstItem?.supplyCategoryId || '',
+                unitOfMeasure: firstItem?.unitOfMeasure || 'units',
+                position: firstItem?.position ?? Infinity,
+                description: firstItem?.description,
+                reorderLevel: firstItem?.reorderLevel,
+                createdAt: firstItem?.createdAt,
+                updatedAt: firstItem?.updatedAt,
+                placa: firstItem?.placa,
+                fechaRegistro: firstItem?.fechaRegistro,
+                marca: firstItem?.marca,
+                serie: firstItem?.serie,
+                presentacionComercial: firstItem?.presentacionComercial,
+                registroInvima: firstItem?.registroInvima,
+                claseRiesgo: firstItem?.claseRiesgo,
+                vidaUtil: firstItem?.vidaUtil,
+                principioActivo: firstItem?.principioActivo,
+                formaFarmaceutica: firstItem?.formaFarmaceutica,
+                concentracion: firstItem?.concentracion,
+            };
+        })
+    );
+    
+    return finalList;
+  }, [isLoading, supplyItems, inventoryLots, assignedVehicle.type]);
+
+  const itemsByCategory = useMemo(() => {
+    if (!allItems) return {};
+    return allItems.reduce((acc, item) => {
+        const category = item.category || 'Sin Categoría';
+        if (!acc[category]) {
+            acc[category] = [];
+        }
+        acc[category].push(item);
+        return acc;
+    }, {} as Record<string, CombinedInventoryItem[]>);
+  }, [allItems]);
 
   useEffect(() => {
     async function checkSnapshotStatus() {
@@ -81,22 +137,6 @@ export default function DailyControlPage() {
   }, [selectedDate, firestore, userProfile?.placa, isSnapshotSaving]);
 
 
-  const allItems: CombinedInventoryItem[] = useMemo(() => {
-    if (isLoading || !supplyItems || !inventoryLots || !categories) return [];
-    
-    const categoryMap = new Map(categories.map(c => [c.id, c.name]));
-
-    const combined = supplyItems.map(item => ({
-        ...item,
-        lotes: inventoryLots.filter(lot => lot.supplyItemId === item.id),
-        category: categoryMap.get(item.supplyCategoryId) || 'Desconocido'
-    })).filter(item => item.lotes.length > 0);
-
-    combined.sort((a, b) => (a.position ?? Infinity) - (b.position ?? Infinity));
-
-    return combined;
-  }, [isLoading, supplyItems, inventoryLots, categories]);
-
   const handleSaveSnapshot = async () => {
     if (!firestore || !userProfile?.placa || !allItems) {
       toast({ variant: 'destructive', title: 'Error', description: 'Datos no disponibles para guardar.' });
@@ -110,7 +150,7 @@ export default function DailyControlPage() {
     const docRef = doc(firestore, 'monthly_inventory_snapshots', docId);
 
     const stockSnapshot = Object.fromEntries(
-        allItems.map(item => [item.id, item.lotes.reduce((sum, l) => sum + l.currentQuantity, 0)])
+        allItems.map(item => [item.name, item.lotes.reduce((sum, l) => sum + l.currentQuantity, 0)])
     );
 
     const dailyEntry = {
@@ -162,7 +202,7 @@ export default function DailyControlPage() {
     setIsDialogOpen(true);
   };
   
-  const handleConfirmShortage = async (details: ShortageDetails) => {
+  const handleConfirmShortage = async (details: { loteId: string; quantity: number; reason: 'gasto' | 'vencimiento'; historyNumber: string; }) => {
     if (!selectedItem || !userProfile?.placa || !firestore) {
       toast({
         variant: "destructive",
@@ -178,6 +218,15 @@ export default function DailyControlPage() {
       toast({ variant: "destructive", title: "Error", description: "Lote seleccionado no encontrado." });
       return;
     }
+    
+    // Find the original supply item this lot belongs to
+    const originalItemRef = doc(firestore, 'supply_items', lotToUpdate.supplyItemId);
+    const originalItemSnap = await getDoc(originalItemRef);
+    if (!originalItemSnap.exists()) {
+       toast({ variant: "destructive", title: "Error", description: "Insumo original no encontrado para este lote." });
+       return;
+    }
+    const originalItemData = originalItemSnap.data() as SupplyItem;
 
     const newQuantity = lotToUpdate.currentQuantity - details.quantity;
     const lotRef = doc(firestore, 'inventory_lots', details.loteId);
@@ -206,7 +255,7 @@ export default function DailyControlPage() {
       id: usageRef.id,
       inventoryLotId: details.loteId,
       quantityUsed: details.quantity,
-      usageDate: selectedDate.toISOString().split('T')[0], // Use selectedDate from calendar state
+      usageDate: selectedDate.toISOString().split('T')[0],
       auxiliaryUserId: userProfile.id,
       vehicleId: vehicleId,
       statusIndicator: 'FALTANTE' as const,
@@ -249,8 +298,8 @@ export default function DailyControlPage() {
     const requestItemData = {
       id: requestItemRef.id,
       supplyRequestId: requestRef.id,
-      supplyItemId: selectedItem.id,
-      itemName: selectedItem.name,
+      supplyItemId: lotToUpdate.supplyItemId,
+      itemName: originalItemData.name, // Use the name from the original item
       requestedQuantity: details.quantity,
       itemStatus: 'Requested' as const,
       notes: details.reason === 'gasto' && details.historyNumber ? `HC: ${details.historyNumber}` : `Motivo: ${details.reason}`,
@@ -285,7 +334,7 @@ export default function DailyControlPage() {
       }
       toast({
         title: "Stock actualizado y solicitud generada",
-        description: `Se han retirado ${details.quantity} unidad(es) de ${selectedItem.name}.`,
+        description: `Se han retirado ${details.quantity} unidad(es) de ${originalItemData.name}.`,
       });
     } else {
       try {
@@ -299,25 +348,17 @@ export default function DailyControlPage() {
       }
       
       const wasLastLot = selectedItem.lotes.length === 1;
+      // This logic is tricky with grouping. The UI will just update on the next data fetch.
+      // We don't try to delete the supplyItem here, as other variants might exist.
       if (wasLastLot) {
-        const itemRef = doc(firestore, 'supply_items', selectedItem.id);
-        try {
-            await deleteDoc(itemRef);
-        } catch(error) {
-            errorEmitter.emit('permission-error', new FirestorePermissionError({
-                path: itemRef.path,
-                operation: 'delete'
-            }));
-            return;
-        }
         toast({
-          title: "Insumo Agotado y Eliminado",
-          description: `${selectedItem.name} ahora tiene 0 stock y ha sido eliminado de la lista.`,
+          title: "Lote y Variante Agotados",
+          description: `El último lote de ${originalItemData.name} ha sido agotado y eliminado.`,
         });
       } else {
         toast({
           title: "Lote Agotado",
-          description: `El lote ${lotToUpdate.lotNumber} de ${selectedItem.name} ha sido agotado y eliminado.`,
+          description: `El lote ${lotToUpdate.lotNumber} de ${originalItemData.name} ha sido agotado y eliminado.`,
         });
       }
     }
@@ -362,6 +403,7 @@ export default function DailyControlPage() {
       const monthName = format(selectedDate, 'MMMM', { locale: es }).toUpperCase();
       const year = selectedDate.getFullYear();
 
+      // Header population... (same as before)
       if (isTam) {
         worksheet.getCell('D4').value = `${userProfile.firstName} ${userProfile.lastName}`;
         worksheet.getCell('Z4').value = monthName;
@@ -382,88 +424,64 @@ export default function DailyControlPage() {
       const tamColumns = ['E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z','AA','AB','AC','AD','AE','AF','AG','AH','AI'];
       const columns = isTam ? tamColumns : tabColumns;
 
-      const supplyItemsQuery = query(collection(firestore, 'supply_items'), where('placa', '==', userProfile.placa));
-      const supplyItemsSnap = await getDocs(supplyItemsQuery);
-      
-      const idToOriginalNameMap = new Map<string, string>();
-      supplyItemsSnap.docs.forEach(doc => {
-          const item = doc.data() as SupplyItem;
-          idToOriginalNameMap.set(doc.id, item.name);
-      });
-      
-      const kitDePartoItems = ['Pinza de Maguil (estéril)', 'Pinza Rochester (estéril)', 'Clip Umbilical', 'Batas desechables', 'Tijeras de material (estéril)', 'Pañal para bebe etapa 0', 'Pañal Adulto', 'Par de Guantes Quirurgicos', 'Gasas Esteril Pre-cortada', 'Perilla de Succión'];
-      const kitDeDerramesItems = ['Guantes de caucho', 'Gel solidificante de fluidos', 'Escobilla', 'Recogedor', 'Toallas de papel', 'Bolsas Rojas (Patógenos)', 'Precillas de Seguridad para sellar bolsas', 'monogafas para protección', 'Jeringa de 50 ml', 'Tapabocas'];
-
       const findBestMatchRow = (itemName: string, mapping: { [key: string]: number }): number | null => {
         const normalize = (str: string) => str.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9#\s]/g, '').replace(/\s+/g, ' ').trim();
-        
         const normalizedItemName = normalize(itemName);
         let bestMatch = { row: null as number | null, score: -1 };
 
         for (const [templateName, row] of Object.entries(mapping)) {
             const normalizedTemplateName = normalize(templateName);
+            if (normalizedItemName === normalizedTemplateName) return row; // Perfect match
             
-            if (normalizedItemName === normalizedTemplateName) {
-                return row; // Perfect match
-            }
-
             const itemWords = new Set(normalizedItemName.split(' '));
             const templateWords = new Set(normalizedTemplateName.split(' '));
-            
             const intersection = new Set([...itemWords].filter(x => templateWords.has(x)));
             const union = new Set([...itemWords, ...templateWords]);
-            
             const score = intersection.size / union.size;
 
             if (score > bestMatch.score) {
                 bestMatch = { row, score };
             }
         }
-        
         return bestMatch.score > 0.5 ? bestMatch.row : null;
       };
+
+      const kitDePartoItems = ['Pinza de Maguil (estéril)', 'Pinza Rochester (estéril)', 'Clip Umbilical', 'Batas desechables', 'Tijeras de material (estéril)', 'Pañal para bebe etapa 0', 'Pañal Adulto', 'Par de Guantes Quirurgicos', 'Gasas Esteril Pre-cortada', 'Perilla de Succión'];
+      const kitDeDerramesItems = ['Guantes de caucho', 'Gel solidificante de fluidos', 'Escobilla', 'Recogedor', 'Toallas de papel', 'Bolsas Rojas (Patógenos)', 'Precillas de Seguridad para sellar bolsas', 'monogafas para protección', 'Jeringa de 50 ml', 'Tapabocas'];
 
       for (let day = 1; day <= 31; day++) {
           const dailyEntry = monthlyData.dailyEntries?.[day];
           const column = columns[day - 1];
           if (!column || !dailyEntry || !dailyEntry.items) continue;
 
-          const stockByName: { [name: string]: number } = {};
-          for (const [itemId, stock] of Object.entries(dailyEntry.items)) {
-              const originalName = idToOriginalNameMap.get(itemId);
-              if (!originalName) continue;
+          const stockSnapshotForDay = dailyEntry.items;
+          const stockByExcelRow = new Map<number, number>();
 
+          for (const [itemName, stock] of Object.entries(stockSnapshotForDay)) {
               let isKit = false;
-              if (/kit de parto/i.test(originalName)) {
+              if (/kit de parto/i.test(itemName)) {
                   isKit = true;
-                  kitDePartoItems.forEach(kitItem => {
-                      stockByName[kitItem] = (stockByName[kitItem] || 0) + stock;
+                  kitDePartoItems.forEach(kitItemName => {
+                      const row = findBestMatchRow(kitItemName, itemMapping);
+                      if (row !== null) stockByExcelRow.set(row, (stockByExcelRow.get(row) || 0) + stock);
                   });
               }
-              if (/kit de derrames/i.test(originalName)) {
-                   isKit = true;
-                  kitDeDerramesItems.forEach(kitItem => {
-                      stockByName[kitItem] = (stockByName[kitItem] || 0) + stock;
+              if (/kit de derrames/i.test(itemName)) {
+                  isKit = true;
+                  kitDeDerramesItems.forEach(kitItemName => {
+                      const row = findBestMatchRow(kitItemName, itemMapping);
+                      if (row !== null) stockByExcelRow.set(row, (stockByExcelRow.get(row) || 0) + stock);
                   });
               }
               
               if (!isKit) {
-                  stockByName[originalName] = (stockByName[originalName] || 0) + stock;
-              }
-          }
-          
-          const stockByExcelRow = new Map<number, number>();
-          for(const [itemName, stock] of Object.entries(stockByName)) {
-              const row = findBestMatchRow(itemName, itemMapping);
-              if (row !== null) {
-                  stockByExcelRow.set(row, (stockByExcelRow.get(row) || 0) + stock);
+                  const row = findBestMatchRow(itemName, itemMapping);
+                  if (row !== null) stockByExcelRow.set(row, (stockByExcelRow.get(row) || 0) + stock);
               }
           }
           
           for (const [row, totalStock] of stockByExcelRow.entries()) {
-              if (totalStock > 0) {
-                  worksheet.getCell(`${column}${row}`).value = totalStock;
-              }
+              worksheet.getCell(`${column}${row}`).value = totalStock > 0 ? totalStock : 0;
           }
       }
 
@@ -510,11 +528,16 @@ export default function DailyControlPage() {
     );
   }
 
+  const defaultAccordionOpen = useMemo(() => {
+    return Object.keys(itemsByCategory).filter(category => itemsByCategory[category].some(item => item.lotes.length > 0));
+  }, [itemsByCategory]);
+
+
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold font-headline">Control Diario de Insumos</h1>
+          <h1 className="text-2xl font-bold font-headline">Control Diario de Insumos - Móvil {userProfile?.placa}</h1>
           <p className="text-muted-foreground">
             Verifique el estado de cada insumo, su vencimiento, y registre los faltantes.
           </p>
@@ -583,42 +606,53 @@ export default function DailyControlPage() {
             </Button>
         </CardFooter>
       </Card>
+      
+      <Accordion type="multiple" defaultValue={defaultAccordionOpen} className="w-full space-y-4">
+        {Object.entries(itemsByCategory).map(([category, items]) => (
+          <AccordionItem value={category} key={category} className="border-none">
+            <AccordionTrigger className="text-lg font-headline px-4 py-3 bg-muted/50 rounded-md hover:no-underline">
+              {category}
+            </AccordionTrigger>
+            <AccordionContent className="pt-4">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                {items.map((item) => {
+                  const totalStock = item.lotes.reduce((sum, l) => sum + l.currentQuantity, 0);
+                  const { variant, label } = getVencimientoInfo(item.lotes);
+                  
+                  return (
+                  <Card key={item.id} className={cn(
+                      'flex flex-col border-l-4',
+                      totalStock <= 0 ? 'border-destructive' : variantMap[variant]
+                  )}>
+                    <CardHeader>
+                        <div className="flex items-start justify-between gap-2">
+                            <div className="flex flex-col">
+                                <CardTitle className="text-base">{item.name}</CardTitle>
+                            </div>
+                            <Badge variant={totalStock <= 0 ? 'destructive' : variant} className="shrink-0">
+                                {totalStock <= 0 ? 'FALTANTE' : label}
+                            </Badge>
+                        </div>
+                    </CardHeader>
+                    <CardContent className="flex items-center justify-between mt-auto">
+                      <div className="text-sm text-muted-foreground">
+                        <p>Stock Total: {totalStock}</p>
+                      </div>
+                      <div className="flex gap-2">
+                        <Button size="icon" variant="destructive" onClick={() => handleMissingClick(item)} disabled={totalStock <= 0} className="h-9 w-9">
+                          <MinusCircle className="h-4 w-4" />
+                          <span className="sr-only">Faltante</span>
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                )})}
+              </div>
+            </AccordionContent>
+          </AccordionItem>
+        ))}
+      </Accordion>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {allItems.map((item) => {
-          const totalStock = item.lotes.reduce((sum, l) => sum + l.currentQuantity, 0);
-          const { variant, label } = getVencimientoInfo(item.lotes);
-          
-          return (
-          <Card key={item.id} className={cn(
-              'flex flex-col border-l-4',
-              totalStock <= 0 ? 'border-destructive' : variantMap[variant]
-          )}>
-            <CardHeader>
-                <div className="flex items-start justify-between gap-2">
-                    <div className="flex flex-col">
-                        <CardTitle className="text-base">{item.name}</CardTitle>
-                        <p className="text-xs text-muted-foreground pt-1">{item.category}</p>
-                    </div>
-                    <Badge variant={totalStock <= 0 ? 'destructive' : variant} className="shrink-0">
-                        {totalStock <= 0 ? 'FALTANTE' : label}
-                    </Badge>
-                </div>
-            </CardHeader>
-            <CardContent className="flex items-center justify-between mt-auto">
-              <div className="text-sm text-muted-foreground">
-                <p>Stock Total: {totalStock}</p>
-              </div>
-              <div className="flex gap-2">
-                <Button size="icon" variant="destructive" onClick={() => handleMissingClick(item)} disabled={totalStock <= 0} className="h-9 w-9">
-                  <MinusCircle className="h-4 w-4" />
-                  <span className="sr-only">Faltante</span>
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        )})}
-      </div>
 
       <DailyControlDialog 
         isOpen={isDialogOpen}
