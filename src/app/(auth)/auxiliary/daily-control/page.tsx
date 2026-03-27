@@ -250,6 +250,7 @@ export default function DailyControlPage() {
       id: requestItemRef.id,
       supplyRequestId: requestRef.id,
       supplyItemId: selectedItem.id,
+      itemName: selectedItem.name,
       requestedQuantity: details.quantity,
       itemStatus: 'Requested' as const,
       notes: details.reason === 'gasto' && details.historyNumber ? `HC: ${details.historyNumber}` : `Motivo: ${details.reason}`,

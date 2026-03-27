@@ -105,7 +105,7 @@ export default function RequestsPage() {
 
         return {
           ...item,
-          itemName: supplyItemData?.name || 'Desconocido',
+          itemName: item.itemName || supplyItemData?.name || 'Desconocido',
           registroInvima: supplyItemData?.registroInvima || '',
           requesterName: requesterProfile ? `${requesterProfile.firstName} ${requesterProfile.lastName}` : 'Desconocido',
           requesterCodSds: requesterProfile?.codSds || '',

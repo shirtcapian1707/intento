@@ -97,6 +97,7 @@ export interface SupplyRequestItem {
   id: string;
   supplyRequestId: string;
   supplyItemId: string;
+  itemName?: string;
   requestedByUserId: string;
   requestedQuantity: number;
   fulfilledQuantity?: number;
