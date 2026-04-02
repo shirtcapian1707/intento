@@ -1,5 +1,10 @@
 import type { Timestamp } from 'firebase/firestore';
 import type { UserProfile as BaseUserProfile } from '@/contexts/AuthContext';
+import type { InvimaMasterItem as IMT } from './invima-master-list';
+
+// Re-exporting from invima-master-list to have a single point of truth
+export type InvimaMasterItem = IMT;
+
 
 // Main Vehicle type from Firestore
 export interface Vehicle {
@@ -36,18 +41,14 @@ export interface SupplyCategory {
   description: string;
 }
 
+// Represents the core data of a supply item variant
 export interface SupplyItem {
-  id: string;
-  name: string;
-  description?: string;
-  supplyCategoryId: string;
-  unitOfMeasure: string;
-  reorderLevel?: number;
-  createdAt: Timestamp;
-  updatedAt?: Timestamp;
+  id: string; // Document ID
+  name: string; // The master name from the list, e.g., "BVM Adulto"
+  categoryName: string; // e.g., "Dispositivos Medicos"
   placa?: string;
-  // Extra fields from dialog
-  fechaRegistro?: string;
+  
+  // Variant-specific details
   marca?: string;
   serie?: string;
   presentacionComercial?: string;
@@ -57,27 +58,40 @@ export interface SupplyItem {
   principioActivo?: string;
   formaFarmaceutica?: string;
   concentracion?: string;
-  position?: number;
+  fechaRegistro?: string; // YYYY-MM-DD
+
+  createdAt: any;
+  updatedAt?: any;
 }
 
 export interface InventoryLot {
-  id: string;
-  supplyItemId: string;
+  id: string; // Document ID
+  supplyItemId: string; // ID of the parent SupplyItem
   lotNumber: string;
-  expirationDate: string; // date format
+  expirationDate: string; // YYYY-MM-DD
   initialQuantity: number;
   currentQuantity: number;
   status: string; // 'In Stock', 'Expired', 'Removed'
-  warehouseLocation?: string;
-  createdAt: Timestamp;
-  updatedAt?: Timestamp;
   placa?: string;
 }
 
-// UI combined type
-export interface CombinedInventoryItem extends SupplyItem {
+// Type for UI representation of a variant with its lots
+export interface SupplyVariant extends SupplyItem {
   lotes: InventoryLot[];
-  category: string; // This will be the category NAME for the UI
+}
+
+
+// UI combined type for aggregated view in Daily Control
+export interface CombinedInventoryItem {
+  id: string; // Master item name
+  name: string; // Master item name
+  category: string;
+  lotes: InventoryLot[];
+  supplyCategoryId: string;
+  unitOfMeasure: string;
+  position?: number;
+  description?: string;
+  placa?: string;
 }
 
 export interface SupplyRequest {
@@ -117,11 +131,11 @@ export interface MonthlyInventorySnapshot {
   auxiliaryId: string;
   dailyEntries: {
     [day: number]: {
-      items: { [supplyItemId: string]: number };
+      items: { [supplyItemName: string]: number }; // Changed from ID to name for easier export
       timestamp: Timestamp;
       auxiliaryId: string;
     }
   };
-  createdAt: Timestamp;
-  updatedAt?: Timestamp;
+  createdAt: any;
+  updatedAt?: any;
 }
