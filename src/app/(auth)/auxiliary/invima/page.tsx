@@ -68,23 +68,23 @@ export default function InvimaPage() {
   const handleSaveItem = async (variantData: SupplyVariant) => {
     if (!firestore || !userProfile?.placa || !masterItemContext) return;
     
-    const { lots, ...supplyItemData } = variantData;
+    const { lotes, ...supplyItemData } = variantData;
     const supplyItemRef = doc(firestore, 'supply_items', supplyItemData.id);
 
     try {
       // Save the SupplyItem (the variant)
       await setDoc(supplyItemRef, supplyItemData, { merge: true });
 
-      // Save the lots
-      const lotPromises = lots.map(lot => {
+      // Save the lotes
+      const lotPromises = lotes.map(lot => {
         const lotRef = doc(firestore, 'inventory_lots', lot.id);
         return setDoc(lotRef, lot, { merge: true });
       });
       await Promise.all(lotPromises);
       
-      // Delete lots that were removed in the UI
-      const originalLots = editingVariant?.lots || [];
-      const lotsToDelete = originalLots.filter(originalLot => !lots.some(l => l.id === originalLot.id));
+      // Delete lotes that were removed in the UI
+      const originalLotes = editingVariant?.lotes || [];
+      const lotsToDelete = originalLotes.filter(originalLot => !lotes.some(l => l.id === originalLot.id));
       const deletePromises = lotsToDelete.map(lot => deleteDoc(doc(firestore, 'inventory_lots', lot.id)));
       await Promise.all(deletePromises);
 
@@ -171,7 +171,7 @@ export default function InvimaPage() {
         }
 
         if (activeTab === 'dispositivos') {
-          const row = 13 + (rowIndex * 2);
+          const row = 14 + (rowIndex * 2);
           const lote = lotsForItem[0] || {}; // For this template, we show one line per item variant
           worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro || '');
           worksheet.getCell(`C${row}`).value = item.name;
@@ -293,7 +293,7 @@ export default function InvimaPage() {
               {subcategory.items.map((masterItem) => {
                 const variants = (supplyItems || [])
                   .filter(v => v.name.toLowerCase() === masterItem.name.toLowerCase())
-                  .map(v => ({ ...v, lots: (inventoryLots || []).filter(l => l.supplyItemId === v.id) }));
+                  .map(v => ({ ...v, lotes: (inventoryLots || []).filter(l => l.supplyItemId === v.id) }));
                 
                 return (
                   <Card key={masterItem.name} className="bg-card/50">
@@ -307,14 +307,14 @@ export default function InvimaPage() {
                     </CardHeader>
                     <CardContent className="space-y-3">
                       {variants.length > 0 ? variants.map((variant) => {
-                        const totalStock = variant.lots.reduce((sum, l) => sum + l.currentQuantity, 0);
-                        const { variant: badgeVariant, label } = getVencimientoInfo(variant.lots);
+                        const totalStock = variant.lotes.reduce((sum, l) => sum + l.currentQuantity, 0);
+                        const { variant: badgeVariant, label } = getVencimientoInfo(variant.lotes);
                         return (
                           <div key={variant.id} className="border rounded-lg p-3 flex justify-between items-center">
                             <div>
                               <p className="font-semibold">{variant.marca || 'Marca sin especificar'}</p>
                               <p className="text-sm text-muted-foreground">
-                                Registro INVIMA: {variant.registroInvima || 'N/A'} | Lotes: {variant.lots.length}
+                                Registro INVIMA: {variant.registroInvima || 'N/A'} | Lotes: {variant.lotes.length}
                               </p>
                             </div>
                             <div className="flex items-center gap-4">
