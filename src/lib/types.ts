@@ -45,7 +45,8 @@ export interface SupplyCategory {
 export interface SupplyItem {
   id: string; // Document ID
   name: string; // The master name from the list, e.g., "BVM Adulto"
-  categoryName: string; // e.g., "Dispositivos Medicos"
+  supplyCategoryId: string;
+  categoryName?: string; // Denormalized name, can be resolved at runtime
   placa?: string;
   
   // Variant-specific details

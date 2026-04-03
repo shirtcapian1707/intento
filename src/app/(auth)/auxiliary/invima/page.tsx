@@ -12,7 +12,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { useFirebase, useCollection, useMemoFirebase } from '@/firebase';
 import { collection, doc, setDoc, query, where, getDocs, deleteDoc } from 'firebase/firestore';
-import type { SupplyCategory, SupplyItem, InventoryLot, CombinedInventoryItem, SupplyVariant } from '@/lib/types';
+import type { SupplyCategory, SupplyItem, InventoryLot, SupplyVariant } from '@/lib/types';
 import { Badge } from '@/components/ui/badge';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -52,6 +52,10 @@ export default function InvimaPage() {
       type: userProfile?.placa?.startsWith('TAM') ? 'TAM' : 'TAB'
   }), [userProfile]);
 
+  const { data: categories, isLoading: isLoadingCategories } = useCollection<SupplyCategory>(
+    useMemoFirebase(() => firestore ? collection(firestore, 'supply_categories') : null, [firestore])
+  );
+
   const itemsQuery = useMemoFirebase(() => {
     if (!firestore || !assignedVehicle.id) return null;
     return query(collection(firestore, 'supply_items'), where('placa', '==', assignedVehicle.id));
@@ -64,8 +68,21 @@ export default function InvimaPage() {
   }, [firestore, assignedVehicle.id]);
   const { data: inventoryLots, isLoading: isLoadingLots } = useCollection<InventoryLot>(lotsQuery);
 
-  const isLoading = isLoadingItems || isLoadingLots;
+  const isLoading = isLoadingItems || isLoadingLots || isLoadingCategories;
   const masterList = assignedVehicle.type === 'TAM' ? tamInvimaList : tabInvimaList;
+
+  const categoryMap = useMemo(() => {
+    if (!categories) return new Map<string, string>();
+    return new Map(categories.map(c => [c.id, c.name]));
+  }, [categories]);
+
+  const enrichedSupplyItems = useMemo(() => {
+      if (!supplyItems) return [];
+      return supplyItems.map(item => ({
+          ...item,
+          categoryName: item.categoryName || categoryMap.get(item.supplyCategoryId) || 'Varios'
+      }));
+  }, [supplyItems, categoryMap]);
 
   const handleAddVariantClick = (masterItem: InvimaMasterItem) => {
     setMasterItemContext(masterItem);
@@ -80,19 +97,35 @@ export default function InvimaPage() {
   };
 
   const handleSaveItem = async (variantData: SupplyVariant) => {
-    if (!firestore || !userProfile?.placa || !masterItemContext) return;
+    if (!firestore || !userProfile?.placa || !masterItemContext || !categories) return;
+
+    const categoryNameToFind = masterItemContext.category;
+    const categoryEntry = categories.find(c => normalizeCategory(c.name) === normalizeCategory(categoryNameToFind));
     
-    const { lotes, ...supplyItemData } = variantData;
-    const supplyItemRef = doc(firestore, 'supply_items', supplyItemData.id);
+    // Find a fallback category if the main one isn't found
+    const fallbackCategory = categories.find(c => c.id === 'varios') || categories[0];
+    const supplyCategoryId = categoryEntry ? categoryEntry.id : fallbackCategory.id;
+
+    const { lotes, ...supplyItemDataFromForm } = variantData;
+
+    const dataToSave: SupplyItem = {
+      ...supplyItemDataFromForm,
+      supplyCategoryId: supplyCategoryId,
+      name: masterItemContext.name,
+      categoryName: masterItemContext.category,
+      placa: userProfile.placa,
+    };
+
+    const supplyItemRef = doc(firestore, 'supply_items', dataToSave.id);
 
     try {
       // Save the SupplyItem (the variant)
-      await setDoc(supplyItemRef, supplyItemData, { merge: true });
+      await setDoc(supplyItemRef, dataToSave, { merge: true });
 
       // Save the lotes
       const lotPromises = lotes.map(lot => {
         const lotRef = doc(firestore, 'inventory_lots', lot.id);
-        return setDoc(lotRef, lot, { merge: true });
+        return setDoc(lotRef, { ...lot, supplyItemId: dataToSave.id }, { merge: true });
       });
       await Promise.all(lotPromises);
       
@@ -114,6 +147,7 @@ export default function InvimaPage() {
     }
   };
 
+
   const onOpenChange = (isOpen: boolean) => {
     setIsDialogOpen(isOpen);
     if (!isOpen) {
@@ -123,7 +157,7 @@ export default function InvimaPage() {
   };
   
   const handleExport = async () => {
-    if (!userProfile || !assignedVehicle.id || !supplyItems || !inventoryLots) {
+    if (!userProfile || !assignedVehicle.id || !enrichedSupplyItems || !inventoryLots) {
       toast({ variant: "destructive", title: "Error", description: "Datos no disponibles para exportar." });
       return;
     }
@@ -136,7 +170,7 @@ export default function InvimaPage() {
         return;
     }
     
-    const categoryNameForFilter = masterListTab.label; // e.g., "Dispositivos Médicos"
+    const categoryNameForFilter = masterListTab.label;
     const templateFileName = {
         dispositivos: 'INVIMA.DISPOSITIVOS.MEDICOS.xlsx',
         medicamentos: 'INVIMA.MEDICAMENTOS.xlsx',
@@ -146,7 +180,7 @@ export default function InvimaPage() {
 
     if (!templateFileName) return;
 
-    const itemsToExport = supplyItems.filter(item => {
+    const itemsToExport = enrichedSupplyItems.filter(item => {
         return normalizeCategory(item.categoryName) === normalizeCategory(categoryNameForFilter);
     });
 
@@ -276,7 +310,7 @@ export default function InvimaPage() {
     const currentTab = masterList.find(tab => tab.id === activeTab);
     if (!currentTab) return <p>Categoría no encontrada.</p>;
     
-    const dbItemsForCategory = supplyItems?.filter(item => {
+    const dbItemsForCategory = enrichedSupplyItems?.filter(item => {
         return normalizeCategory(item.categoryName) === normalizeCategory(currentTab.label);
     }) || [];
 
@@ -309,7 +343,7 @@ export default function InvimaPage() {
             </AccordionTrigger>
             <AccordionContent className="pt-4 space-y-4">
               {subcategory.items.map((masterItem) => {
-                const variants = (supplyItems || [])
+                const variants = (enrichedSupplyItems || [])
                   .filter(v => v.name.toLowerCase() === masterItem.name.toLowerCase())
                   .map(v => ({ ...v, lotes: (inventoryLots || []).filter(l => l.supplyItemId === v.id) }));
                 
