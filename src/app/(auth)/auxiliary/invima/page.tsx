@@ -127,32 +127,39 @@ export default function InvimaPage() {
       toast({ variant: "destructive", title: "Error", description: "Datos no disponibles para exportar." });
       return;
     }
-    
+
     const now = new Date();
 
-    const categoryMeta = {
-        dispositivos: { name: 'Dispositivos Medicos', template: 'INVIMA.DISPOSITIVOS.MEDICOS.xlsx' },
-        medicamentos: { name: 'Medicamentos', template: 'INVIMA.MEDICAMENTOS.xlsx' },
-        varios: { name: 'Varios', template: 'INVIMA.VARIOS.xlsx' },
-        reactivos: { name: 'Reactivos', template: 'INVIMA.REACTIVOS.xlsx' },
-    }[activeTab];
+    const masterListTab = masterList.find(tab => tab.id === activeTab);
+    if (!masterListTab) {
+        toast({ variant: 'destructive', title: 'Error', description: 'Categoría de reporte no encontrada.' });
+        return;
+    }
     
-    if (!categoryMeta) return;
+    const categoryNameForFilter = masterListTab.label; // e.g., "Dispositivos Médicos"
+    const templateFileName = {
+        dispositivos: 'INVIMA.DISPOSITIVOS.MEDICOS.xlsx',
+        medicamentos: 'INVIMA.MEDICAMENTOS.xlsx',
+        varios: 'INVIMA.VARIOS.xlsx',
+        reactivos: 'INVIMA.REACTIVOS.xlsx',
+    }[activeTab];
+
+    if (!templateFileName) return;
 
     const itemsToExport = supplyItems.filter(item => {
-        return normalizeCategory(item.categoryName) === normalizeCategory(categoryMeta.name);
+        return normalizeCategory(item.categoryName) === normalizeCategory(categoryNameForFilter);
     });
 
     if (itemsToExport.length === 0) {
-        toast({ variant: 'destructive', title: 'Sin Datos', description: `No hay insumos en la categoría '${categoryMeta.name}' para exportar.`});
+        toast({ variant: 'destructive', title: 'Sin Datos', description: `No hay insumos en la categoría '${categoryNameForFilter}' para exportar.`});
         return;
     }
     
     setIsExporting(true);
 
     try {
-      const response = await fetch(`/templates/${categoryMeta.template}`);
-      if (!response.ok) throw new Error(`Plantilla no encontrada: ${categoryMeta.template}`);
+      const response = await fetch(`/templates/${templateFileName}`);
+      if (!response.ok) throw new Error(`Plantilla no encontrada: ${templateFileName}`);
       
       const arrayBuffer = await response.arrayBuffer();
       const workbook = new ExcelJS.Workbook();
@@ -245,7 +252,7 @@ export default function InvimaPage() {
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${categoryMeta.template.replace('.xlsx', '')}_${assignedVehicle.id}_${now.toISOString().split('T')[0]}.xlsx`;
+      a.download = `${templateFileName.replace('.xlsx', '')}_${assignedVehicle.id}_${now.toISOString().split('T')[0]}.xlsx`;
       document.body.appendChild(a);
       a.click();
       window.URL.revokeObjectURL(url);
@@ -269,7 +276,7 @@ export default function InvimaPage() {
     if (!currentTab) return <p>Categoría no encontrada.</p>;
     
     const dbItemsForCategory = supplyItems?.filter(item => {
-        return normalizeCategory(item.categoryName) === normalizeCategory(currentTab.name);
+        return normalizeCategory(item.categoryName) === normalizeCategory(currentTab.label);
     }) || [];
 
     const masterItemNames = new Set(currentTab.subcategories.flatMap(sub => sub.items.map(item => item.name.toLowerCase())));
