@@ -20,6 +20,20 @@ import { getVencimientoInfo } from '@/lib/status-helper';
 import { tabInvimaList, tamInvimaList, InvimaMasterItem } from '@/lib/invima-master-list';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
+const getFieldsForCategory = (categoryName?: string): ('common' | 'dispositivo' | 'medicamento' | 'reactivo' | 'vario')[] => {
+    if (!categoryName) return ['common', 'vario'];
+    const normalizedCat = categoryName.toLowerCase();
+    if (normalizedCat.includes('dispositivo')) return ['common', 'dispositivo'];
+    if (normalizedCat.includes('medicamento')) return ['common', 'medicamento'];
+    if (normalizedCat.includes('reactivo')) return ['common', 'reactivo'];
+    return ['common', 'vario'];
+};
+
+const normalizeCategory = (name?: string) => {
+  if (!name) return '';
+  return name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s/g, '');
+}
+
 
 export default function InvimaPage() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -126,9 +140,7 @@ export default function InvimaPage() {
     if (!categoryMeta) return;
 
     const itemsToExport = supplyItems.filter(item => {
-        // Fix for category name mismatch
-        const categoryName = item.categoryName === "Dispositivos Médicos" ? "Dispositivos Medicos" : item.categoryName;
-        return categoryName === categoryMeta.name;
+        return normalizeCategory(item.categoryName) === normalizeCategory(categoryMeta.name);
     });
 
     if (itemsToExport.length === 0) {
@@ -256,10 +268,8 @@ export default function InvimaPage() {
     const currentTab = masterList.find(tab => tab.id === activeTab);
     if (!currentTab) return <p>Categoría no encontrada.</p>;
     
-    // Find all items from the DB that are not in the master list for this category
     const dbItemsForCategory = supplyItems?.filter(item => {
-        const categoryName = item.categoryName === "Dispositivos Médicos" ? "Dispositivos Medicos" : item.categoryName;
-        return categoryName === currentTab.name;
+        return normalizeCategory(item.categoryName) === normalizeCategory(currentTab.name);
     }) || [];
 
     const masterItemNames = new Set(currentTab.subcategories.flatMap(sub => sub.items.map(item => item.name.toLowerCase())));
@@ -272,7 +282,7 @@ export default function InvimaPage() {
             items: otherItems.map(item => ({
                 name: item.name,
                 category: item.categoryName as any,
-                fields: ['common', 'vario'] // Default fields
+                fields: getFieldsForCategory(item.categoryName)
             }))
         });
     }
