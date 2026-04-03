@@ -190,20 +190,21 @@ export default function InvimaPage() {
         }
 
         if (activeTab === 'dispositivos') {
-          const row = 14 + (rowIndex * 2);
-          const lote = lotsForItem[0] || {}; // For this template, we show one line per item variant
-          worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro || '');
-          worksheet.getCell(`C${row}`).value = item.name;
-          worksheet.getCell(`F${row}`).value = item.marca;
-          worksheet.getCell(`I${row}`).value = item.serie;
-          worksheet.getCell(`L${row}`).value = item.presentacionComercial;
-          worksheet.getCell(`O${row}`).value = item.registroInvima;
-          worksheet.getCell(`Q${row}`).value = item.claseRiesgo;
-          worksheet.getCell(`R${row}`).value = item.vidaUtil;
-          worksheet.getCell(`S${row}`).value = lote.lotNumber || '';
-          worksheet.getCell(`U${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
-          worksheet.getCell(`V${row}`).value = parseDate(lote.expirationDate);
-          rowIndex++;
+          for(const lote of lotsForItem) {
+            const row = 14 + rowIndex;
+            worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro || '');
+            worksheet.getCell(`C${row}`).value = item.name;
+            worksheet.getCell(`F${row}`).value = item.marca;
+            worksheet.getCell(`I${row}`).value = item.serie;
+            worksheet.getCell(`L${row}`).value = item.presentacionComercial;
+            worksheet.getCell(`O${row}`).value = item.registroInvima;
+            worksheet.getCell(`Q${row}`).value = item.claseRiesgo;
+            worksheet.getCell(`R${row}`).value = item.vidaUtil;
+            worksheet.getCell(`S${row}`).value = lote.lotNumber || '';
+            worksheet.getCell(`U${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
+            worksheet.getCell(`V${row}`).value = parseDate(lote.expirationDate);
+            rowIndex++;
+          }
         } else {
           for(const lote of lotsForItem) {
             if (activeTab === 'medicamentos') {
