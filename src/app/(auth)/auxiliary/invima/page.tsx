@@ -156,9 +156,16 @@ export default function InvimaPage() {
     if (!firestore || !userProfile?.placa || !masterItemContext || !categories) return;
 
     const categoryNameToFind = masterItemContext.category;
-    const categoryEntry = categories.find(c => normalizeString(c.name) === normalizeString(categoryNameToFind));
     
-    const fallbackCategory = categories.find(c => c.name.toLowerCase() === 'varios') || categories[0];
+    // Flexible category matching
+    const findCategory = (name: string) => {
+        const normalizedName = normalizeString(name);
+        return categories.find(c => normalizeString(c.name) === normalizedName);
+    };
+
+    const categoryEntry = findCategory(categoryNameToFind);
+    
+    const fallbackCategory = findCategory('Varios') || categories[0];
     const supplyCategoryId = categoryEntry ? categoryEntry.id : fallbackCategory.id;
     const supplyCategoryName = categoryEntry ? categoryEntry.name : fallbackCategory.name;
 
@@ -168,7 +175,7 @@ export default function InvimaPage() {
       ...supplyItemDataFromForm,
       supplyCategoryId: supplyCategoryId,
       name: masterItemContext.name,
-      categoryName: supplyCategoryName, // Use consistent category name
+      categoryName: supplyCategoryName,
       placa: userProfile.placa,
     };
 
@@ -255,13 +262,14 @@ export default function InvimaPage() {
 
       if (!worksheet) throw new Error("Hoja de cálculo no encontrada en la plantilla.");
       
-      worksheet.getCell('B10').value = format(now, 'MMMM', { locale: es }).toUpperCase();
-      worksheet.getCell('D10').value = now.getFullYear();
-      worksheet.getCell('F10').value = assignedVehicle.id;
-      worksheet.getCell('I10').value = userProfile?.codSds || '';
-      worksheet.getCell('K10').value = assignedVehicle.id;
-      worksheet.getCell('N10').value = userProfile ? `${userProfile.firstName} ${userProfile.lastName}` : '';
-      worksheet.getCell('S10').value = userProfile?.docNumber || '';
+      // New Header Mapping
+      worksheet.getCell('B7').value = format(now, 'MMMM', { locale: es }).toUpperCase();
+      worksheet.getCell('E7').value = now.getFullYear();
+      worksheet.getCell('H7').value = assignedVehicle.id; // MOVIL
+      worksheet.getCell('K7').value = userProfile?.codSds || '';
+      worksheet.getCell('N7').value = assignedVehicle.id; // PLACAS
+      worksheet.getCell('Q7').value = userProfile ? `${userProfile.firstName} ${userProfile.lastName}` : '';
+      worksheet.getCell('U7').value = userProfile?.docNumber || '';
 
       let rowIndex = 0;
       const parseDate = (dateStr?: string) => {
@@ -277,9 +285,8 @@ export default function InvimaPage() {
         }
         
         for(const lote of lotsForItem) {
-          const row = 14 + rowIndex;
-          
           if (activeTab === 'dispositivos') {
+              const row = 13 + rowIndex * 2;
               worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro);
               worksheet.getCell(`C${row}`).value = item.name;
               worksheet.getCell(`F${row}`).value = item.marca;
@@ -292,6 +299,7 @@ export default function InvimaPage() {
               worksheet.getCell(`U${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
               worksheet.getCell(`V${row}`).value = parseDate(lote.expirationDate);
           } else if (activeTab === 'medicamentos') {
+              const row = 13 + rowIndex;
               worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro);
               worksheet.getCell(`B${row}`).value = item.name;
               worksheet.getCell(`C${row}`).value = item.principioActivo;
@@ -303,6 +311,7 @@ export default function InvimaPage() {
               worksheet.getCell(`I${row}`).value = parseDate(lote.expirationDate);
               worksheet.getCell(`J${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
           } else if (activeTab === 'varios') {
+              const row = 13 + rowIndex;
               worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro);
               worksheet.getCell(`B${row}`).value = item.name;
               worksheet.getCell(`C${row}`).value = item.presentacionComercial;
@@ -313,6 +322,7 @@ export default function InvimaPage() {
               worksheet.getCell(`H${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
               worksheet.getCell(`I${row}`).value = parseDate(lote.expirationDate);
           } else if (activeTab === 'reactivos') {
+              const row = 13 + rowIndex;
               worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro);
               worksheet.getCell(`B${row}`).value = item.name;
               worksheet.getCell(`C${row}`).value = item.marca;
