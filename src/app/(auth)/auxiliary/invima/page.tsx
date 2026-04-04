@@ -80,9 +80,10 @@ export default function InvimaPage() {
       if (!supplyItems) return [];
       return supplyItems.map(item => {
         const lots = (inventoryLots || []).filter(l => l.supplyItemId === item.id);
+        const categoryName = item.categoryName || categoryMap.get(item.supplyCategoryId);
         const enrichedItem: SupplyVariant = {
           ...item,
-          categoryName: item.categoryName || categoryMap.get(item.supplyCategoryId) || 'Varios',
+          categoryName: categoryName || 'Varios',
           lotes: lots
         };
         return enrichedItem;
@@ -109,6 +110,7 @@ export default function InvimaPage() {
     
     const fallbackCategory = categories.find(c => c.name.toLowerCase() === 'varios') || categories[0];
     const supplyCategoryId = categoryEntry ? categoryEntry.id : fallbackCategory.id;
+    const supplyCategoryName = categoryEntry ? categoryEntry.name : fallbackCategory.name;
 
     const { lotes, ...supplyItemDataFromForm } = variantData;
 
@@ -116,7 +118,7 @@ export default function InvimaPage() {
       ...supplyItemDataFromForm,
       supplyCategoryId: supplyCategoryId,
       name: masterItemContext.name,
-      categoryName: masterItemContext.category,
+      categoryName: supplyCategoryName, // Use consistent category name
       placa: userProfile.placa,
     };
 
@@ -219,7 +221,7 @@ export default function InvimaPage() {
       };
 
       for (const item of itemsToExport) {
-        const lotsForItem = item.lotes;
+        const lotsForItem = [...(item.lotes || [])];
         if (lotsForItem.length === 0) {
            lotsForItem.push({} as InventoryLot); // Add a blank lot to render the item row
         }
