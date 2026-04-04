@@ -24,6 +24,10 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { tabDailyControlList, tamDailyControlList } from "@/lib/daily-control-list";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 
+const normalizeString = (name?: string) => {
+  if (!name) return '';
+  return name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s/g, '');
+}
 
 export default function DailyControlPage() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -67,25 +71,46 @@ export default function DailyControlPage() {
 
     const masterList = assignedVehicle.type === 'TAM' ? tamDailyControlList : tabDailyControlList;
 
-    const finalList: CombinedInventoryItem[] = masterList.flatMap(category => 
-        category.items.map(masterItem => {
-            const matchingDBItems = allSupplyItemsFromDB.filter(dbItem => masterItem.isMatch(dbItem.name));
+    const finalList: CombinedInventoryItem[] = [];
+    const processedMasterNames = new Set<string>();
+
+    masterList.forEach(category => 
+        category.items.forEach(masterItem => {
+            const normalizedMasterName = normalizeString(masterItem.name);
+            if (processedMasterNames.has(normalizedMasterName)) return;
+
+            const matchingDBItems = allSupplyItemsFromDB.filter(dbItem => masterItem.isMatch(dbItem.name || ''));
             const allLotes = matchingDBItems.flatMap(item => item.lotes);
 
-            return {
+            finalList.push({
                 id: masterItem.name, // Use master name as unique key for React
                 name: masterItem.name,
                 category: category.name,
                 lotes: allLotes,
-                // These fields might not be consistent across variants, so we take from the first or leave blank.
                 supplyCategoryId: matchingDBItems[0]?.supplyCategoryId || '',
                 unitOfMeasure: matchingDBItems[0]?.unitOfMeasure || 'units',
                 position: matchingDBItems[0]?.position ?? Infinity,
                 description: matchingDBItems[0]?.description,
                 placa: assignedVehicle.id,
-            };
+            });
+            processedMasterNames.add(normalizedMasterName);
         })
     );
+
+    const dbItemNames = new Set(allSupplyItemsFromDB.map(item => normalizeString(item.name)));
+    const masterItemNames = new Set(masterList.flatMap(cat => cat.items.map(item => normalizeString(item.name))));
+
+    const otherItems = allSupplyItemsFromDB.filter(dbItem => !masterItemNames.has(normalizeString(dbItem.name)));
+    if (otherItems.length > 0) {
+        finalList.push({
+            id: 'otros-insumos-registrados',
+            name: 'Otros Insumos Registrados',
+            category: 'Otros Insumos Registrados',
+            lotes: otherItems.flatMap(item => item.lotes),
+            supplyCategoryId: '',
+            unitOfMeasure: '',
+        });
+    }
     
     return finalList;
   }, [isLoading, supplyItems, inventoryLots, assignedVehicle.type, assignedVehicle.id]);
@@ -142,7 +167,6 @@ export default function DailyControlPage() {
     const docId = `${userProfile.placa}_${monthId}`;
     const docRef = doc(firestore, 'monthly_inventory_snapshots', docId);
 
-    // Corrected: Create a snapshot mapping supplyItem ID to its total stock
     const stockSnapshot: { [supplyItemId: string]: number } = {};
     supplyItems.forEach(item => {
       const lotsForThisItem = inventoryLots.filter(l => l.supplyItemId === item.id);
@@ -159,14 +183,12 @@ export default function DailyControlPage() {
     try {
         const docSnap = await getDoc(docRef);
         if (docSnap.exists()) {
-            // Document exists, update it using dot notation for the nested map
-             await updateDoc(docRef, {
+            await updateDoc(docRef, {
                 [`dailyEntries.${day}`]: dailyEntry,
-                auxiliaryId: userProfile.id, // also update the main auxiliaryId for the month
+                auxiliaryId: userProfile.id,
                 updatedAt: serverTimestamp(),
             });
         } else {
-            // Document does not exist, create it with the initial structure
             await setDoc(docRef, {
                 id: docId,
                 vehiclePlate: userProfile.placa,
@@ -214,7 +236,6 @@ export default function DailyControlPage() {
       return;
     }
     
-    // Find the original supply item this lot belongs to
     const originalItemRef = doc(firestore, 'supply_items', lotToUpdate.supplyItemId);
     const originalItemSnap = await getDoc(originalItemRef);
     if (!originalItemSnap.exists()) {
@@ -242,7 +263,6 @@ export default function DailyControlPage() {
     }
     const vehicleId = vehicleSnap.docs[0].id;
 
-    // Create usage record
     const usageRef = doc(collection(firestore, 'daily_supply_usage'));
     const usageData = {
       id: usageRef.id,
@@ -262,7 +282,6 @@ export default function DailyControlPage() {
         return;
     }
 
-    // Create supply request and item
     const requestRef = doc(collection(firestore, 'supply_requests'));
     const requestData: Partial<SupplyRequest> = {
         id: requestRef.id,
@@ -299,7 +318,6 @@ export default function DailyControlPage() {
         return;
     }
     
-    // Update or delete the lot
     if (newQuantity > 0) {
       const lotUpdateData = { currentQuantity: newQuantity, updatedAt: serverTimestamp() };
       try {
@@ -386,55 +404,89 @@ export default function DailyControlPage() {
           idToOriginalNameMap.set(doc.id, item.name);
       });
 
-      const normalizeAndMatch = (itemName: string): string | null => {
-        const normalize = (str: string) => str.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9#\s]/g, '').replace(/(\d+)([a-zA-Z%]+)/g, '$1 $2').replace(/([a-zA-Z]+)(\d+)/g, '$1 $2').replace(/\s+/g, ' ').trim();
-        
+      const findBestMatchRow = (itemName: string, mapping: { [key: string]: number }): number | null => {
+        const normalize = (str: string) => str.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, ' ').trim();
         const normalizedItemName = normalize(itemName);
-        let bestMatch = { key: null as string | null, score: -1 };
-
-        for (const templateName of Object.keys(itemMapping)) {
+        
+        for (const [templateName, row] of Object.entries(mapping)) {
+            if (normalize(templateName) === normalizedItemName) {
+                return row;
+            }
+        }
+    
+        const itemWords = new Set(normalizedItemName.split(' '));
+        for (const [templateName, row] of Object.entries(mapping)) {
+            const templateWords = normalize(templateName).split(' ');
+            const templateWordSet = new Set(templateWords);
+            
+            let allWordsFound = true;
+            for (const word of itemWords) {
+                if (!templateWordSet.has(word)) {
+                    allWordsFound = false;
+                    break;
+                }
+            }
+            if (allWordsFound) {
+                return row;
+            }
+        }
+        
+        let bestMatch = { row: null as number | null, score: -1 };
+        for (const [templateName, row] of Object.entries(mapping)) {
             const normalizedTemplateName = normalize(templateName);
-            
-            if (normalizedItemName === normalizedTemplateName) return templateName;
-
-            const itemWords = new Set(normalizedItemName.split(' '));
             const templateWords = new Set(normalizedTemplateName.split(' '));
-            
             const intersection = new Set([...itemWords].filter(x => templateWords.has(x)));
             const union = new Set([...itemWords, ...templateWords]);
             const score = intersection.size / union.size;
-
             if (score > bestMatch.score) {
-                bestMatch = { key: templateName, score };
+                bestMatch = { row, score };
             }
         }
-        return bestMatch.score > 0.5 ? bestMatch.key : null;
+        return bestMatch.score > 0.6 ? bestMatch.row : null;
       };
+
+      const kitDePartoItems = ['Pinza de Maguil (estéril)', 'Pinza Rochester (estéril)', 'Clip Umbilical', 'Batas desechables', 'Tijeras de material (estéril)', 'Pañal para bebe etapa 0', 'Pañal Adulto', 'Par de Guantes Quirurgicos', 'Gasas Esteril Pre-cortada', 'Perilla de Succión'];
+      const kitDeDerramesItems = ['Guantes de caucho', 'Gel solidificante de fluidos', 'Escobilla', 'Recogedor', 'Toallas de papel', 'Bolsas Rojas (Patógenos)', 'Precillas de Seguridad para sellar bolsas', 'monogafas para protección', 'Jeringa de 50 ml', 'Tapabocas'];
 
       for (let day = 1; day <= 31; day++) {
           const dailyEntry = monthlyData.dailyEntries?.[day];
           const column = columns[day - 1];
           if (!column || !dailyEntry || !dailyEntry.items) continue;
 
-          // This map will hold the final aggregated stock for each Excel row for the current day.
           const stockByExcelRow = new Map<number, number>();
 
-          // Aggregate stock for all items in the daily snapshot.
           for (const [itemId, stock] of Object.entries(dailyEntry.items)) {
               const originalName = idToOriginalNameMap.get(itemId);
               if (!originalName) continue;
 
-              const matchedTemplateName = normalizeAndMatch(originalName);
-              if (matchedTemplateName) {
-                  const row = itemMapping[matchedTemplateName];
-                  if (row) {
-                      // Sum up the stock for the same row, in case different items map to it.
-                      stockByExcelRow.set(row, (stockByExcelRow.get(row) || 0) + stock);
-                  }
+              let isKit = false;
+              if (/kit de parto/i.test(originalName)) {
+                  isKit = true;
+                  kitDePartoItems.forEach(kitItem => {
+                      const row = findBestMatchRow(kitItem, itemMapping);
+                      if (row !== null) {
+                          stockByExcelRow.set(row, (stockByExcelRow.get(row) || 0) + stock);
+                      }
+                  });
+              }
+              if (/kit de derrames/i.test(originalName)) {
+                  isKit = true;
+                  kitDeDerramesItems.forEach(kitItem => {
+                      const row = findBestMatchRow(kitItem, itemMapping);
+                      if (row !== null) {
+                          stockByExcelRow.set(row, (stockByExcelRow.get(row) || 0) + stock);
+                      }
+                  });
+              }
+
+              if (!isKit) {
+                const row = findBestMatchRow(originalName, itemMapping);
+                if (row !== null) {
+                    stockByExcelRow.set(row, (stockByExcelRow.get(row) || 0) + stock);
+                }
               }
           }
 
-          // Write the aggregated values to the worksheet for the current day.
           for (const [row, totalStock] of stockByExcelRow.entries()) {
               worksheet.getCell(`${column}${row}`).value = totalStock;
           }
