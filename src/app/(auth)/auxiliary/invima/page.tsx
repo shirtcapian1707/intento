@@ -5,7 +5,7 @@ import * as ExcelJS from 'exceljs';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { Button } from "@/components/ui/button";
-import { PlusCircle, Download, Loader2, Search } from "lucide-react";
+import { PlusCircle, Download, Loader2, Search, Trash2 } from "lucide-react";
 import { Input } from '@/components/ui/input';
 import { InvimaItemDialog } from '@/components/auxiliary/InvimaItemDialog';
 import { useToast } from '@/hooks/use-toast';
@@ -19,6 +19,17 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { getVencimientoInfo } from '@/lib/status-helper';
 import { tabInvimaList, tamInvimaList, InvimaMasterItem, InvimaTab } from '@/lib/invima-master-list';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+
 
 const getFieldsForCategory = (categoryName?: string): ('common' | 'dispositivo' | 'medicamento' | 'reactivo' | 'vario')[] => {
     if (!categoryName) return ['common', 'vario'];
@@ -42,6 +53,8 @@ export default function InvimaPage() {
   const [isExporting, setIsExporting] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [activeTab, setActiveTab] = useState('dispositivos');
+  const [deleteAlert, setDeleteAlert] = useState<{ isOpen: boolean; variant: SupplyVariant | null }>({ isOpen: false, variant: null });
+
 
   const { firestore } = useFirebase();
   const { toast } = useToast();
@@ -100,6 +113,43 @@ export default function InvimaPage() {
     setMasterItemContext(masterItem);
     setEditingVariant(variant);
     setIsDialogOpen(true);
+  };
+  
+  const handleDeleteVariant = async () => {
+    if (!firestore || !deleteAlert.variant) {
+      toast({ variant: 'destructive', title: 'Error', description: 'No se pudo eliminar la variante.' });
+      setDeleteAlert({ isOpen: false, variant: null });
+      return;
+    }
+
+    const variantToDelete = deleteAlert.variant;
+
+    try {
+      // 1. Delete all lots associated with the variant
+      const lotDeletePromises = variantToDelete.lotes.map(lot =>
+        deleteDoc(doc(firestore, 'inventory_lots', lot.id))
+      );
+      await Promise.all(lotDeletePromises);
+
+      // 2. Delete the supply item (variant) itself
+      await deleteDoc(doc(firestore, 'supply_items', variantToDelete.id));
+
+      toast({
+        title: "Variante Eliminada",
+        description: `La variante "${variantToDelete.marca}" para "${variantToDelete.name}" ha sido eliminada.`,
+      });
+
+    } catch (error) {
+      console.error("Error deleting variant:", error);
+      toast({
+        variant: "destructive",
+        title: "Error al Eliminar",
+        description: "No se pudo eliminar la variante y sus lotes. Revise los permisos de la base de datos.",
+      });
+    } finally {
+      // Close the alert and refresh data
+      setDeleteAlert({ isOpen: false, variant: null });
+    }
   };
 
   const handleSaveItem = async (variantData: SupplyVariant) => {
@@ -160,7 +210,7 @@ export default function InvimaPage() {
   };
   
   const handleExport = async () => {
-    if (!userProfile || !assignedVehicle.id || !enrichedSupplyItems || !inventoryLots) {
+    if (!userProfile || !assignedVehicle.id || !enrichedSupplyItems) {
       toast({ variant: "destructive", title: "Error", description: "Datos no disponibles para exportar." });
       return;
     }
@@ -369,9 +419,14 @@ export default function InvimaPage() {
                                   <p className="font-bold text-lg">{totalStock}</p>
                                   <Badge variant={badgeVariant}>{label}</Badge>
                                </div>
-                               <Button variant="outline" size="sm" onClick={() => handleEditVariantClick(variant, masterItem)}>
+                               <div className="flex flex-col gap-1">
+                                <Button variant="outline" size="sm" onClick={() => handleEditVariantClick(variant, masterItem)}>
                                   Gestionar
-                               </Button>
+                                </Button>
+                                <Button variant="destructive" size="sm" onClick={() => setDeleteAlert({ isOpen: true, variant: variant })}>
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                               </div>
                             </div>
                           </div>
                         );
@@ -417,9 +472,14 @@ export default function InvimaPage() {
                                                     <p className="font-bold text-lg">{totalStock}</p>
                                                     <Badge variant={badgeVariant}>{label}</Badge>
                                                 </div>
-                                                <Button variant="outline" size="sm" onClick={() => handleEditVariantClick(variant, master)}>
-                                                    Gestionar
-                                                </Button>
+                                                <div className="flex flex-col gap-1">
+                                                    <Button variant="outline" size="sm" onClick={() => handleEditVariantClick(variant, master)}>
+                                                        Gestionar
+                                                    </Button>
+                                                     <Button variant="destructive" size="sm" onClick={() => setDeleteAlert({ isOpen: true, variant: variant })}>
+                                                        <Trash2 className="h-4 w-4" />
+                                                    </Button>
+                                                </div>
                                             </div>
                                         </div>
                                     );
@@ -478,6 +538,22 @@ export default function InvimaPage() {
         variantToEdit={editingVariant}
         onSave={handleSaveItem}
       />
+
+       <AlertDialog open={deleteAlert.isOpen} onOpenChange={(isOpen) => setDeleteAlert({ ...deleteAlert, isOpen })}>
+        <AlertDialogContent>
+            <AlertDialogHeader>
+                <AlertDialogTitle>¿Está absolutamente seguro?</AlertDialogTitle>
+                <AlertDialogDescription>
+                    Esta acción no se puede deshacer. Se eliminará permanentemente la variante
+                    <strong className="font-bold"> {deleteAlert.variant?.marca}</strong> para el insumo <strong className="font-bold">{deleteAlert.variant?.name}</strong> y todos sus lotes asociados ({deleteAlert.variant?.lotes?.length || 0} lotes).
+                </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+                <AlertDialogCancel onClick={() => setDeleteAlert({ isOpen: false, variant: null })}>Cancelar</AlertDialogCancel>
+                <AlertDialogAction onClick={handleDeleteVariant} className="bg-destructive hover:bg-destructive/90">Confirmar Eliminación</AlertDialogAction>
+            </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
