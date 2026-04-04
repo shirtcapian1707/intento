@@ -45,13 +45,13 @@ export default function DailyControlPage() {
 
   const itemsQuery = useMemoFirebase(() => {
     if (!firestore || !assignedVehicle.id) return null;
-    return query(collection(firestore, 'supply_items'), where('placa', '==', assignedVehicle.id))
+    return query(collection(firestore, 'supply_items'), where('placa', '==', assignedVehicle.id));
   }, [firestore, assignedVehicle.id]);
   const { data: supplyItems, isLoading: isLoadingItems } = useCollection<SupplyItem>(itemsQuery);
 
   const lotsQuery = useMemoFirebase(() => {
     if (!firestore || !assignedVehicle.id) return null;
-    return query(collection(firestore, 'inventory_lots'), where('placa', '==', assignedVehicle.id))
+    return query(collection(firestore, 'inventory_lots'), where('placa', '==', assignedVehicle.id));
   }, [firestore, assignedVehicle.id]);
   const { data: inventoryLots, isLoading: isLoadingLots } = useCollection<InventoryLot>(lotsQuery);
 
@@ -421,15 +421,18 @@ export default function DailyControlPage() {
           const column = columns[day - 1];
           if (!column || !dailyEntry || !dailyEntry.items) continue;
 
-          for (let [itemId, stock] of Object.entries(dailyEntry.items)) {
-              if (stock <= 0) continue;
-              
+          // This map will hold the final aggregated stock for each Excel row for the current day.
+          const stockByExcelRow = new Map<number, number>();
+
+          // Aggregate stock for all items in the daily snapshot.
+          for (const [itemId, stock] of Object.entries(dailyEntry.items)) {
               const originalName = idToOriginalNameMap.get(itemId);
               if (!originalName) continue;
 
               const normalizedItemName = originalName.toLowerCase();
-              let itemsToProcess: {name: string, quantity: number}[] = [];
+              let itemsToProcess: { name: string, quantity: number }[] = [];
 
+              // Handle kits by breaking them down into individual items
               if (normalizedItemName.includes('kit de parto')) {
                 kitDePartoItems.forEach(kitItem => itemsToProcess.push({ name: kitItem, quantity: stock }));
               } else if (normalizedItemName.includes('kit de derrames')) {
@@ -440,16 +443,22 @@ export default function DailyControlPage() {
                 itemsToProcess.push({ name: originalName, quantity: stock });
               }
 
+              // Map each processed item to its Excel row and aggregate the stock
               for (const itemToProcess of itemsToProcess) {
                   const matchedTemplateName = normalizeAndMatch(itemToProcess.name);
                   if (matchedTemplateName) {
                       const row = itemMapping[matchedTemplateName];
                       if (row) {
-                          const cell = worksheet.getCell(`${column}${row}`);
-                          cell.value = (cell.value as number || 0) + itemToProcess.quantity;
+                          stockByExcelRow.set(row, (stockByExcelRow.get(row) || 0) + itemToProcess.quantity);
                       }
                   }
               }
+          }
+
+          // Write the aggregated values to the worksheet for the current day.
+          // This will write the total stock for each row that had items, including if the total is 0.
+          for (const [row, totalStock] of stockByExcelRow.entries()) {
+              worksheet.getCell(`${column}${row}`).value = totalStock;
           }
       }
 
@@ -621,3 +630,4 @@ export default function DailyControlPage() {
     </div>
   );
 }
+
