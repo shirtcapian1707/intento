@@ -411,11 +411,6 @@ export default function DailyControlPage() {
         return bestMatch.score > 0.5 ? bestMatch.key : null;
       };
 
-      const kitDePartoItems = ['Pinza de Maguil (estéril)', 'Pinza Rochester (estéril)', 'Clip Umbilical', 'Batas desechables', 'Tijeras de material (estéril)', 'Pañal para bebe etapa 0', 'Pañal Adulto', 'Par de Guantes Quirurgicos', 'Gasas Esteril Pre-cortada', 'Perilla de Succión'];
-      const kitDeDerramesItems = ['Guantes de caucho', 'Gel solidificante de fluidos', 'Escobilla', 'Recogedor', 'Toallas de papel', 'Bolsas Rojas (Patógenos)', 'Precillas de Seguridad para sellar bolsas', 'monogafas para protección', 'Jeringa de 50 ml', 'Tapabocas'];
-      const kitAtaqueQuimicoItems = ['Lactatos de Ringer x 500 ml', 'Botellon de agua potable x 5 Litros', 'Frasco de Tirillas de reacción de PH', 'Guantes de Nitrilo para manejo de quimicos (Par)', 'Clorhexidina por 120 ml', 'Gorros quirurjicos', 'Batas', 'Papel Craft pliego', 'Toallas de papel', 'Rotulos de Marcación', 'Sobre de papel oficio', 'Sobre de papel carta', 'Bolsa ziploc varios tamaños', 'Caiman para recoger cabello', 'Tijera de papel', 'Monogafas de protección', 'Marcador negro permanente', 'Bolsas Negra'];
-
-
       for (let day = 1; day <= 31; day++) {
           const dailyEntry = monthlyData.dailyEntries?.[day];
           const column = columns[day - 1];
@@ -429,34 +424,17 @@ export default function DailyControlPage() {
               const originalName = idToOriginalNameMap.get(itemId);
               if (!originalName) continue;
 
-              const normalizedItemName = originalName.toLowerCase();
-              let itemsToProcess: { name: string, quantity: number }[] = [];
-
-              // Handle kits by breaking them down into individual items
-              if (normalizedItemName.includes('kit de parto')) {
-                kitDePartoItems.forEach(kitItem => itemsToProcess.push({ name: kitItem, quantity: stock }));
-              } else if (normalizedItemName.includes('kit de derrames')) {
-                kitDeDerramesItems.forEach(kitItem => itemsToProcess.push({ name: kitItem, quantity: stock }));
-              } else if (normalizedItemName.includes('kit de ataque') && normalizedItemName.includes('quimico')) {
-                kitAtaqueQuimicoItems.forEach(kitItem => itemsToProcess.push({ name: kitItem, quantity: stock }));
-              } else {
-                itemsToProcess.push({ name: originalName, quantity: stock });
-              }
-
-              // Map each processed item to its Excel row and aggregate the stock
-              for (const itemToProcess of itemsToProcess) {
-                  const matchedTemplateName = normalizeAndMatch(itemToProcess.name);
-                  if (matchedTemplateName) {
-                      const row = itemMapping[matchedTemplateName];
-                      if (row) {
-                          stockByExcelRow.set(row, (stockByExcelRow.get(row) || 0) + itemToProcess.quantity);
-                      }
+              const matchedTemplateName = normalizeAndMatch(originalName);
+              if (matchedTemplateName) {
+                  const row = itemMapping[matchedTemplateName];
+                  if (row) {
+                      // Sum up the stock for the same row, in case different items map to it.
+                      stockByExcelRow.set(row, (stockByExcelRow.get(row) || 0) + stock);
                   }
               }
           }
 
           // Write the aggregated values to the worksheet for the current day.
-          // This will write the total stock for each row that had items, including if the total is 0.
           for (const [row, totalStock] of stockByExcelRow.entries()) {
               worksheet.getCell(`${column}${row}`).value = totalStock;
           }
@@ -630,4 +608,3 @@ export default function DailyControlPage() {
     </div>
   );
 }
-

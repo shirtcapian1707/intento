@@ -178,19 +178,53 @@ export const tabDailyControlList: MasterControlCategory[] = [
   {
       name: 'KIT DE DERRAMES PARA FLUIDOS CORPORALES',
       items: [
-        { name: 'Kit de Derrames', isMatch: createMatcher(['kit', 'derrames']) },
+        { name: 'Guantes de caucho', isMatch: createMatcher(['guantes', 'caucho']) },
+        { name: 'Gel solidificante de fluidos', isMatch: createMatcher(['gel', 'solidificante']) },
+        { name: 'Escobilla', isMatch: createMatcher(['escobilla']) },
+        { name: 'Recogedor', isMatch: createMatcher(['recogedor']) },
+        { name: 'Toallas de papel', isMatch: createMatcher(['toallas', 'papel']) },
+        { name: 'Bolsas Rojas (Patógenos)', isMatch: createMatcher(['bolsas', 'rojas']) },
+        { name: 'Precillas de Seguridad para sellar bolsas', isMatch: createMatcher(['precillas']) },
+        { name: 'monogafas para protección', isMatch: createMatcher(['monogafas', 'proteccion']) },
+        { name: 'Jeringa de 50 ml', isMatch: createMatcher(['jeringa', '50', 'ml']) },
+        { name: 'Tapabocas', isMatch: createMatcher(['tapabocas', 'manejo']) },
       ]
   },
   {
       name: 'KIT DE ATAQUE POR AGENTES QUIMICOS',
       items: [
-        { name: 'Kit de Ataque Químico', isMatch: createMatcher(['kit', 'ataque', 'quimicos']) },
+        { name: 'Lactatos de Ringer x 500 ml', isMatch: createMatcher(['lactato', 'ringer']) },
+        { name: 'Botellon de agua potable x 5 Litros', isMatch: createMatcher(['botellon', 'agua']) },
+        { name: 'Frasco de Tirillas de reacción de PH', isMatch: createMatcher(['tirillas', 'reaccion', 'ph']) },
+        { name: 'Guantes de Nitrilo para manejo de quimicos (Par)', isMatch: createMatcher(['guantes', 'nitrilo']) },
+        { name: 'Clorhexidina por 120 ml', isMatch: createMatcher(['clorhexidina']) },
+        { name: 'Gorros quirurjicos', isMatch: createMatcher(['gorros', 'quirurgicos']) },
+        { name: 'Batas', isMatch: createMatcher(['batas']) },
+        { name: 'Papel Craft pliego', isMatch: createMatcher(['papel', 'craft']) },
+        { name: 'Rotulos de Marcación', isMatch: createMatcher(['rotulos', 'marcacion']) },
+        { name: 'Sobre de papel oficio', isMatch: createMatcher(['sobre', 'oficio']) },
+        { name: 'Sobre de papel carta', isMatch: createMatcher(['sobre', 'carta']) },
+        { name: 'Bolsa ziploc varios tamaños', isMatch: createMatcher(['bolsa', 'ziploc']) },
+        { name: 'Caiman para recoger cabello', isMatch: createMatcher(['caiman', 'cabello']) },
+        { name: 'Tijera de papel', isMatch: createMatcher(['tijera', 'papel']) },
+        { name: 'Monogafas de protección', isMatch: createMatcher(['monogafas', 'proteccion']) },
+        { name: 'Marcador negro permanente', isMatch: createMatcher(['marcador', 'permanente']) },
+        { name: 'Bolsas Negra', isMatch: createMatcher(['bolsas', 'negras']) },
       ]
   },
   {
       name: 'KIT ATENCIÓN DE PARTOS',
       items: [
-        { name: 'Kit de Parto', isMatch: createMatcher(['kit', 'parto']) },
+        { name: 'Pinza de Maguil (estéril)', isMatch: createMatcher(['pinza', 'maguil']) },
+        { name: 'Pinza Rochester (estéril)', isMatch: createMatcher(['pinza', 'rochester']) },
+        { name: 'Clip Umbilical', isMatch: createMatcher(['clip', 'umbilical']) },
+        { name: 'Batas desechables', isMatch: createMatcher(['batas', 'desechables']) },
+        { name: 'Tijeras de material (estéril)', isMatch: createMatcher(['tijeras', 'material']) },
+        { name: 'Pañal para bebe etapa 0', isMatch: createMatcher(['pañal', 'bebe']) },
+        { name: 'Pañal Adulto', isMatch: createMatcher(['pañal', 'adulto']) },
+        { name: 'Par de Guantes Quirurgicos', isMatch: createMatcher(['guantes', 'quirurgicos']) },
+        { name: 'Gasas Esteril Pre-cortada', isMatch: createMatcher(['gasas', 'esteril']) },
+        { name: 'Perilla de Succión', isMatch: createMatcher(['perilla', 'succion']) },
       ]
   }
 ];
