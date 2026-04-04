@@ -176,7 +176,7 @@ export function InvimaItemDialog({ isOpen, onOpenChange, masterItem, variantToEd
   const renderForm = () => {
     const props = { formData, handleInputChange, handleValueChange };
     switch (masterItem?.category) {
-      case 'Dispositivos Medicos': return <FormDispositivos {...props} />;
+      case 'Dispositivos Médicos': return <FormDispositivos {...props} />;
       case 'Medicamentos': return <FormMedicamentos {...props} />;
       case 'Varios': return <FormVarios {...props} />;
       case 'Reactivos': return <FormReactivos {...props} />;
