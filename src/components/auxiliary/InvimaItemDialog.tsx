@@ -97,8 +97,8 @@ export function InvimaItemDialog({ isOpen, onOpenChange, masterItem, variantToEd
     if (isOpen && masterItem) {
       if (isEditing && variantToEdit) {
         setFormData(variantToEdit);
-      } else {
-        const newId = doc(collection(firestore!, 'supply_items')).id;
+      } else if (firestore) { // Ensure firestore is available
+        const newId = doc(collection(firestore, 'supply_items')).id;
         setFormData({
           id: newId,
           name: masterItem.name,
@@ -107,11 +107,12 @@ export function InvimaItemDialog({ isOpen, onOpenChange, masterItem, variantToEd
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
           lotes: [{
-            id: doc(collection(firestore!, 'inventory_lots')).id,
+            id: doc(collection(firestore, 'inventory_lots')).id,
             supplyItemId: newId,
             lotNumber: '',
             expirationDate: '',
             currentQuantity: 0,
+            initialQuantity: 0, // Also initialize this
             placa: userProfile?.placa,
             status: 'In Stock'
           }],
@@ -134,10 +135,16 @@ export function InvimaItemDialog({ isOpen, onOpenChange, masterItem, variantToEd
   const handleLotChange = (lotIndex: number, e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value, type } = e.target;
     const newLotes = [...(formData.lotes || [])];
-    newLotes[lotIndex] = {
-      ...newLotes[lotIndex],
-      [name]: type === 'number' ? Number(value) : value
+    const newLotData = {
+        ...newLotes[lotIndex],
+        [name]: type === 'number' ? Number(value) : value
     };
+
+    if (name === 'currentQuantity' && !isEditing) {
+        newLotData.initialQuantity = Number(value);
+    }
+    
+    newLotes[lotIndex] = newLotData;
     setFormData(prev => ({ ...prev, lotes: newLotes as InventoryLot[] }));
   };
 

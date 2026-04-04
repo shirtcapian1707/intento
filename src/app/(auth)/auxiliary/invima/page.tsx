@@ -17,7 +17,7 @@ import { Badge } from '@/components/ui/badge';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { getVencimientoInfo } from '@/lib/status-helper';
-import { tabInvimaList, tamInvimaList, InvimaMasterItem } from '@/lib/invima-master-list';
+import { tabInvimaList, tamInvimaList, InvimaMasterItem, InvimaTab } from '@/lib/invima-master-list';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 const getFieldsForCategory = (categoryName?: string): ('common' | 'dispositivo' | 'medicamento' | 'reactivo' | 'vario')[] => {
@@ -29,7 +29,7 @@ const getFieldsForCategory = (categoryName?: string): ('common' | 'dispositivo' 
     return ['common', 'vario'];
 };
 
-const normalizeCategory = (name?: string) => {
+const normalizeString = (name?: string) => {
   if (!name) return '';
   return name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s/g, '');
 }
@@ -69,7 +69,7 @@ export default function InvimaPage() {
   const { data: inventoryLots, isLoading: isLoadingLots } = useCollection<InventoryLot>(lotsQuery);
 
   const isLoading = isLoadingItems || isLoadingLots || isLoadingCategories;
-  const masterList = assignedVehicle.type === 'TAM' ? tamInvimaList : tabInvimaList;
+  const masterList: InvimaTab[] = assignedVehicle.type === 'TAM' ? tamInvimaList : tabInvimaList;
 
   const categoryMap = useMemo(() => {
     if (!categories) return new Map<string, string>();
@@ -78,11 +78,16 @@ export default function InvimaPage() {
 
   const enrichedSupplyItems = useMemo(() => {
       if (!supplyItems) return [];
-      return supplyItems.map(item => ({
+      return supplyItems.map(item => {
+        const lots = (inventoryLots || []).filter(l => l.supplyItemId === item.id);
+        const enrichedItem: SupplyVariant = {
           ...item,
-          categoryName: item.categoryName || categoryMap.get(item.supplyCategoryId) || 'Varios'
-      }));
-  }, [supplyItems, categoryMap]);
+          categoryName: item.categoryName || categoryMap.get(item.supplyCategoryId) || 'Varios',
+          lotes: lots
+        };
+        return enrichedItem;
+      });
+  }, [supplyItems, inventoryLots, categoryMap]);
 
   const handleAddVariantClick = (masterItem: InvimaMasterItem) => {
     setMasterItemContext(masterItem);
@@ -100,10 +105,9 @@ export default function InvimaPage() {
     if (!firestore || !userProfile?.placa || !masterItemContext || !categories) return;
 
     const categoryNameToFind = masterItemContext.category;
-    const categoryEntry = categories.find(c => normalizeCategory(c.name) === normalizeCategory(categoryNameToFind));
+    const categoryEntry = categories.find(c => normalizeString(c.name) === normalizeString(categoryNameToFind));
     
-    // Find a fallback category if the main one isn't found
-    const fallbackCategory = categories.find(c => c.id === 'varios') || categories[0];
+    const fallbackCategory = categories.find(c => c.name.toLowerCase() === 'varios') || categories[0];
     const supplyCategoryId = categoryEntry ? categoryEntry.id : fallbackCategory.id;
 
     const { lotes, ...supplyItemDataFromForm } = variantData;
@@ -119,17 +123,14 @@ export default function InvimaPage() {
     const supplyItemRef = doc(firestore, 'supply_items', dataToSave.id);
 
     try {
-      // Save the SupplyItem (the variant)
       await setDoc(supplyItemRef, dataToSave, { merge: true });
 
-      // Save the lotes
       const lotPromises = lotes.map(lot => {
         const lotRef = doc(firestore, 'inventory_lots', lot.id);
-        return setDoc(lotRef, { ...lot, supplyItemId: dataToSave.id }, { merge: true });
+        return setDoc(lotRef, { ...lot, supplyItemId: dataToSave.id, placa: userProfile.placa }, { merge: true });
       });
       await Promise.all(lotPromises);
       
-      // Delete lotes that were removed in the UI
       const originalLotes = editingVariant?.lotes || [];
       const lotsToDelete = originalLotes.filter(originalLot => !lotes.some(l => l.id === originalLot.id));
       const deletePromises = lotsToDelete.map(lot => deleteDoc(doc(firestore, 'inventory_lots', lot.id)));
@@ -181,7 +182,7 @@ export default function InvimaPage() {
     if (!templateFileName) return;
 
     const itemsToExport = enrichedSupplyItems.filter(item => {
-        return normalizeCategory(item.categoryName) === normalizeCategory(categoryNameForFilter);
+        return normalizeString(item.categoryName) === normalizeString(categoryNameForFilter);
     });
 
     if (itemsToExport.length === 0) {
@@ -211,74 +212,67 @@ export default function InvimaPage() {
       worksheet.getCell('S10').value = userProfile?.docNumber || '';
 
       let rowIndex = 0;
-      const parseDate = (dateStr: string) => {
+      const parseDate = (dateStr?: string) => {
         if (!dateStr || dateStr === 'N/A') return null;
         const date = new Date(dateStr + 'T00:00:00');
         return isNaN(date.getTime()) ? null : date;
       };
 
       for (const item of itemsToExport) {
-        const lotsForItem = inventoryLots.filter(l => l.supplyItemId === item.id);
+        const lotsForItem = item.lotes;
         if (lotsForItem.length === 0) {
-           lotsForItem.push({} as InventoryLot);
+           lotsForItem.push({} as InventoryLot); // Add a blank lot to render the item row
         }
-
-        if (activeTab === 'dispositivos') {
-          for(const lote of lotsForItem) {
-            const row = 14 + rowIndex;
-            worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro || '');
-            worksheet.getCell(`C${row}`).value = item.name;
-            worksheet.getCell(`F${row}`).value = item.marca;
-            worksheet.getCell(`I${row}`).value = item.serie;
-            worksheet.getCell(`L${row}`).value = item.presentacionComercial;
-            worksheet.getCell(`O${row}`).value = item.registroInvima;
-            worksheet.getCell(`Q${row}`).value = item.claseRiesgo;
-            worksheet.getCell(`R${row}`).value = item.vidaUtil;
-            worksheet.getCell(`S${row}`).value = lote.lotNumber || '';
-            worksheet.getCell(`U${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
-            worksheet.getCell(`V${row}`).value = parseDate(lote.expirationDate);
-            rowIndex++;
+        
+        for(const lote of lotsForItem) {
+          const row = 14 + rowIndex;
+          
+          if (activeTab === 'dispositivos') {
+              worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro);
+              worksheet.getCell(`C${row}`).value = item.name;
+              worksheet.getCell(`F${row}`).value = item.marca;
+              worksheet.getCell(`I${row}`).value = item.serie;
+              worksheet.getCell(`L${row}`).value = item.presentacionComercial;
+              worksheet.getCell(`O${row}`).value = item.registroInvima;
+              worksheet.getCell(`Q${row}`).value = item.claseRiesgo;
+              worksheet.getCell(`R${row}`).value = item.vidaUtil;
+              worksheet.getCell(`S${row}`).value = lote.lotNumber || '';
+              worksheet.getCell(`U${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
+              worksheet.getCell(`V${row}`).value = parseDate(lote.expirationDate);
+          } else if (activeTab === 'medicamentos') {
+              worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro);
+              worksheet.getCell(`B${row}`).value = item.name;
+              worksheet.getCell(`C${row}`).value = item.principioActivo;
+              worksheet.getCell(`D${row}`).value = item.formaFarmaceutica;
+              worksheet.getCell(`E${row}`).value = item.concentracion;
+              worksheet.getCell(`F${row}`).value = item.presentacionComercial;
+              worksheet.getCell(`G${row}`).value = item.registroInvima;
+              worksheet.getCell(`H${row}`).value = lote.lotNumber || '';
+              worksheet.getCell(`I${row}`).value = parseDate(lote.expirationDate);
+              worksheet.getCell(`J${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
+          } else if (activeTab === 'varios') {
+              worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro);
+              worksheet.getCell(`B${row}`).value = item.name;
+              worksheet.getCell(`C${row}`).value = item.presentacionComercial;
+              worksheet.getCell(`D${row}`).value = item.serie;
+              worksheet.getCell(`E${row}`).value = item.registroInvima;
+              worksheet.getCell(`F${row}`).value = item.claseRiesgo;
+              worksheet.getCell(`G${row}`).value = lote.lotNumber || '';
+              worksheet.getCell(`H${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
+              worksheet.getCell(`I${row}`).value = parseDate(lote.expirationDate);
+          } else if (activeTab === 'reactivos') {
+              worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro);
+              worksheet.getCell(`B${row}`).value = item.name;
+              worksheet.getCell(`C${row}`).value = item.marca;
+              worksheet.getCell(`D${row}`).value = item.presentacionComercial;
+              worksheet.getCell(`E${row}`).value = item.registroInvima;
+              worksheet.getCell(`F${row}`).value = item.claseRiesgo;
+              worksheet.getCell(`G${row}`).value = item.vidaUtil;
+              worksheet.getCell(`H${row}`).value = lote.lotNumber || '';
+              worksheet.getCell(`I${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
+              worksheet.getCell(`J${row}`).value = parseDate(lote.expirationDate);
           }
-        } else {
-          for(const lote of lotsForItem) {
-            if (activeTab === 'medicamentos') {
-                const row = 14 + rowIndex;
-                worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro || '');
-                worksheet.getCell(`B${row}`).value = item.name;
-                worksheet.getCell(`C${row}`).value = item.principioActivo;
-                worksheet.getCell(`D${row}`).value = item.formaFarmaceutica;
-                worksheet.getCell(`E${row}`).value = item.concentracion;
-                worksheet.getCell(`F${row}`).value = item.presentacionComercial;
-                worksheet.getCell(`G${row}`).value = item.registroInvima;
-                worksheet.getCell(`H${row}`).value = lote.lotNumber || '';
-                worksheet.getCell(`I${row}`).value = parseDate(lote.expirationDate);
-                worksheet.getCell(`J${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
-            } else if (activeTab === 'varios') {
-                const row = 14 + rowIndex;
-                worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro || '');
-                worksheet.getCell(`B${row}`).value = item.name;
-                worksheet.getCell(`C${row}`).value = item.presentacionComercial;
-                worksheet.getCell(`D${row}`).value = item.serie;
-                worksheet.getCell(`E${row}`).value = item.registroInvima;
-                worksheet.getCell(`F${row}`).value = item.claseRiesgo;
-                worksheet.getCell(`G${row}`).value = lote.lotNumber || '';
-                worksheet.getCell(`H${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
-                worksheet.getCell(`I${row}`).value = parseDate(lote.expirationDate);
-            } else if (activeTab === 'reactivos') {
-                const row = 14 + rowIndex;
-                worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro || '');
-                worksheet.getCell(`B${row}`).value = item.name;
-                worksheet.getCell(`C${row}`).value = item.marca;
-                worksheet.getCell(`D${row}`).value = item.presentacionComercial;
-                worksheet.getCell(`E${row}`).value = item.registroInvima;
-                worksheet.getCell(`F${row}`).value = item.claseRiesgo;
-                worksheet.getCell(`G${row}`).value = item.vidaUtil;
-                worksheet.getCell(`H${row}`).value = lote.lotNumber || '';
-                worksheet.getCell(`I${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
-                worksheet.getCell(`J${row}`).value = parseDate(lote.expirationDate);
-            }
-            rowIndex++;
-          }
+          rowIndex++;
         }
       }
 
@@ -310,32 +304,34 @@ export default function InvimaPage() {
     const currentTab = masterList.find(tab => tab.id === activeTab);
     if (!currentTab) return <p>Categoría no encontrada.</p>;
     
-    const dbItemsForCategory = enrichedSupplyItems?.filter(item => {
-        return normalizeCategory(item.categoryName) === normalizeCategory(currentTab.label);
-    }) || [];
+    const dbItemsForCategory = enrichedSupplyItems.filter(item => {
+      return normalizeString(item.categoryName) === normalizeString(currentTab.label);
+    });
 
-    const masterItemNames = new Set(currentTab.subcategories.flatMap(sub => sub.items.map(item => item.name.toLowerCase())));
-    const otherItems = dbItemsForCategory.filter(item => !masterItemNames.has(item.name.toLowerCase()));
+    const masterItemNames = new Set(currentTab.subcategories.flatMap(sub => sub.items.map(item => normalizeString(item.name))));
+    
+    const otherItemsFromDB = dbItemsForCategory.filter(item => !masterItemNames.has(normalizeString(item.name)));
 
-    const subcategoriesToRender = [...currentTab.subcategories];
-    if (otherItems.length > 0) {
-        subcategoriesToRender.push({
-            name: "Otros Insumos Registrados",
-            items: otherItems.map(item => ({
-                name: item.name,
-                category: item.categoryName as any,
-                fields: getFieldsForCategory(item.categoryName)
-            }))
-        });
-    }
+    const otherItemsByName = otherItemsFromDB.reduce((acc, item) => {
+        const name = item.name;
+        if (!acc[name]) {
+            acc[name] = { master: { name: name, category: item.categoryName as any, fields: getFieldsForCategory(item.categoryName)}, variants: [] };
+        }
+        acc[name].variants.push(item);
+        return acc;
+    }, {} as Record<string, {master: InvimaMasterItem, variants: SupplyVariant[]}>);
+
+    let subcategoriesToRender = [...currentTab.subcategories];
 
     const filteredSubcategories = subcategoriesToRender.map(sub => ({
       ...sub,
       items: sub.items.filter(item => item.name.toLowerCase().includes(searchTerm.toLowerCase()))
     })).filter(sub => sub.items.length > 0);
 
+    const otherItemsFiltered = Object.values(otherItemsByName).filter(group => group.master.name.toLowerCase().includes(searchTerm.toLowerCase()));
+
     return (
-      <Accordion type="multiple" defaultValue={filteredSubcategories.map(sub => sub.name)} className="w-full space-y-4">
+      <Accordion type="multiple" defaultValue={[...filteredSubcategories.map(sub => sub.name), 'otros-insumos-registrados']} className="w-full space-y-4">
         {filteredSubcategories.map((subcategory) => (
           <AccordionItem value={subcategory.name} key={subcategory.name} className="border-b-0">
             <AccordionTrigger className="text-lg font-headline px-4 py-3 bg-muted/50 rounded-md hover:no-underline">
@@ -343,10 +339,7 @@ export default function InvimaPage() {
             </AccordionTrigger>
             <AccordionContent className="pt-4 space-y-4">
               {subcategory.items.map((masterItem) => {
-                const variants = (enrichedSupplyItems || [])
-                  .filter(v => v.name.toLowerCase() === masterItem.name.toLowerCase())
-                  .map(v => ({ ...v, lotes: (inventoryLots || []).filter(l => l.supplyItemId === v.id) }));
-                
+                const variants = enrichedSupplyItems.filter(v => normalizeString(v.name) === normalizeString(masterItem.name));
                 return (
                   <Card key={masterItem.name} className="bg-card/50">
                     <CardHeader>
@@ -388,6 +381,53 @@ export default function InvimaPage() {
             </AccordionContent>
           </AccordionItem>
         ))}
+
+        {otherItemsFiltered.length > 0 && (
+            <AccordionItem value="otros-insumos-registrados" className="border-b-0">
+                <AccordionTrigger className="text-lg font-headline px-4 py-3 bg-amber-100 dark:bg-amber-900/50 rounded-md hover:no-underline text-amber-800 dark:text-amber-200">
+                    Otros Insumos Registrados
+                </AccordionTrigger>
+                <AccordionContent className="pt-4 space-y-4">
+                    {otherItemsFiltered.map(({ master, variants }) => (
+                         <Card key={master.name} className="bg-card/50">
+                            <CardHeader>
+                                <div className="flex justify-between items-center">
+                                    <CardTitle>{master.name}</CardTitle>
+                                    <Button size="sm" onClick={() => handleAddVariantClick(master)}>
+                                        <PlusCircle className="mr-2 h-4 w-4" /> Añadir Variante
+                                    </Button>
+                                </div>
+                            </CardHeader>
+                            <CardContent className="space-y-3">
+                                {variants.map((variant) => {
+                                    const totalStock = variant.lotes.reduce((sum, l) => sum + l.currentQuantity, 0);
+                                    const { variant: badgeVariant, label } = getVencimientoInfo(variant.lotes);
+                                    return (
+                                        <div key={variant.id} className="border rounded-lg p-3 flex justify-between items-center">
+                                            <div>
+                                                <p className="font-semibold">{variant.marca || 'Marca sin especificar'}</p>
+                                                <p className="text-sm text-muted-foreground">
+                                                Registro INVIMA: {variant.registroInvima || 'N/A'} | Lotes: {variant.lotes.length}
+                                                </p>
+                                            </div>
+                                            <div className="flex items-center gap-4">
+                                                <div className="text-right">
+                                                    <p className="font-bold text-lg">{totalStock}</p>
+                                                    <Badge variant={badgeVariant}>{label}</Badge>
+                                                </div>
+                                                <Button variant="outline" size="sm" onClick={() => handleEditVariantClick(variant, master)}>
+                                                    Gestionar
+                                                </Button>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </CardContent>
+                        </Card>
+                    ))}
+                </AccordionContent>
+            </AccordionItem>
+        )}
       </Accordion>
     );
   }
