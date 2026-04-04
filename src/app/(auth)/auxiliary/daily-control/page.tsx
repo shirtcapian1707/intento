@@ -13,7 +13,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { useFirebase, useCollection, useMemoFirebase } from "@/firebase";
 import { collection, doc, updateDoc, setDoc, serverTimestamp, query, where, getDocs, limit, deleteDoc, getDoc } from 'firebase/firestore';
-import type { SupplyItem, InventoryLot, CombinedInventoryItem, MonthlyInventorySnapshot, SupplyRequest, SupplyRequestItem } from '@/lib/types';
+import type { SupplyItem, InventoryLot, CombinedInventoryItem, MonthlyInventorySnapshot, SupplyRequest, SupplyRequestItem, UserProfile } from '@/lib/types';
 import { tabItemRowMapping, tamItemRowMapping } from '@/lib/daily-inventory-mapping';
 import { FirestorePermissionError, errorEmitter } from '@/firebase/errors';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -31,6 +31,8 @@ export default function DailyControlPage() {
   const [isSnapshotSaving, setIsSnapshotSaving] = useState(false);
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [isSnapshotSavedForDay, setIsSnapshotSavedForDay] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+
 
   const { firestore } = useFirebase();
   const { userProfile } = useAuth();
@@ -307,6 +309,7 @@ export default function DailyControlPage() {
       toast({ variant: "destructive", title: "Error de Exportación", description: "No se pudieron cargar los datos del usuario o del vehículo." });
       return;
     }
+    setIsExporting(true);
 
     const isTam = assignedVehicle.type === 'TAM';
     const templateName = isTam ? 'inventario_diario_medicalizada.xlsx' : 'inventario_diario_basico.xlsx';
@@ -337,20 +340,22 @@ export default function DailyControlPage() {
       const monthName = format(selectedDate, 'MMMM', { locale: es }).toUpperCase();
       const year = selectedDate.getFullYear();
 
+      const headerUser = monthlyData.auxiliaryId ? (await getDoc(doc(firestore, 'users', monthlyData.auxiliaryId))).data() as UserProfile || userProfile : userProfile;
+
       if (isTam) {
-        worksheet.getCell('D4').value = `${userProfile.firstName} ${userProfile.lastName}`;
+        worksheet.getCell('D4').value = `${headerUser.firstName} ${headerUser.lastName}`;
         worksheet.getCell('Z4').value = monthName;
         worksheet.getCell('AE4').value = year;
-        worksheet.getCell('D5').value = userProfile.codSds;
+        worksheet.getCell('D5').value = headerUser.codSds;
         worksheet.getCell('T5').value = assignedVehicle.id;
-        worksheet.getCell('AG5').value = userProfile.codInt;
+        worksheet.getCell('AG5').value = headerUser.codInt;
       } else {
-        worksheet.getCell('C5').value = `${userProfile.firstName} ${userProfile.lastName}`;
+        worksheet.getCell('C5').value = `${headerUser.firstName} ${headerUser.lastName}`;
         worksheet.getCell('Y5').value = monthName;
         worksheet.getCell('AD5').value = year;
-        worksheet.getCell('C6').value = userProfile.codSds;
+        worksheet.getCell('C6').value = headerUser.codSds;
         worksheet.getCell('S6').value = assignedVehicle.id;
-        worksheet.getCell('AF6').value = userProfile.codInt;
+        worksheet.getCell('AF6').value = headerUser.codInt;
       }
 
       const tabColumns = ['D','E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z','AA','AB','AC','AD','AE','AF','AG','AH'];
@@ -382,19 +387,40 @@ export default function DailyControlPage() {
         return bestMatch.score > 0.5 ? bestMatch.key : null;
       };
 
+      const kitDePartoItems = ['Pinza de Maguil (estéril)', 'Pinza Rochester (estéril)', 'Clip Umbilical', 'Batas desechables', 'Tijeras de material (estéril)', 'Pañal para bebe etapa 0', 'Pañal Adulto', 'Par de Guantes Quirurgicos', 'Gasas Esteril Pre-cortada', 'Perilla de Succión'];
+      const kitDeDerramesItems = ['Guantes de caucho', 'Gel solidificante de fluidos', 'Escobilla', 'Recogedor', 'Toallas de papel', 'Bolsas Rojas (Patógenos)', 'Precillas de Seguridad para sellar bolsas', 'monogafas para protección', 'Jeringa de 50 ml', 'Tapabocas'];
+      const kitAtaqueQuimicoItems = ['Lactatos de Ringer x 500 ml', 'Botellon de agua potable x 5 Litros', 'Frasco de Tirillas de reacción de PH', 'Guantes de Nitrilo para manejo de quimicos (Par)', 'Clorhexidina por 120 ml', 'Gorros quirurjicos', 'Batas', 'Papel Craft pliego', 'Toallas de papel', 'Rotulos de Marcación', 'Sobre de papel oficio', 'Sobre de papel carta', 'Bolsa ziploc varios tamaños', 'Caiman para recoger cabello', 'Tijera de papel', 'Monogafas de protección', 'Marcador negro permanente', 'Bolsas Negra'];
+
 
       for (let day = 1; day <= 31; day++) {
           const dailyEntry = monthlyData.dailyEntries?.[day];
           const column = columns[day - 1];
           if (!column || !dailyEntry || !dailyEntry.items) continue;
 
-          for (const [itemName, stock] of Object.entries(dailyEntry.items)) {
+          for (let [itemName, stock] of Object.entries(dailyEntry.items)) {
               if (stock <= 0) continue;
-              const matchedTemplateName = normalizeAndMatch(itemName);
-              if (matchedTemplateName) {
-                  const row = itemMapping[matchedTemplateName];
-                  if (row) {
-                      worksheet.getCell(`${column}${row}`).value = (worksheet.getCell(`${column}${row}`).value as number || 0) + stock;
+
+              const normalizedItemName = itemName.toLowerCase();
+              let itemsToProcess: {name: string, quantity: number}[] = [];
+
+              if (normalizedItemName.includes('kit de parto')) {
+                kitDePartoItems.forEach(kitItem => itemsToProcess.push({ name: kitItem, quantity: stock }));
+              } else if (normalizedItemName.includes('kit de derrames')) {
+                kitDeDerramesItems.forEach(kitItem => itemsToProcess.push({ name: kitItem, quantity: stock }));
+              } else if (normalizedItemName.includes('kit de ataque') && normalizedItemName.includes('quimico')) {
+                kitAtaqueQuimicoItems.forEach(kitItem => itemsToProcess.push({ name: kitItem, quantity: stock }));
+              } else {
+                itemsToProcess.push({ name: itemName, quantity: stock });
+              }
+
+              for (const itemToProcess of itemsToProcess) {
+                  const matchedTemplateName = normalizeAndMatch(itemToProcess.name);
+                  if (matchedTemplateName) {
+                      const row = itemMapping[matchedTemplateName];
+                      if (row) {
+                          const cell = worksheet.getCell(`${column}${row}`);
+                          cell.value = (cell.value as number || 0) + itemToProcess.quantity;
+                      }
                   }
               }
           }
@@ -416,6 +442,8 @@ export default function DailyControlPage() {
     } catch (error) {
         console.error("Error exporting daily inventory:", error);
         toast({ variant: "destructive", title: "Error de Exportación", description: "No se pudo generar el archivo Excel. " + (error instanceof Error ? error.message : '') });
+    } finally {
+        setIsExporting(false);
     }
   };
 
@@ -469,8 +497,8 @@ export default function DailyControlPage() {
                     />
                 </PopoverContent>
             </Popover>
-            <Button variant="outline" onClick={handleExportDailyInventory}>
-              <Download className="mr-2 h-4 w-4" />
+            <Button variant="outline" onClick={handleExportDailyInventory} disabled={isExporting}>
+              {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
               Exportar Inventario Diario
             </Button>
         </div>
