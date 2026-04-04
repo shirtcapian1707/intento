@@ -547,16 +547,16 @@ export function ReportDialog({ isOpen, onOpenChange, vehicles }: ReportDialogPro
                     for (const item of itemsToExport) {
                         const lots = item.lotes.length > 0 ? item.lotes : [{} as InventoryLot];
                         for(const lote of lots) {
-                            const row = 13 + rowIndex;
+                            const row = 13 + rowIndex * 2;
                             worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro);
-                            worksheet.getCell(`B${row}`).value = item.name;
-                            worksheet.getCell(`C${row}`).value = item.presentacionComercial;
-                            worksheet.getCell(`D${row}`).value = item.serie;
-                            worksheet.getCell(`E${row}`).value = item.registroInvima;
-                            worksheet.getCell(`F${row}`).value = item.claseRiesgo;
-                            worksheet.getCell(`G${row}`).value = lote.lotNumber || '';
-                            worksheet.getCell(`H${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
-                            worksheet.getCell(`I${row}`).value = parseDate(lote.expirationDate);
+                            worksheet.getCell(`C${row}`).value = item.name;
+                            worksheet.getCell(`I${row}`).value = item.presentacionComercial;
+                            worksheet.getCell(`L${row}`).value = item.serie;
+                            worksheet.getCell(`O${row}`).value = item.registroInvima;
+                            worksheet.getCell(`Q${row}`).value = item.claseRiesgo;
+                            worksheet.getCell(`S${row}`).value = lote.lotNumber || '';
+                            worksheet.getCell(`U${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
+                            worksheet.getCell(`V${row}`).value = parseDate(lote.expirationDate);
                             rowIndex++;
                         }
                     }
@@ -572,7 +572,7 @@ export function ReportDialog({ isOpen, onOpenChange, vehicles }: ReportDialogPro
                     for (const item of itemsToExport) {
                         const lots = item.lotes.length > 0 ? item.lotes : [{} as InventoryLot];
                         for(const lote of lots) {
-                            const row = 13 + rowIndex;
+                            const row = 13 + rowIndex * 2;
                             worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro);
                             worksheet.getCell(`B${row}`).value = item.name;
                             worksheet.getCell(`C${row}`).value = item.marca;

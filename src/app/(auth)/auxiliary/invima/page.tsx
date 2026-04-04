@@ -262,12 +262,11 @@ export default function InvimaPage() {
 
       if (!worksheet) throw new Error("Hoja de cálculo no encontrada en la plantilla.");
       
-      // New Header Mapping
       worksheet.getCell('B7').value = format(now, 'MMMM', { locale: es }).toUpperCase();
       worksheet.getCell('E7').value = now.getFullYear();
-      worksheet.getCell('H7').value = assignedVehicle.id; // MOVIL
+      worksheet.getCell('H7').value = assignedVehicle.id;
       worksheet.getCell('K7').value = userProfile?.codSds || '';
-      worksheet.getCell('N7').value = assignedVehicle.id; // PLACAS
+      worksheet.getCell('N7').value = assignedVehicle.id;
       worksheet.getCell('Q7').value = userProfile ? `${userProfile.firstName} ${userProfile.lastName}` : '';
       worksheet.getCell('U7').value = userProfile?.docNumber || '';
 
@@ -281,7 +280,7 @@ export default function InvimaPage() {
       for (const item of itemsToExport) {
         const lotsForItem = [...(item.lotes || [])];
         if (lotsForItem.length === 0) {
-           lotsForItem.push({} as InventoryLot); // Add a blank lot to render the item row
+           lotsForItem.push({} as InventoryLot);
         }
         
         for(const lote of lotsForItem) {
@@ -299,30 +298,31 @@ export default function InvimaPage() {
               worksheet.getCell(`U${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
               worksheet.getCell(`V${row}`).value = parseDate(lote.expirationDate);
           } else if (activeTab === 'medicamentos') {
-              const row = 13 + rowIndex;
+              const row = 13 + rowIndex * 2;
               worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro);
-              worksheet.getCell(`B${row}`).value = item.name;
-              worksheet.getCell(`C${row}`).value = item.principioActivo;
-              worksheet.getCell(`D${row}`).value = item.formaFarmaceutica;
-              worksheet.getCell(`E${row}`).value = item.concentracion;
-              worksheet.getCell(`F${row}`).value = item.presentacionComercial;
-              worksheet.getCell(`G${row}`).value = item.registroInvima;
-              worksheet.getCell(`H${row}`).value = lote.lotNumber || '';
-              worksheet.getCell(`I${row}`).value = parseDate(lote.expirationDate);
-              worksheet.getCell(`J${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
+              worksheet.getCell(`C${row}`).value = item.name;
+              worksheet.getCell(`F${row}`).value = item.principioActivo;
+              worksheet.getCell(`I${row}`).value = item.formaFarmaceutica;
+              worksheet.getCell(`L${row}`).value = item.concentracion;
+              worksheet.getCell(`O${row}`).value = lote.lotNumber || '';
+              worksheet.getCell(`Q${row}`).value = parseDate(lote.expirationDate);
+              worksheet.getCell(`S${row}`).value = item.unitOfMeasure;
+              worksheet.getCell(`T${row}`).value = item.presentacionComercial;
+              worksheet.getCell(`V${row}`).value = item.registroInvima;
+              worksheet.getCell(`X${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
           } else if (activeTab === 'varios') {
-              const row = 13 + rowIndex;
+              const row = 13 + rowIndex * 2;
               worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro);
-              worksheet.getCell(`B${row}`).value = item.name;
-              worksheet.getCell(`C${row}`).value = item.presentacionComercial;
-              worksheet.getCell(`D${row}`).value = item.serie;
-              worksheet.getCell(`E${row}`).value = item.registroInvima;
-              worksheet.getCell(`F${row}`).value = item.claseRiesgo;
-              worksheet.getCell(`G${row}`).value = lote.lotNumber || '';
-              worksheet.getCell(`H${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
-              worksheet.getCell(`I${row}`).value = parseDate(lote.expirationDate);
+              worksheet.getCell(`C${row}`).value = item.name;
+              worksheet.getCell(`I${row}`).value = item.presentacionComercial;
+              worksheet.getCell(`L${row}`).value = item.serie;
+              worksheet.getCell(`O${row}`).value = item.registroInvima;
+              worksheet.getCell(`Q${row}`).value = item.claseRiesgo;
+              worksheet.getCell(`S${row}`).value = lote.lotNumber || '';
+              worksheet.getCell(`U${row}`).value = lote.currentQuantity !== undefined ? Number(lote.currentQuantity) : null;
+              worksheet.getCell(`V${row}`).value = parseDate(lote.expirationDate);
           } else if (activeTab === 'reactivos') {
-              const row = 13 + rowIndex;
+              const row = 13 + rowIndex * 2;
               worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro);
               worksheet.getCell(`B${row}`).value = item.name;
               worksheet.getCell(`C${row}`).value = item.marca;
