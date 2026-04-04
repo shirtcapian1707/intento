@@ -132,7 +132,7 @@ export interface MonthlyInventorySnapshot {
   auxiliaryId: string;
   dailyEntries: {
     [day: number]: {
-      items: { [supplyItemName: string]: number }; // Changed from ID to name for easier export
+      items: { [supplyItemId: string]: number }; // Maps SupplyItem ID to stock quantity
       timestamp: Timestamp;
       auxiliaryId: string;
     }

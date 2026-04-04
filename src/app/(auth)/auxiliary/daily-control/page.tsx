@@ -78,7 +78,6 @@ export default function DailyControlPage() {
                 category: category.name,
                 lotes: allLotes,
                 // These fields might not be consistent across variants, so we take from the first or leave blank.
-                // The main purpose here is aggregation for display and shortage reporting.
                 supplyCategoryId: matchingDBItems[0]?.supplyCategoryId || '',
                 unitOfMeasure: matchingDBItems[0]?.unitOfMeasure || 'units',
                 position: matchingDBItems[0]?.position ?? Infinity,
@@ -132,7 +131,7 @@ export default function DailyControlPage() {
 
 
   const handleSaveSnapshot = async () => {
-    if (!firestore || !userProfile?.placa || !allItems) {
+    if (!firestore || !userProfile?.placa || !supplyItems || !inventoryLots) {
       toast({ variant: 'destructive', title: 'Error', description: 'Datos no disponibles para guardar.' });
       return;
     }
@@ -143,10 +142,13 @@ export default function DailyControlPage() {
     const docId = `${userProfile.placa}_${monthId}`;
     const docRef = doc(firestore, 'monthly_inventory_snapshots', docId);
 
-    // This creates the snapshot based on the aggregated items list
-    const stockSnapshot = Object.fromEntries(
-        allItems.map(item => [item.name, item.lotes.reduce((sum, l) => sum + l.currentQuantity, 0)])
-    );
+    // Corrected: Create a snapshot mapping supplyItem ID to its total stock
+    const stockSnapshot: { [supplyItemId: string]: number } = {};
+    supplyItems.forEach(item => {
+      const lotsForThisItem = inventoryLots.filter(l => l.supplyItemId === item.id);
+      const totalStock = lotsForThisItem.reduce((sum, l) => sum + l.currentQuantity, 0);
+      stockSnapshot[item.id] = totalStock;
+    });
 
     const dailyEntry = {
         items: stockSnapshot,
@@ -155,14 +157,28 @@ export default function DailyControlPage() {
     };
 
     try {
-        await setDoc(docRef, {
-            id: docId,
-            vehiclePlate: userProfile.placa,
-            monthId: monthId,
-            auxiliaryId: userProfile.id,
-            [`dailyEntries.${day}`]: dailyEntry,
-            updatedAt: serverTimestamp(),
-        }, { merge: true });
+        const docSnap = await getDoc(docRef);
+        if (docSnap.exists()) {
+            // Document exists, update it using dot notation for the nested map
+             await updateDoc(docRef, {
+                [`dailyEntries.${day}`]: dailyEntry,
+                auxiliaryId: userProfile.id, // also update the main auxiliaryId for the month
+                updatedAt: serverTimestamp(),
+            });
+        } else {
+            // Document does not exist, create it with the initial structure
+            await setDoc(docRef, {
+                id: docId,
+                vehiclePlate: userProfile.placa,
+                monthId: monthId,
+                auxiliaryId: userProfile.id,
+                dailyEntries: {
+                    [day]: dailyEntry
+                },
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+            });
+        }
 
         toast({ title: 'Control Guardado', description: `El inventario para el ${format(selectedDate, "PPP", { locale: es })} ha sido registrado.` });
         setIsSnapshotSavedForDay(true);
@@ -362,6 +378,14 @@ export default function DailyControlPage() {
       const tamColumns = ['E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z','AA','AB','AC','AD','AE','AF','AG','AH','AI'];
       const columns = isTam ? tamColumns : tabColumns;
 
+      const supplyItemsQuery = query(collection(firestore, 'supply_items'), where('placa', '==', userProfile.placa));
+      const supplyItemsSnap = await getDocs(supplyItemsQuery);
+      const idToOriginalNameMap = new Map<string, string>();
+      supplyItemsSnap.docs.forEach(doc => {
+          const item = doc.data() as SupplyItem;
+          idToOriginalNameMap.set(doc.id, item.name);
+      });
+
       const normalizeAndMatch = (itemName: string): string | null => {
         const normalize = (str: string) => str.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9#\s]/g, '').replace(/(\d+)([a-zA-Z%]+)/g, '$1 $2').replace(/([a-zA-Z]+)(\d+)/g, '$1 $2').replace(/\s+/g, ' ').trim();
         
@@ -397,10 +421,13 @@ export default function DailyControlPage() {
           const column = columns[day - 1];
           if (!column || !dailyEntry || !dailyEntry.items) continue;
 
-          for (let [itemName, stock] of Object.entries(dailyEntry.items)) {
+          for (let [itemId, stock] of Object.entries(dailyEntry.items)) {
               if (stock <= 0) continue;
+              
+              const originalName = idToOriginalNameMap.get(itemId);
+              if (!originalName) continue;
 
-              const normalizedItemName = itemName.toLowerCase();
+              const normalizedItemName = originalName.toLowerCase();
               let itemsToProcess: {name: string, quantity: number}[] = [];
 
               if (normalizedItemName.includes('kit de parto')) {
@@ -410,7 +437,7 @@ export default function DailyControlPage() {
               } else if (normalizedItemName.includes('kit de ataque') && normalizedItemName.includes('quimico')) {
                 kitAtaqueQuimicoItems.forEach(kitItem => itemsToProcess.push({ name: kitItem, quantity: stock }));
               } else {
-                itemsToProcess.push({ name: itemName, quantity: stock });
+                itemsToProcess.push({ name: originalName, quantity: stock });
               }
 
               for (const itemToProcess of itemsToProcess) {
