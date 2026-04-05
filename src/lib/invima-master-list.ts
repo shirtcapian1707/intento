@@ -83,7 +83,6 @@ const dispositivosMedicosItems: InvimaSubcategory[] = [
         { name: "Esparadrapo (Rollo)", category: "Dispositivos Médicos", fields: ['common', 'dispositivo'] },
         { name: "Manta Termica", category: "Dispositivos Médicos", fields: ['common', 'dispositivo'] },
         { name: "Tijeras de trauma", category: "Dispositivos Médicos", fields: ['common', 'dispositivo'] },
-        { name: "Frasco de Alcohol Antiseptico", category: "Dispositivos Médicos", fields: ['common', 'dispositivo'] },
         { name: "Isodine Espuma (Jabon Yodado Desinfectante)", category: "Dispositivos Médicos", fields: ['common', 'dispositivo'] },
         { name: "Isodine Solución (Solución Yodada Desinfectante)", category: "Dispositivos Médicos", fields: ['common', 'dispositivo'] },
         { name: "Gel Antibacterial", category: "Dispositivos Médicos", fields: ['common', 'dispositivo'] },
@@ -163,6 +162,9 @@ const medicamentosItems: InvimaSubcategory[] = [
     ]},
     { name: "KIT DE ATAQUE POR AGENTES QUIMICOS", items: [
         { name: "Lactatos de Ringer x 500 ml", category: "Medicamentos", fields: ['common', 'medicamento'] },
+    ]},
+    { name: "OTROS DISPOSITIVOS", items: [
+        { name: "Frasco de Alcohol Antiseptico", category: "Medicamentos", fields: ['common', 'medicamento'] }
     ]},
 ];
 
