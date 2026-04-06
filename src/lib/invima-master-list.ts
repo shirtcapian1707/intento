@@ -177,8 +177,8 @@ const variosItems: InvimaSubcategory[] = [
     { name: "OTROS DISPOSITIVOS", items: [
         { name: "Papel Higiénico (Rollo)", category: "Varios", fields: ['common', 'vario'] },
         { name: "Toallas Sanitarias Paquete x 10 Toallas", category: "Varios", fields: ['common', 'vario'] },
-        { name: "Cobija para PacienteSábanas", category: "Varios", fields: ['common', 'vario'] },
-        { name: "Desechables para Camilla", category: "Varios", fields: ['common', 'vario'] },
+        { name: "Cobija para Paciente", category: "Varios", fields: ['common', 'vario'] },
+        { name: "Sábanas Desechables para Camilla", category: "Varios", fields: ['common', 'vario'] },
         { name: "Caneca Roja (Patógenos)", category: "Varios", fields: ['common', 'vario'] },
         { name: "Caneca Negra (Ordinarios)", category: "Varios", fields: ['common', 'vario'] },
     ]},
