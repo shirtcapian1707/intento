@@ -67,6 +67,7 @@ const FormMedicamentos = ({ formData, handleInputChange }: any) => (
     <div className="space-y-2"><Label htmlFor="principioActivo">Principio Activo</Label><Input id="principioActivo" name="principioActivo" value={formData.principioActivo || ''} onChange={handleInputChange} /></div>
     <div className="space-y-2"><Label htmlFor="formaFarmaceutica">Forma Farmacéutica</Label><Input id="formaFarmaceutica" name="formaFarmaceutica" value={formData.formaFarmaceutica || ''} onChange={handleInputChange} /></div>
     <div className="space-y-2"><Label htmlFor="concentracion">Concentración</Label><Input id="concentracion" name="concentracion" value={formData.concentracion || ''} onChange={handleInputChange} /></div>
+    <div className="space-y-2"><Label htmlFor="unitOfMeasure">Unidad de Medida</Label><Input id="unitOfMeasure" name="unitOfMeasure" value={formData.unitOfMeasure || ''} onChange={handleInputChange} /></div>
   </div>
 );
 

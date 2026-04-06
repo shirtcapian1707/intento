@@ -100,7 +100,7 @@ export const tabDailyControlList: MasterControlCategory[] = [
         { name: 'Manguera de succion', isMatch: createMatcher(['manguera', 'succion']) },
         { name: 'Sonda de Succión varios tamaños', isMatch: createMatcher(['sonda', 'succion']) },
         { name: 'Algodón (Torundas)', isMatch: createMatcher(['algodon']) },
-        { name: 'Gasas Esteril Pre-cortada', isMatch: createMatcher(['gasas', 'esteril']) },
+        { name: 'Gasas Estériles Pre-cortadas', isMatch: createMatcher(['gasas', 'esteril']) },
         { name: 'Micropore (Rollo)', isMatch: createMatcher(['micropore']) },
         { name: 'Esparadrapo (Rollo)', isMatch: createMatcher(['esparadrapo']) },
         { name: 'Manta Termica', isMatch: createMatcher(['manta', 'termica']) },
@@ -227,7 +227,7 @@ export const tabDailyControlList: MasterControlCategory[] = [
           { name: 'Pañal para bebe etapa 0', isMatch: createMatcher(['pañal', 'bebe']) },
           { name: 'Pañal Adulto', isMatch: createMatcher(['pañal', 'adulto']) },
           { name: 'Par de Guantes Quirurgicos', isMatch: createMatcher(['guantes', 'quirurgicos']) },
-          { name: 'Gasas Esteril Pre-cortada', isMatch: createMatcher(['gasas', 'esteril']) },
+          { name: 'Gasas para Parto', isMatch: createMatcher(['gasas', 'parto']) },
           { name: 'Perilla de Succión', isMatch: createMatcher(['perilla', 'succion']) },
       ]
   }

@@ -78,7 +78,7 @@ const dispositivosMedicosItems: InvimaSubcategory[] = [
         { name: "Manguera de  succion", category: "Dispositivos Médicos", fields: ['common', 'dispositivo'] },
         { name: "Sonda de Succión", category: "Dispositivos Médicos", fields: ['common', 'dispositivo'] },
         { name: "Algodón (Torundas)", category: "Dispositivos Médicos", fields: ['common', 'dispositivo'] },
-        { name: "Gasas Esteril Pre-cortada", category: "Dispositivos Médicos", fields: ['common', 'dispositivo'] },
+        { name: "Gasas Estériles Pre-cortadas", category: "Dispositivos Médicos", fields: ['common', 'dispositivo'] },
         { name: "Micropore (Rollo)", category: "Dispositivos Médicos", fields: ['common', 'dispositivo'] },
         { name: "Esparadrapo (Rollo)", category: "Dispositivos Médicos", fields: ['common', 'dispositivo'] },
         { name: "Manta Termica", category: "Dispositivos Médicos", fields: ['common', 'dispositivo'] },
@@ -147,7 +147,7 @@ const dispositivosMedicosItems: InvimaSubcategory[] = [
         { name: "Batas desechables", category: "Dispositivos Médicos", fields: ['common', 'dispositivo'] },
         { name: "Tijeras de material  (estéril)", category: "Dispositivos Médicos", fields: ['common', 'dispositivo'] },
         { name: "Par de Guantes Quirurgicos", category: "Dispositivos Médicos", fields: ['common', 'dispositivo'] },
-        { name: "Gasas Esteril Pre-cortada", category: "Dispositivos Médicos", fields: ['common', 'dispositivo'] },
+        { name: "Gasas para Parto", category: "Dispositivos Médicos", fields: ['common', 'dispositivo'] },
         { name: "Perilla de Succión", category: "Dispositivos Médicos", fields: ['common', 'dispositivo'] },
     ]},
 ];
