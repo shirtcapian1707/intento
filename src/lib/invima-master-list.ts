@@ -154,13 +154,13 @@ const dispositivosMedicosItems: InvimaSubcategory[] = [
 const medicamentosItems: InvimaSubcategory[] = [
     { name: "MEDICAMENTOS", items: [
         { name: "Solucion Salina Natural 0,9% x 500 ML", category: "Medicamentos", fields: ['common', 'medicamento'] },
-        { name: "Lactato de Ringer (Solución Hartmann)", category: "Medicamentos", fields: ['common', 'medicamento'] },
+        { name: "Lactato de Ringer-Soluc.Harttmann x 500ML", category: "Medicamentos", fields: ['common', 'medicamento'] },
         { name: "Dextrosa en Agua Destilada DAD 5%x500 ML", category: "Medicamentos", fields: ['common', 'medicamento'] },
         { name: "Dextrosa en Agua Destilada DAD10%x500ML", category: "Medicamentos", fields: ['common', 'medicamento'] },
         { name: "Oxígeno Medicinal", category: "Medicamentos", fields: ['common', 'medicamento'] },
     ]},
     { name: "KIT DE ATAQUE POR AGENTES QUIMICOS", items: [
-        { name: "Lactato de Ringer (Kit Químico)", category: "Medicamentos", fields: ['common', 'medicamento'] },
+        { name: "Lactatos de Ringer x 500 ml", category: "Medicamentos", fields: ['common', 'medicamento'] },
     ]},
     { name: "OTROS DISPOSITIVOS", items: [
         { name: "Frasco de Alcohol Antiseptico", category: "Medicamentos", fields: ['common', 'medicamento'] }
