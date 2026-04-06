@@ -606,7 +606,7 @@ export default function InspectionPage() {
 
       // Add observations to the sheet, handling overflow
       const obsBaseRow = 104;
-      const obsMaxInitialRows = 4;
+      const obsMaxInitialRows = 10;
       const obsOverflow = Math.max(0, observationsData.length - obsMaxInitialRows);
       
       if (obsOverflow > 0) {

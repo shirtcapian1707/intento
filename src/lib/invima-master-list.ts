@@ -190,7 +190,7 @@ const variosItems: InvimaSubcategory[] = [
         { name: "Bolsas Negras (Ordinarios)", category: "Varios", fields: ['common', 'vario'] },
         { name: "Delantal Plástico", category: "Varios", fields: ['common', 'vario'] },
         { name: "Guantes de Caucho", category: "Varios", fields: ['common', 'vario'] },
-        { name: "Baterias de Respaldo Linterna", category: "Varios", fields: ['common', 'vario'] },
+        { name: "Baterias de Respaldo Linterna Pupilar", category: "Varios", fields: ['common', 'vario'] },
         { name: "Termohidrometro de Pared", category: "Varios", fields: ['common', 'vario'] },
     ]},
     { name: "KIT DE DERRAMES PARA FLUIDOS CORPORALES", items: [
