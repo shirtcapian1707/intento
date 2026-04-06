@@ -133,6 +133,11 @@ export default function RequestsPage() {
     fetchData();
   }, [fetchData]);
 
+  // Clear selection when the main filter changes to avoid inconsistencies.
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [filterUnit]);
+
   const handleUpdateItem = (id: string, field: keyof EnrichedRequestItem, value: any) => {
     setItems(currentItems =>
       currentItems.map(item =>
@@ -196,17 +201,71 @@ export default function RequestsPage() {
     return filteredItems.filter(item => item.itemStatus !== 'Requested');
   }, [filteredItems]);
 
+  const handleItemSelection = (checked: boolean, item: EnrichedRequestItem) => {
+    const newSet = new Set(selectedIds);
+
+    if (checked) {
+      // Check 1: Limit to 10 items
+      if (newSet.size >= 10) {
+        toast({
+          variant: "destructive",
+          title: "Límite de selección alcanzado",
+          description: "Solo puede seleccionar hasta 10 insumos a la vez para exportar.",
+        });
+        return; // Prevent selection
+      }
+
+      // Check 2: Ensure all selected items are from the same vehicle
+      if (newSet.size > 0) {
+        const firstSelectedId = newSet.values().next().value;
+        const firstSelectedItem = items.find(i => i.id === firstSelectedId);
+        if (firstSelectedItem && firstSelectedItem.vehicleIdentifier !== item.vehicleIdentifier) {
+          toast({
+            variant: "destructive",
+            title: "Móviles diferentes",
+            description: "No puede seleccionar insumos de diferentes móviles para la misma exportación.",
+          });
+          return; // Prevent selection
+        }
+      }
+      
+      newSet.add(item.id);
+    } else { // Logic for removing an item from selection
+      newSet.delete(item.id);
+    }
+    
+    setSelectedIds(newSet);
+  };
+
   const handleSelectAll = (checked: boolean, list: 'pending' | 'completed') => {
     const itemsToSelect = list === 'pending' ? pendingItems : completedItems;
-    const itemIds = itemsToSelect.map(item => item.id);
     
-    const newSet = new Set(selectedIds);
     if (checked) {
-      itemIds.forEach(id => newSet.add(id));
+      if (filterUnit === 'all' && itemsToSelect.length > 0) {
+        const firstVehicle = itemsToSelect[0].vehicleIdentifier;
+        if (!itemsToSelect.every(item => item.vehicleIdentifier === firstVehicle)) {
+          toast({
+            variant: 'destructive',
+            title: 'Múltiples Móviles',
+            description: 'Para usar "Seleccionar todo", primero filtre por una móvil específica.',
+          });
+          return;
+        }
+      }
+      
+      const itemsToAdd = itemsToSelect.slice(0, 10);
+      const newSet = new Set(itemsToAdd.map(item => item.id));
+      setSelectedIds(newSet);
+      
+      if (itemsToSelect.length > 10) {
+        toast({
+          title: 'Límite de selección',
+          description: 'Se han seleccionado los primeros 10 insumos. Solo puede exportar 10 a la vez.',
+        });
+      }
     } else {
-      itemIds.forEach(id => newSet.delete(id));
+      setSelectedIds(new Set());
     }
-    setSelectedIds(newSet);
   };
 
   const handleExport = async () => {
@@ -424,15 +483,12 @@ export default function RequestsPage() {
             ) : listItems.length > 0 ? (
               listItems.map(item => (
                 <TableRow key={item.id}>
-                  <TableCell><Checkbox
+                  <TableCell>
+                    <Checkbox
                       checked={selectedIds.has(item.id)}
-                      onCheckedChange={(checked) => {
-                          const newSet = new Set(selectedIds);
-                          if (checked) newSet.add(item.id);
-                          else newSet.delete(item.id);
-                          setSelectedIds(newSet);
-                      }}
-                  /></TableCell>
+                      onCheckedChange={(checked) => handleItemSelection(Boolean(checked), item)}
+                    />
+                  </TableCell>
                   <TableCell>{item.requestDate}</TableCell>
                   <TableCell className="font-medium">{item.itemName}</TableCell>
                   <TableCell>{item.vehicleIdentifier}</TableCell>
