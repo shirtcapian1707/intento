@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -76,6 +76,10 @@ export function ReportDialog({ isOpen, onOpenChange, vehicles }: ReportDialogPro
   const [year, setYear] = useState(String(now.getFullYear()));
 
   const selectedFormat = allFormats.find(f => f.id === selectedFormatId);
+
+  const sortedVehicles = useMemo(() => {
+    return [...vehicles].sort((a, b) => a.cardIdentifier.localeCompare(b.cardIdentifier, undefined, { numeric: true }));
+  }, [vehicles]);
 
   const handleDownload = async () => {
     if (!selectedVehicleId || !selectedFormatId) {
@@ -643,7 +647,7 @@ export function ReportDialog({ isOpen, onOpenChange, vehicles }: ReportDialogPro
                 <SelectValue placeholder="Seleccione una móvil" />
               </SelectTrigger>
               <SelectContent>
-                {vehicles?.map(v => <SelectItem key={v.id} value={v.id}>{v.cardIdentifier} ({v.licensePlate})</SelectItem>)}
+                {sortedVehicles?.map(v => <SelectItem key={v.id} value={v.id}>{v.cardIdentifier} ({v.licensePlate})</SelectItem>)}
               </SelectContent>
             </Select>
           </div>

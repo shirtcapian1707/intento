@@ -65,6 +65,11 @@ export default function LoginPage() {
   const { data: vehicles, isLoading: isLoadingVehicles } =
     useCollection<Vehicle>(vehiclesQuery);
 
+  const sortedVehicles = useMemo(() => {
+    if (!vehicles) return [];
+    return [...vehicles].sort((a, b) => a.cardIdentifier.localeCompare(b.cardIdentifier, undefined, { numeric: true }));
+  }, [vehicles]);
+
   useEffect(() => {
     if (userProfile && (role === 'driver' || role === 'auxiliary')) {
       if (userProfile.placa) {
@@ -328,7 +333,7 @@ export default function LoginPage() {
                         />
                       </SelectTrigger>
                       <SelectContent>
-                        {vehicles?.map((v) => (
+                        {sortedVehicles?.map((v) => (
                           <SelectItem key={v.id} value={v.licensePlate}>
                             {v.licensePlate} ({v.cardIdentifier})
                           </SelectItem>
