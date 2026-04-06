@@ -4,7 +4,7 @@ import { useFirestore, useCollection, useMemoFirebase } from '@/firebase';
 import { collection, query, where } from 'firebase/firestore';
 import type { Vehicle } from '@/lib/types';
 import { Button } from '@/components/ui/button';
-import { FileDown, Calendar as CalendarIcon, CheckCircle, XCircle, Loader2, Camera } from 'lucide-react';
+import { FileDown, Calendar as CalendarIcon, CheckCircle, XCircle, Loader2, Camera, Eye } from 'lucide-react';
 import { ReportDialog } from '@/components/admin/ReportDialog';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -14,6 +14,7 @@ import { es } from 'date-fns/locale';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import { InspectionPhotoViewer } from '@/components/admin/InspectionPhotoViewer';
+import { ReportPreviewDialog } from '@/components/admin/ReportPreviewDialog';
 
 // Define the reports to track
 const reportFormats = [
@@ -36,6 +37,9 @@ export default function ReportsPage() {
   const [selectedImages, setSelectedImages] = useState<(string | null)[]>([]);
   const [selectedVehicleIdentifier, setSelectedVehicleIdentifier] = useState('');
   const { toast } = useToast();
+
+  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const [previewConfig, setPreviewConfig] = useState<{ vehicle: Vehicle; format: {id: string, name: string}; date: Date } | null>(null);
 
   const vehiclesQuery = useMemoFirebase(() => {
     if (!firestore) return null;
@@ -116,6 +120,11 @@ export default function ReportsPage() {
     }
   };
 
+  const handlePreview = (vehicle: Vehicle, format: {id: string, name: string}) => {
+    setPreviewConfig({ vehicle, format, date: selectedDate });
+    setIsPreviewOpen(true);
+  };
+
   const sortedVehicles = useMemo(() => vehicles?.filter(v => v.isActive).sort((a, b) => a.cardIdentifier.localeCompare(b.cardIdentifier, undefined, { numeric: true })) || [], [vehicles]);
 
   return (
@@ -194,6 +203,13 @@ export default function ReportsPage() {
                                             <XCircle className="h-5 w-5 text-gray-300" />
                                         )}
                                         
+                                        {hasEntry && !isLoadingReports && (
+                                            <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => handlePreview(vehicle, format)}>
+                                                <Eye className="h-4 w-4" />
+                                                <span className="sr-only">Previsualizar</span>
+                                            </Button>
+                                        )}
+                                        
                                         {format.id === 'inspection' && hasEntry && !isLoadingReports && (
                                             <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => handleViewPhotos(vehicle.licensePlate, vehicle.cardIdentifier)}>
                                                 <Camera className="h-4 w-4" />
@@ -222,6 +238,12 @@ export default function ReportsPage() {
         onOpenChange={setIsPhotoViewerOpen}
         imageUrls={selectedImages}
         vehicleIdentifier={selectedVehicleIdentifier}
+      />
+
+      <ReportPreviewDialog
+        isOpen={isPreviewOpen}
+        onOpenChange={setIsPreviewOpen}
+        config={previewConfig}
       />
     </div>
   );
