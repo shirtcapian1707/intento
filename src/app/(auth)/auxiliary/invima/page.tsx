@@ -12,12 +12,12 @@ import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { useFirebase, useCollection, useMemoFirebase } from '@/firebase';
 import { collection, doc, setDoc, query, where, getDocs, deleteDoc } from 'firebase/firestore';
-import type { SupplyCategory, SupplyItem, InventoryLot, SupplyVariant } from '@/lib/types';
+import type { SupplyCategory, SupplyItem, InventoryLot, SupplyVariant, Vehicle } from '@/lib/types';
 import { Badge } from '@/components/ui/badge';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { getVencimientoInfo } from '@/lib/status-helper';
-import { tabInvimaList, tamInvimaList, InvimaMasterItem, InvimaTab } from '@/lib/invima-master-list';
+import { tabInvimaList, tamInvimaList, InvimaTab } from '@/lib/invima-master-list';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   AlertDialog,
@@ -60,10 +60,22 @@ export default function InvimaPage() {
   const { toast } = useToast();
   const { userProfile } = useAuth();
   
-  const assignedVehicle = useMemo(() => ({
-      id: userProfile?.placa || '',
-      type: userProfile?.placa?.startsWith('TAM') ? 'TAM' : 'TAB'
-  }), [userProfile]);
+  const { data: vehicles, isLoading: isLoadingVehicles } = useCollection<Vehicle>(
+    useMemoFirebase(() => (firestore ? collection(firestore, 'vehicles') : null), [firestore])
+  );
+
+  const assignedVehicle = useMemo(() => {
+    if (!userProfile?.placa || !vehicles) {
+        return { id: '', type: 'TAB', cardIdentifier: '', licensePlate: '' };
+    }
+    const vehicle = vehicles.find(v => v.licensePlate === userProfile.placa);
+    return {
+        id: userProfile.placa,
+        type: vehicle?.vehicleType || 'TAB',
+        cardIdentifier: vehicle?.cardIdentifier || '',
+        licensePlate: vehicle?.licensePlate || ''
+    };
+  }, [userProfile, vehicles]);
 
   const { data: categories, isLoading: isLoadingCategories } = useCollection<SupplyCategory>(
     useMemoFirebase(() => firestore ? collection(firestore, 'supply_categories') : null, [firestore])
@@ -81,7 +93,7 @@ export default function InvimaPage() {
   }, [firestore, assignedVehicle.id]);
   const { data: inventoryLots, isLoading: isLoadingLots } = useCollection<InventoryLot>(lotsQuery);
 
-  const isLoading = isLoadingItems || isLoadingLots || isLoadingCategories;
+  const isLoading = isLoadingItems || isLoadingLots || isLoadingCategories || isLoadingVehicles;
   const masterList: InvimaTab[] = assignedVehicle.type === 'TAM' ? tamInvimaList : tabInvimaList;
 
   const categoryMap = useMemo(() => {
@@ -299,9 +311,9 @@ export default function InvimaPage() {
       
       worksheet.getCell('B7').value = format(now, 'MMMM', { locale: es }).toUpperCase();
       worksheet.getCell('E7').value = now.getFullYear();
-      worksheet.getCell('H7').value = vehicle.cardIdentifier;
+      worksheet.getCell('H7').value = assignedVehicle.cardIdentifier;
       worksheet.getCell('K7').value = userProfile?.codSds || '';
-      worksheet.getCell('N7').value = vehicle.licensePlate;
+      worksheet.getCell('N7').value = assignedVehicle.licensePlate;
       worksheet.getCell('Q7').value = userProfile ? `${userProfile.firstName} ${userProfile.lastName}` : '';
       worksheet.getCell('U7').value = userProfile?.docNumber || '';
 

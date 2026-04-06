@@ -13,7 +13,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { useFirebase, useCollection, useMemoFirebase } from "@/firebase";
 import { collection, doc, updateDoc, setDoc, serverTimestamp, query, where, getDocs, limit, deleteDoc, getDoc } from 'firebase/firestore';
-import type { SupplyItem, InventoryLot, CombinedInventoryItem, MonthlyInventorySnapshot, SupplyRequest, SupplyRequestItem, UserProfile } from '@/lib/types';
+import type { SupplyItem, InventoryLot, CombinedInventoryItem, MonthlyInventorySnapshot, SupplyRequest, SupplyRequestItem, UserProfile, Vehicle } from '@/lib/types';
 import { tabItemRowMapping, tamItemRowMapping } from '@/lib/daily-inventory-mapping';
 import { FirestorePermissionError, errorEmitter } from '@/firebase/errors';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -42,10 +42,20 @@ export default function DailyControlPage() {
   const { userProfile } = useAuth();
   const { toast } = useToast();
 
-  const assignedVehicle = useMemo(() => ({
-      id: userProfile?.placa || '',
-      type: userProfile?.placa?.startsWith('TAM') ? 'TAM' : 'TAB'
-  }), [userProfile]);
+  const { data: vehicles, isLoading: isLoadingVehicles } = useCollection<Vehicle>(
+    useMemoFirebase(() => (firestore ? collection(firestore, 'vehicles') : null), [firestore])
+  );
+
+  const assignedVehicle = useMemo(() => {
+    if (!userProfile?.placa || !vehicles) {
+        return { id: '', type: 'TAB' };
+    }
+    const vehicle = vehicles.find(v => v.licensePlate === userProfile.placa);
+    return {
+        id: userProfile.placa,
+        type: vehicle?.vehicleType || 'TAB'
+    };
+  }, [userProfile, vehicles]);
 
   const itemsQuery = useMemoFirebase(() => {
     if (!firestore || !assignedVehicle.id) return null;
@@ -59,7 +69,7 @@ export default function DailyControlPage() {
   }, [firestore, assignedVehicle.id]);
   const { data: inventoryLots, isLoading: isLoadingLots } = useCollection<InventoryLot>(lotsQuery);
 
-  const isLoading = isLoadingItems || isLoadingLots;
+  const isLoading = isLoadingItems || isLoadingLots || isLoadingVehicles;
 
   const allItems = useMemo(() => {
     if (isLoading || !supplyItems || !inventoryLots) return [];
