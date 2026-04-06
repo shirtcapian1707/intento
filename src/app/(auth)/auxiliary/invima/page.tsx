@@ -240,9 +240,44 @@ export default function InvimaPage() {
 
     if (!templateFileName) return;
 
-    const itemsToExport = enrichedSupplyItems.filter(item => {
-        return normalizeString(item.categoryName) === normalizeString(categoryNameForFilter);
+    // Create an order map from the master list for sorting
+    const orderMap = new Map<string, number>();
+    let orderIndex = 0;
+    masterListTab.subcategories.forEach(sub => {
+        sub.items.forEach(item => {
+            orderMap.set(normalizeString(item.name), orderIndex++);
+        });
     });
+
+    const itemsToExport = enrichedSupplyItems
+      .filter(item => normalizeString(item.categoryName) === normalizeString(categoryNameForFilter))
+      .sort((a, b) => {
+        const aName = normalizeString(a.name);
+        const bName = normalizeString(b.name);
+        
+        const aOrder = orderMap.get(aName);
+        const bOrder = orderMap.get(bName);
+
+        // Both items are in the master list, sort by master list order
+        if (aOrder !== undefined && bOrder !== undefined) {
+            if (aOrder !== bOrder) {
+                return aOrder - bOrder;
+            }
+            // If same master item, sort by brand (sub-sort for variants)
+            return (a.marca || '').localeCompare(b.marca || '');
+        }
+        
+        // One is in master list, one is not. Master list items come first.
+        if (aOrder !== undefined) return -1;
+        if (bOrder !== undefined) return 1;
+
+        // Neither are in master list (other items). Sort alphabetically by name, then brand.
+        if (aName !== bName) {
+            return aName.localeCompare(bName);
+        }
+        return (a.marca || '').localeCompare(b.marca || '');
+    });
+
 
     if (itemsToExport.length === 0) {
         toast({ variant: 'destructive', title: 'Sin Datos', description: `No hay insumos en la categoría '${categoryNameForFilter}' para exportar.`});
@@ -264,9 +299,9 @@ export default function InvimaPage() {
       
       worksheet.getCell('B7').value = format(now, 'MMMM', { locale: es }).toUpperCase();
       worksheet.getCell('E7').value = now.getFullYear();
-      worksheet.getCell('H7').value = assignedVehicle.id;
+      worksheet.getCell('H7').value = vehicle.cardIdentifier;
       worksheet.getCell('K7').value = userProfile?.codSds || '';
-      worksheet.getCell('N7').value = assignedVehicle.id;
+      worksheet.getCell('N7').value = vehicle.licensePlate;
       worksheet.getCell('Q7').value = userProfile ? `${userProfile.firstName} ${userProfile.lastName}` : '';
       worksheet.getCell('U7').value = userProfile?.docNumber || '';
 
@@ -299,6 +334,9 @@ export default function InvimaPage() {
               worksheet.getCell(`V${row}`).value = parseDate(lote.expirationDate);
           } else if (activeTab === 'medicamentos') {
               const row = 13 + rowIndex * 2;
+              worksheet.getCell('R7').value = userProfile ? `${userProfile.firstName} ${userProfile.lastName}` : '';
+              worksheet.getCell('W7').value = userProfile?.docNumber || '';
+
               worksheet.getCell(`A${row}`).value = parseDate(item.fechaRegistro);
               worksheet.getCell(`C${row}`).value = item.name;
               worksheet.getCell(`F${row}`).value = item.principioActivo;
