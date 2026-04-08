@@ -165,7 +165,7 @@ const medicamentosItems: InvimaSubcategory[] = [
         { name: "Oxígeno Medicinal", category: "Medicamentos", fields: ['common', 'medicamento'] },
     ]},
     { name: "KIT DE ATAQUE POR AGENTES QUIMICOS", items: [
-        { name: "Lactato de Ringer (Kit Químico)", category: "Medicamentos", fields: ['common', 'medicamento'] },
+        { name: "Lactatos de Ringer x 500 ml", category: "Medicamentos", fields: ['common', 'medicamento'] },
     ]},
     { name: "OTROS DISPOSITIVOS", items: [
         { name: "Frasco de Alcohol Antiseptico", category: "Medicamentos", fields: ['common', 'medicamento'] }
@@ -203,7 +203,7 @@ const variosItems: InvimaSubcategory[] = [
         { name: "Escobilla", category: "Varios", fields: ['common', 'vario'] },
         { name: "Recogedor", category: "Varios", fields: ['common', 'vario'] },
         { name: "Toallas de papel", category: "Varios", fields: ['common', 'vario'] },
-        { name: "Bolsas Rojas (Kit Derrames)", category: "Varios", fields: ['common', 'vario'] },
+        { name: "Bolsas Rojas", category: "Varios", fields: ['common', 'vario'] },
         { name: "Precillas de Seguridad para sellar bolsas", category: "Varios", fields: ['common', 'vario'] },
         { name: "monogafas para protección", category: "Varios", fields: ['common', 'vario'] },
     ]},

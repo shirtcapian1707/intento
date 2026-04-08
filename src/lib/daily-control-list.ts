@@ -187,7 +187,7 @@ export const tabDailyControlList: MasterControlCategory[] = [
         { name: 'Escobilla' },
         { name: 'Recogedor' },
         { name: 'Toallas de papel' },
-        { name: 'Bolsas Rojas (Kit Derrames)' },
+        { name: 'Bolsas Rojas' },
         { name: 'Precillas de Seguridad para sellar bolsas' },
         { name: 'monogafas para protección' },
     ]
@@ -195,7 +195,7 @@ export const tabDailyControlList: MasterControlCategory[] = [
   {
       name: 'KIT DE ATAQUE POR AGENTES QUIMICOS',
       items: [
-          { name: 'Lactato de Ringer (Kit Químico)' },
+          { name: 'Lactatos de Ringer x 500 ml' },
           { name: 'Botellon de agua potable x 5 Litros' },
           { name: 'Frasco de Tirillas de reacción de PH' },
           { name: 'Guantes de Nitrilo para manejo de quimicos (Par)' },
