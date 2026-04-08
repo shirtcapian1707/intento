@@ -89,7 +89,7 @@ export default function DailyControlPage() {
             const normalizedMasterName = normalizeString(masterItem.name);
             if (processedMasterNames.has(normalizedMasterName)) return;
 
-            const matchingDBItems = allSupplyItemsFromDB.filter(dbItem => masterItem.isMatch(dbItem.name || ''));
+            const matchingDBItems = allSupplyItemsFromDB.filter(dbItem => normalizeString(dbItem.name) === normalizedMasterName);
             const allLotes = matchingDBItems.flatMap(item => item.lotes);
 
             finalList.push({
@@ -107,7 +107,6 @@ export default function DailyControlPage() {
         })
     );
 
-    const dbItemNames = new Set(allSupplyItemsFromDB.map(item => normalizeString(item.name)));
     const masterItemNames = new Set(masterList.flatMap(cat => cat.items.map(item => normalizeString(item.name))));
 
     const otherItems = allSupplyItemsFromDB.filter(dbItem => !masterItemNames.has(normalizeString(dbItem.name)));
@@ -415,7 +414,7 @@ export default function DailyControlPage() {
       });
 
       const findBestMatchRow = (itemName: string, mapping: { [key: string]: number }): number | null => {
-        const normalize = (str: string) => str.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, ' ').trim();
+        const normalize = (str: string) => str.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9#\s]/g, '').replace(/\s+/g, ' ').trim();
         const normalizedItemName = normalize(itemName);
         
         for (const [templateName, row] of Object.entries(mapping)) {

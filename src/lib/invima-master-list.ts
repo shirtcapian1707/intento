@@ -151,7 +151,7 @@ const dispositivosMedicosItems: InvimaSubcategory[] = [
         { name: "Batas desechables", category: "Dispositivos Médicos", fields: ['common', 'dispositivo'] },
         { name: "Tijeras de material  (estéril)", category: "Dispositivos Médicos", fields: ['common', 'dispositivo'] },
         { name: "Par de Guantes Quirurgicos", category: "Dispositivos Médicos", fields: ['common', 'dispositivo'] },
-        { name: "Gasas para Parto", category: "Dispositivos Médicos", fields: ['common', 'dispositivo'] },
+        { name: "gasas esteriles paq x 5 uni", category: "Dispositivos Médicos", fields: ['common', 'dispositivo'] },
         { name: "Perilla de Succión", category: "Dispositivos Médicos", fields: ['common', 'dispositivo'] },
     ]},
 ];
