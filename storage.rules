@@ -1,33 +1,20 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
-
-    // Helper function to check if the user has an admin role in Firestore.
-    function isAdmin() {
-      return request.auth != null && exists(/databases/$(database)/documents/system_roles_admin/$(request.auth.uid));
-    }
-
-    // Helper function to check if the authenticated user is assigned to the vehicle plate specified in the path.
-    function isAssignedToVehicle(placa) {
-      return request.auth != null && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.placa == placa;
-    }
-
     // Rule for driver inspection photos.
-    // The {placa} wildcard is used to check permissions.
+    // Path is structured as: users/{user_id}/inspections/{vehicle_plate}/{YYYY-MM}/{DD}/{filename}
     match /users/{userId}/inspections/{placa}/{monthId}/{day}/{fileName} {
       
-      // Determines if the requesting user is an admin or is assigned to the vehicle in the path.
-      function isAuthorized() {
-          return isAssignedToVehicle(placa) || isAdmin();
-      }
+      // Only the owner can read their own photos.
+      allow read: if request.auth != null && request.auth.uid == userId;
       
-      allow read: if isAuthorized();
-      allow delete: if isAuthorized();
-      
-      // On create, check authorization AND validate file size/type.
-      allow create: if isAuthorized()
+      // On create, validate file size and type.
+      allow create: if request.auth != null && request.auth.uid == userId
                     && request.resource.size < 5 * 1024 * 1024 // 5MB limit
                     && request.resource.contentType.matches('image/.*');
+      
+      // Allow deletion by the owner. An update is essentially a delete and a create.
+       allow delete: if request.auth != null && request.auth.uid == userId;
     }
   }
-}
+} 

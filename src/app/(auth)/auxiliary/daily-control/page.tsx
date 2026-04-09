@@ -4,7 +4,8 @@ import { useState, useMemo, useEffect, useCallback } from "react";
 import * as ExcelJS from 'exceljs';
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card";
-import { Check, MinusCircle, Download, Loader2, Calendar as CalendarIcon, AlertCircle } from "lucide-react";
+import { Check, MinusCircle, Download, Loader2, Calendar as CalendarIcon, AlertCircle, Search } from "lucide-react";
+import { Input } from "@/components/ui/input";
 import { DailyControlDialog } from "@/components/auxiliary/DailyControlDialog";
 import { Badge } from "@/components/ui/badge";
 import { getVencimientoInfo, BadgeVariant } from "@/lib/status-helper";
@@ -36,6 +37,7 @@ export default function DailyControlPage() {
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [isSnapshotSavedForDay, setIsSnapshotSavedForDay] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
 
 
   const { firestore } = useFirebase();
@@ -73,55 +75,60 @@ export default function DailyControlPage() {
 
   const allItems = useMemo(() => {
     if (isLoading || !supplyItems || !inventoryLots) return [];
-
-    const allSupplyItemsFromDB = supplyItems.map(item => ({
-        ...item,
-        lotes: inventoryLots.filter(lot => lot.supplyItemId === item.id),
-    }));
-
+    
     const masterList = assignedVehicle.type === 'TAM' ? tamDailyControlList : tabDailyControlList;
+    const allItemsMap = new Map<string, CombinedInventoryItem>();
 
-    const finalList: CombinedInventoryItem[] = [];
-    const processedMasterNames = new Set<string>();
+    masterList.forEach(category => {
+      category.items.forEach(masterItem => {
+        const normalizedMasterName = normalizeString(masterItem.name);
+        if (!allItemsMap.has(normalizedMasterName)) {
+          allItemsMap.set(normalizedMasterName, {
+            id: masterItem.name,
+            name: masterItem.name,
+            category: category.name,
+            lotes: [],
+            supplyCategoryId: '',
+            unitOfMeasure: 'units',
+            position: Infinity,
+            placa: assignedVehicle.id,
+          });
+        }
+      });
+    });
 
-    masterList.forEach(category => 
-        category.items.forEach(masterItem => {
-            const normalizedMasterName = normalizeString(masterItem.name);
-            if (processedMasterNames.has(normalizedMasterName)) return;
+    supplyItems.forEach(dbItem => {
+      const normalizedDbName = normalizeString(dbItem.name);
+      const itemLotes = inventoryLots.filter(lot => lot.supplyItemId === dbItem.id);
 
-            const matchingDBItems = allSupplyItemsFromDB.filter(dbItem => normalizeString(dbItem.name) === normalizedMasterName);
-            const allLotes = matchingDBItems.flatMap(item => item.lotes);
-
-            finalList.push({
-                id: masterItem.name, // Use master name as unique key for React
-                name: masterItem.name,
-                category: category.name,
-                lotes: allLotes,
-                supplyCategoryId: matchingDBItems[0]?.supplyCategoryId || '',
-                unitOfMeasure: matchingDBItems[0]?.unitOfMeasure || 'units',
-                position: matchingDBItems[0]?.position ?? Infinity,
-                description: matchingDBItems[0]?.description,
+      if (allItemsMap.has(normalizedDbName)) {
+        const existingItem = allItemsMap.get(normalizedDbName)!;
+        existingItem.lotes.push(...itemLotes);
+        if (!existingItem.supplyCategoryId) existingItem.supplyCategoryId = dbItem.supplyCategoryId;
+        if (existingItem.unitOfMeasure === 'units') existingItem.unitOfMeasure = dbItem.unitOfMeasure || 'units';
+        if (existingItem.position === Infinity) existingItem.position = dbItem.position ?? Infinity;
+        if (!existingItem.description) existingItem.description = dbItem.description;
+      } else {
+        if (!allItemsMap.has(dbItem.name)) { 
+             allItemsMap.set(dbItem.name, {
+                id: dbItem.id, 
+                name: dbItem.name,
+                category: 'Otros Insumos Registrados',
+                lotes: itemLotes,
+                supplyCategoryId: dbItem.supplyCategoryId,
+                unitOfMeasure: dbItem.unitOfMeasure,
+                position: dbItem.position,
+                description: dbItem.description,
                 placa: assignedVehicle.id,
             });
-            processedMasterNames.add(normalizedMasterName);
-        })
-    );
+        } else {
+             const existing = allItemsMap.get(dbItem.name)!;
+             existing.lotes.push(...itemLotes);
+        }
+      }
+    });
 
-    const masterItemNames = new Set(masterList.flatMap(cat => cat.items.map(item => normalizeString(item.name))));
-
-    const otherItems = allSupplyItemsFromDB.filter(dbItem => !masterItemNames.has(normalizeString(dbItem.name)));
-    if (otherItems.length > 0) {
-        finalList.push({
-            id: 'otros-insumos-registrados',
-            name: 'Otros Insumos Registrados',
-            category: 'Otros Insumos Registrados',
-            lotes: otherItems.flatMap(item => item.lotes),
-            supplyCategoryId: '',
-            unitOfMeasure: '',
-        });
-    }
-    
-    return finalList;
+    return Array.from(allItemsMap.values());
   }, [isLoading, supplyItems, inventoryLots, assignedVehicle.type, assignedVehicle.id]);
 
   const itemsByCategory = useMemo(() => {
@@ -136,9 +143,32 @@ export default function DailyControlPage() {
     }, {} as Record<string, CombinedInventoryItem[]>);
   }, [allItems]);
   
+  const filteredItemsByCategory = useMemo(() => {
+    if (!itemsByCategory) return {};
+    if (!searchTerm) {
+        return itemsByCategory;
+    }
+
+    const lowercasedTerm = searchTerm.toLowerCase();
+    const filtered: Record<string, CombinedInventoryItem[]> = {};
+
+    for (const category in itemsByCategory) {
+        const items = itemsByCategory[category].filter(item =>
+            item.name.toLowerCase().includes(lowercasedTerm)
+        );
+        if (items.length > 0) {
+            filtered[category] = items;
+        }
+    }
+    return filtered;
+  }, [itemsByCategory, searchTerm]);
+
   const defaultAccordionOpen = useMemo(() => {
+    if (searchTerm) {
+      return Object.keys(filteredItemsByCategory);
+    }
     return Object.keys(itemsByCategory).filter(category => itemsByCategory[category].some(item => item.lotes.length > 0));
-  }, [itemsByCategory]);
+  }, [itemsByCategory, filteredItemsByCategory, searchTerm]);
   
   const checkSnapshotStatus = useCallback(async () => {
       if (!firestore || !userProfile?.placa) return;
@@ -579,6 +609,16 @@ export default function DailyControlPage() {
         </div>
       </div>
       
+      <div className="relative">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+        <Input
+            placeholder="Buscar insumo..."
+            className="pl-10"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+        />
+      </div>
+
       <Card>
         <CardHeader>
           <CardTitle>Registro de Control para el {format(selectedDate, "PPP", { locale: es })}</CardTitle>
@@ -613,8 +653,8 @@ export default function DailyControlPage() {
         </CardFooter>
       </Card>
       
-      <Accordion type="multiple" defaultValue={defaultAccordionOpen} className="w-full space-y-4">
-        {Object.entries(itemsByCategory).map(([category, items]) => (
+      <Accordion type="multiple" defaultValue={defaultAccordionOpen} key={searchTerm} className="w-full space-y-4">
+        {Object.entries(filteredItemsByCategory).map(([category, items]) => (
           <AccordionItem value={category} key={category} className="border-none">
             <AccordionTrigger className="text-lg font-headline px-4 py-3 bg-muted/50 rounded-md hover:no-underline">
               {category}
@@ -657,6 +697,11 @@ export default function DailyControlPage() {
             </AccordionContent>
           </AccordionItem>
         ))}
+         {Object.keys(filteredItemsByCategory).length === 0 && searchTerm && (
+            <div className="text-center py-8 text-muted-foreground">
+                <p>No se encontraron resultados para &quot;{searchTerm}&quot;.</p>
+            </div>
+        )}
       </Accordion>
 
 
