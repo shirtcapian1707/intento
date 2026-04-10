@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useMemo } from 'react';
-import { useFirestore, useCollection, useMemoFirebase } from '@/firebase';
-import { collection } from 'firebase/firestore';
+import { useFirestore, useCollection, useMemoFirebase, useFirebase } from '@/firebase';
+import { collection, doc, deleteDoc, getDocs, updateDoc } from 'firebase/firestore';
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -13,11 +13,22 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { PlusCircle, Search, Loader2 } from "lucide-react";
+import { PlusCircle, Search, Loader2, Trash2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { UserDialog } from '@/components/admin/UserDialog';
-import type { UserProfile } from '@/contexts/AuthContext';
+import type { UserProfile, Vehicle } from '@/lib/types';
 import { useAuth } from '@/contexts/AuthContext';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { useToast } from '@/hooks/use-toast';
 
 
 export default function UsersPage() {
@@ -25,11 +36,15 @@ export default function UsersPage() {
   const [editingUser, setEditingUser] = useState<UserProfile | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   
-  const firestore = useFirestore();
+  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
+  const [userToDelete, setUserToDelete] = useState<UserProfile | null>(null);
+
+  const { firestore, auth } = useFirebase();
   const { user, isLoading: isAuthLoading } = useAuth();
+  const { toast } = useToast();
+
 
   const usersQuery = useMemoFirebase(() => {
-    // Wait for firestore and user to be available to prevent permission errors
     if (!firestore || !user) return null;
     return collection(firestore, 'users');
   }, [firestore, user]);
@@ -48,6 +63,78 @@ export default function UsersPage() {
     setIsDialogOpen(true);
   };
   
+  const handleDeleteClick = (selectedUser: UserProfile) => {
+    if (user?.uid === selectedUser.id) {
+        toast({
+            variant: "destructive",
+            title: "Acción no permitida",
+            description: "No puede eliminar su propia cuenta de administrador.",
+        });
+        return;
+    }
+    setUserToDelete(selectedUser);
+    setIsDeleteDialogOpen(true);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!firestore || !userToDelete) return;
+
+    try {
+        // 1. Unassign user from all vehicles
+        const vehiclesRef = collection(firestore, 'vehicles');
+        const allVehiclesSnap = await getDocs(vehiclesRef);
+        const vehicleUpdates: Promise<void>[] = [];
+        
+        allVehiclesSnap.forEach(vehicleDoc => {
+            const vehicleData = vehicleDoc.data() as Vehicle;
+            const needsUpdate = (vehicleData.assignedDriverIds && vehicleData.assignedDriverIds.includes(userToDelete.id)) ||
+                                (vehicleData.assignedAuxiliaryIds && vehicleData.assignedAuxiliaryIds.includes(userToDelete.id));
+
+            if (needsUpdate) {
+                const newDrivers = vehicleData.assignedDriverIds?.filter(id => id !== userToDelete.id);
+                const newAuxiliaries = vehicleData.assignedAuxiliaryIds?.filter(id => id !== userToDelete.id);
+                vehicleUpdates.push(updateDoc(vehicleDoc.ref, {
+                    assignedDriverIds: newDrivers,
+                    assignedAuxiliaryIds: newAuxiliaries
+                }));
+            }
+        });
+        await Promise.all(vehicleUpdates);
+
+        // 2. Delete user document from 'users' collection
+        const userRef = doc(firestore, 'users', userToDelete.id);
+        await deleteDoc(userRef);
+
+        // 3. If user is admin, delete from 'system_roles_admin' collection
+        if (userToDelete.role === 'admin') {
+            const adminRoleRef = doc(firestore, 'system_roles_admin', userToDelete.id);
+            await deleteDoc(adminRoleRef);
+        }
+
+        toast({
+            title: 'Usuario Eliminado',
+            description: `El perfil de ${userToDelete.firstName} ${userToDelete.lastName} ha sido eliminado y desasignado de todos los vehículos.`,
+        });
+        
+         toast({
+            title: 'Nota Importante',
+            description: 'La cuenta de autenticación del usuario no se elimina automáticamente. Debe ser eliminada desde la consola de Firebase.',
+            duration: 9000,
+        });
+
+    } catch (error) {
+        console.error("Error deleting user:", error);
+        toast({
+            variant: 'destructive',
+            title: 'Error al eliminar',
+            description: 'No se pudo eliminar el usuario. Revise los permisos.',
+        });
+    } finally {
+        setIsDeleteDialogOpen(false);
+        setUserToDelete(null);
+    }
+  };
+
   const filteredUsers = useMemo(() => {
     if (!users) return [];
     return users.filter(user => 
@@ -113,7 +200,12 @@ export default function UsersPage() {
                     </Badge>
                   </TableCell>
                   <TableCell className="text-right">
-                    <Button variant="ghost" size="sm" onClick={() => handleEdit(user)}>Editar</Button>
+                    <div className="flex justify-end items-center gap-2">
+                        <Button variant="ghost" size="sm" onClick={() => handleEdit(user)}>Editar</Button>
+                        <Button variant="ghost" size="icon" onClick={() => handleDeleteClick(user)}>
+                            <Trash2 className="h-4 w-4 text-destructive" />
+                        </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
               ))
@@ -132,6 +224,26 @@ export default function UsersPage() {
         onOpenChange={setIsDialogOpen} 
         userToEdit={editingUser}
       />
+      <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Está seguro que desea eliminar este usuario?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Esta acción no se puede deshacer. Se eliminará permanentemente el perfil de 
+              <strong> {userToDelete?.firstName} {userToDelete?.lastName}</strong> de la base de datos y se desasignará de cualquier vehículo. La cuenta de autenticación deberá eliminarse manualmente.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive hover:bg-destructive/90"
+              onClick={handleConfirmDelete}
+            >
+              Eliminar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

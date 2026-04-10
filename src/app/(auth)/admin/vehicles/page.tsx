@@ -2,7 +2,7 @@
 
 import { useState, useMemo } from 'react';
 import { useFirestore, useCollection, useMemoFirebase } from '@/firebase';
-import { collection } from 'firebase/firestore';
+import { collection, doc, deleteDoc } from 'firebase/firestore'; // Import deleteDoc
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -13,10 +13,21 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { PlusCircle, Search, Loader2 } from "lucide-react";
+import { PlusCircle, Search, Loader2, Trash2 } from "lucide-react"; // Import Trash2
 import { Input } from "@/components/ui/input";
 import { VehicleDialog } from '@/components/admin/VehicleDialog';
 import type { Vehicle, UserProfile } from '@/lib/types';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"; // Import AlertDialog components
+import { useToast } from '@/hooks/use-toast'; // Import useToast
 
 
 export default function VehiclesPage() {
@@ -24,7 +35,12 @@ export default function VehiclesPage() {
   const [editingVehicle, setEditingVehicle] = useState<Vehicle | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   
+  // State for delete dialog
+  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
+  const [vehicleToDelete, setVehicleToDelete] = useState<Vehicle | null>(null);
+  
   const firestore = useFirestore();
+  const { toast } = useToast();
 
   // Fetch Vehicles
   const vehiclesQuery = useMemoFirebase(() => {
@@ -55,6 +71,35 @@ export default function VehiclesPage() {
     setIsVehicleDialogOpen(true);
   };
   
+  const handleDeleteClick = (vehicle: Vehicle) => {
+    setVehicleToDelete(vehicle);
+    setIsDeleteDialogOpen(true);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!firestore || !vehicleToDelete) return;
+
+    try {
+      const vehicleRef = doc(firestore, 'vehicles', vehicleToDelete.cardIdentifier);
+      await deleteDoc(vehicleRef);
+
+      toast({
+        title: 'Vehículo Eliminado',
+        description: `El vehículo ${vehicleToDelete.cardIdentifier} ha sido eliminado.`,
+      });
+    } catch (error) {
+      console.error("Error deleting vehicle:", error);
+      toast({
+        variant: 'destructive',
+        title: 'Error al eliminar',
+        description: 'No se pudo eliminar el vehículo. Inténtelo de nuevo.',
+      });
+    } finally {
+      setIsDeleteDialogOpen(false);
+      setVehicleToDelete(null);
+    }
+  };
+
   const filteredVehicles = useMemo(() => {
     if (!vehicles) return [];
     const lowercasedTerm = searchTerm.toLowerCase();
@@ -71,7 +116,7 @@ export default function VehiclesPage() {
 
     return filtered.sort((a, b) => a.cardIdentifier.localeCompare(b.cardIdentifier, undefined, { numeric: true }));
   }, [vehicles, searchTerm, usersMap]);
-
+  
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -151,7 +196,12 @@ export default function VehiclesPage() {
                     </Badge>
                   </TableCell>
                   <TableCell className="text-right">
-                    <Button variant="ghost" size="sm" onClick={() => handleEdit(vehicle)}>Editar</Button>
+                    <div className="flex justify-end items-center gap-2">
+                        <Button variant="ghost" size="sm" onClick={() => handleEdit(vehicle)}>Editar</Button>
+                        <Button variant="ghost" size="icon" onClick={() => handleDeleteClick(vehicle)}>
+                            <Trash2 className="h-4 w-4 text-destructive" />
+                        </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
               ))
@@ -170,6 +220,26 @@ export default function VehiclesPage() {
         onOpenChange={setIsVehicleDialogOpen} 
         vehicleToEdit={editingVehicle}
       />
+      <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Está seguro que desea eliminar este vehículo?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Esta acción no se puede deshacer. Se eliminará permanentemente el vehículo 
+              <strong> {vehicleToDelete?.cardIdentifier}</strong> ({vehicleToDelete?.licensePlate}).
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive hover:bg-destructive/90"
+              onClick={handleConfirmDelete}
+            >
+              Eliminar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
