@@ -108,6 +108,15 @@ export interface SupplyRequest {
   updatedAt?: Timestamp;
 }
 
+export interface DeliveredLote {
+  id: string; // unique id for react key
+  loteEntregado?: string;
+  vencimientoEntregado?: string;
+  registroInvimaEntregado?: string;
+  fulfilledQuantity?: number;
+  nota?: string;
+}
+
 export interface SupplyRequestItem {
   id: string;
   supplyRequestId: string;
@@ -115,15 +124,21 @@ export interface SupplyRequestItem {
   itemName?: string;
   requestedByUserId: string;
   requestedQuantity: number;
-  fulfilledQuantity?: number;
-  itemStatus: 'Requested' | 'Fulfilled' | 'Unavailable';
-  notes?: string;
+  fulfilledQuantity?: number; // This will now be the SUM of delivered lots
+  itemStatus: 'Requested' | 'Fulfilled' | 'Partially Fulfilled' | 'Unavailable'; // Added 'Partially Fulfilled'
+  notes?: string; // This will hold the auxiliary's note
   createdAt: Timestamp;
   updatedAt?: Timestamp;
+
+  // For single-lot backwards compatibility and simple exports
   loteEntregado?: string;
   vencimientoEntregado?: string;
   registroInvimaEntregado?: string;
+
+  // New field for multi-lot
+  deliveredLotes?: DeliveredLote[];
 }
+
 
 export interface MonthlyInventorySnapshot {
   id: string;

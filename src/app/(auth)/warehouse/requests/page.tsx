@@ -20,11 +20,11 @@ import {
 } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Filter, Download, Loader2, RefreshCw, Trash2 } from "lucide-react";
+import { Filter, Download, Loader2, RefreshCw, Trash2, Edit } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useFirebase, useCollection, useMemoFirebase } from "@/firebase";
 import { collection, collectionGroup, getDocs, query, doc, updateDoc, serverTimestamp, orderBy, deleteDoc } from "firebase/firestore";
-import type { Vehicle, UserProfile, SupplyItem, SupplyRequest, SupplyRequestItem as SupplyRequestItemType } from "@/lib/types";
+import type { Vehicle, UserProfile, SupplyItem, SupplyRequest, SupplyRequestItem as SupplyRequestItemType, DeliveredLote } from "@/lib/types";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/contexts/AuthContext";
 import { Label } from "@/components/ui/label";
@@ -38,21 +38,17 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-
-type Status = "Requested" | "Fulfilled" | "Unavailable";
+import { ManageRequestItemDialog } from "@/components/warehouse/ManageRequestItemDialog";
+import { Badge } from "@/components/ui/badge";
 
 interface EnrichedRequestItem extends SupplyRequestItemType {
-  // Enriched fields
-  itemName: string;
   requesterName: string;
   requesterCodSds?: string;
   requesterRole?: string;
   vehicleIdentifier: string;
-  requestDate: string; // Formatted
+  requestDate: string; 
   requestDateObject?: Date;
   registroInvima?: string;
-  // for local state management
-  isModified?: boolean;
 }
 
 export default function RequestsPage() {
@@ -68,6 +64,13 @@ export default function RequestsPage() {
   const [temperatura, setTemperatura] = useState('');
   const [humedad, setHumedad] = useState('');
   const [deleteAlert, setDeleteAlert] = useState<{ isOpen: boolean; item: EnrichedRequestItem | null }>({ isOpen: false, item: null });
+
+  // States for the new management dialog
+  const [isManageDialogOpen, setIsManageDialogOpen] = useState(false);
+  const [currentItemToManage, setCurrentItemToManage] = useState<EnrichedRequestItem | null>(null);
+
+  const [loteSuggestions, setLoteSuggestions] = useState<string[]>([]);
+  const [invimaSuggestions, setInvimaSuggestions] = useState<string[]>([]);
 
   const { data: vehicles } = useCollection<Vehicle>(
     useMemoFirebase(() => firestore ? collection(firestore, 'vehicles') : null, [firestore])
@@ -133,89 +136,112 @@ export default function RequestsPage() {
     fetchData();
   }, [fetchData]);
 
-  // Clear selection when the main filter changes to avoid inconsistencies.
+  useEffect(() => {
+    const loteSet = new Set<string>();
+    const invimaSet = new Set<string>();
+    items.forEach(item => {
+      if(item.deliveredLotes) {
+        item.deliveredLotes.forEach(lote => {
+          if (lote.loteEntregado) loteSet.add(lote.loteEntregado);
+          if (lote.registroInvimaEntregado) invimaSet.add(lote.registroInvimaEntregado);
+        });
+      }
+    });
+    setLoteSuggestions(Array.from(loteSet));
+    setInvimaSuggestions(Array.from(invimaSet));
+  }, [items]);
+
+
   useEffect(() => {
     setSelectedIds(new Set());
   }, [filterUnit]);
 
-  const handleUpdateItem = (id: string, field: keyof EnrichedRequestItem, value: any) => {
-    setItems(currentItems =>
-      currentItems.map(item =>
-        item.id === id ? { ...item, [field]: value, isModified: true } : item
-      )
-    );
-  };
 
-  const handleSave = async (itemToSave: EnrichedRequestItem) => {
+  const handleManageClick = (item: EnrichedRequestItem) => {
+    setCurrentItemToManage(item);
+    setIsManageDialogOpen(true);
+  }
+
+  const handleSaveDelivery = async (itemId: string, deliveredLotes: DeliveredLote[]) => {
     if (!firestore) return;
     
-    const { id, supplyRequestId, fulfilledQuantity, loteEntregado, itemStatus, vencimientoEntregado, registroInvimaEntregado } = itemToSave;
-    const itemRef = doc(firestore, `supply_requests/${supplyRequestId}/items`, id);
+    const itemToUpdate = items.find(i => i.id === itemId);
+    if (!itemToUpdate) return;
+    
+    const itemRef = doc(firestore, `supply_requests/${itemToUpdate.supplyRequestId}/items`, itemId);
+    
+    const totalFulfilled = deliveredLotes.reduce((sum, lote) => sum + Number(lote.fulfilledQuantity || 0), 0);
+    let newStatus: SupplyRequestItemType['itemStatus'] = 'Requested';
+
+    if (totalFulfilled >= itemToUpdate.requestedQuantity) {
+      newStatus = 'Fulfilled';
+    } else if (totalFulfilled > 0) {
+      newStatus = 'Partially Fulfilled';
+    }
+
+    const firstLote = deliveredLotes[0];
 
     try {
       await updateDoc(itemRef, {
-        fulfilledQuantity: Number(fulfilledQuantity) || 0,
-        loteEntregado: loteEntregado || '',
-        itemStatus: itemStatus,
-        vencimientoEntregado: vencimientoEntregado || '',
-        registroInvimaEntregado: registroInvimaEntregado || '',
+        deliveredLotes: deliveredLotes,
+        fulfilledQuantity: totalFulfilled,
+        itemStatus: newStatus,
+        // For export compatibility, populate top-level fields from the first lot
+        loteEntregado: firstLote?.loteEntregado || '',
+        vencimientoEntregado: firstLote?.vencimientoEntregado || '',
+        registroInvimaEntregado: firstLote?.registroInvimaEntregado || '',
         updatedAt: serverTimestamp(),
       });
-      
-      const requestRef = doc(firestore, 'supply_requests', supplyRequestId);
+
+      // Also update parent request status
+      const requestRef = doc(firestore, 'supply_requests', itemToUpdate.supplyRequestId);
       await updateDoc(requestRef, {
-          status: itemStatus === 'Requested' ? 'Pending' : 'Ready',
+          status: newStatus === 'Requested' ? 'Pending' : 'Ready',
           updatedAt: serverTimestamp()
       });
 
       toast({
-        title: "Solicitud actualizada",
-        description: `El item ${itemToSave.itemName} ha sido guardado.`,
+        title: "Entrega Guardada",
+        description: `La entrega para ${itemToUpdate.itemName} ha sido actualizada.`,
       });
-      fetchData();
+      fetchData(); // Refresh data
 
     } catch (error) {
-      console.error("Error updating item:", error);
-      let description = "No se pudo guardar el item.";
-      if ((error as any)?.code === 'permission-denied') {
-        description = "No tiene permiso para actualizar las solicitudes."
-      }
-      toast({ variant: "destructive", title: "Error", description });
+      console.error("Error saving delivery:", error);
+      toast({ variant: "destructive", title: "Error", description: "No se pudo guardar la entrega." });
     }
   };
   
+  
   const filteredItems = useMemo(() => {
-    const itemsByVehicle = items.filter(item => {
+    return items.filter(item => {
       if (filterUnit === 'all') return true;
       const vehicle = vehicles?.find(v => v.cardIdentifier === item.vehicleIdentifier);
       return vehicle?.id === filterUnit;
     });
-    return itemsByVehicle;
   }, [items, filterUnit, vehicles]);
 
   const pendingItems = useMemo(() => {
-    return filteredItems.filter(item => item.itemStatus === 'Requested');
+    return filteredItems.filter(item => item.itemStatus === 'Requested' || item.itemStatus === 'Partially Fulfilled');
   }, [filteredItems]);
 
   const completedItems = useMemo(() => {
-    return filteredItems.filter(item => item.itemStatus !== 'Requested');
+    return filteredItems.filter(item => item.itemStatus === 'Fulfilled' || item.itemStatus === 'Unavailable');
   }, [filteredItems]);
+
 
   const handleItemSelection = (checked: boolean, item: EnrichedRequestItem) => {
     const newSet = new Set(selectedIds);
 
     if (checked) {
-      // Check 1: Limit to 10 items
       if (newSet.size >= 10) {
         toast({
           variant: "destructive",
           title: "Límite de selección alcanzado",
           description: "Solo puede seleccionar hasta 10 insumos a la vez para exportar.",
         });
-        return; // Prevent selection
+        return;
       }
-
-      // Check 2: Ensure all selected items are from the same vehicle
       if (newSet.size > 0) {
         const firstSelectedId = newSet.values().next().value;
         const firstSelectedItem = items.find(i => i.id === firstSelectedId);
@@ -225,12 +251,11 @@ export default function RequestsPage() {
             title: "Móviles diferentes",
             description: "No puede seleccionar insumos de diferentes móviles para la misma exportación.",
           });
-          return; // Prevent selection
+          return;
         }
       }
-      
       newSet.add(item.id);
-    } else { // Logic for removing an item from selection
+    } else {
       newSet.delete(item.id);
     }
     
@@ -323,12 +348,10 @@ export default function RequestsPage() {
         const warehouseRole = "Almacén";
         const deliveryDate = new Date();
 
-        // --- HEADER ---
         worksheet.getCell('B4').value = format(firstItem.requestDateObject || new Date(), 'dd/MM/yyyy');
         worksheet.getCell('E4').value = firstItem.vehicleIdentifier;
         worksheet.getCell('I4').value = firstItem.requesterCodSds || '';
         
-        // --- SECTION 1: SOLICITADOS ---
         const solicitadosRowCount = itemsToExport.length;
         const solicitadosOverflow = Math.max(0, solicitadosRowCount - 10);
         if (solicitadosOverflow > 0) {
@@ -349,27 +372,24 @@ export default function RequestsPage() {
                 worksheet.getCell(`F${row}`).value = 'X';
             }
 
-            worksheet.getCell(`G${row}`).value = ''; // Lote gastado - No hay datos para esto.
+            worksheet.getCell(`G${row}`).value = ''; 
             worksheet.getCell(`H${row}`).value = item.registroInvima || '';
             worksheet.getCell(`J${row}`).value = item.requestedQuantity;
         });
 
         const signatureRowShift = solicitadosOverflow;
         
-        // --- FIRMAS 1 ---
         worksheet.getCell(`A${19 + signatureRowShift}`).value = requesterName;
         worksheet.getCell(`B${20 + signatureRowShift}`).value = requesterRole;
         worksheet.getCell(`H${19 + signatureRowShift}`).value = warehouseName;
         worksheet.getCell(`I${20 + signatureRowShift}`).value = warehouseRole;
         
-        // --- DATOS ENTREGA ---
         worksheet.getCell(`A${26 + signatureRowShift}`).value = format(deliveryDate, 'dd/MM/yyyy');
         worksheet.getCell(`E${25 + signatureRowShift}`).value = format(deliveryDate, 'HH:mm');
         worksheet.getCell(`G${26 + signatureRowShift}`).value = temperatura ? `${temperatura}°C` : '';
         worksheet.getCell(`I${26 + signatureRowShift}`).value = humedad ? `${humedad}%` : '';
 
-        // --- SECTION 2: ENTREGADOS ---
-        const fulfilledItems = itemsToExport.filter(item => item.itemStatus === 'Fulfilled');
+        const fulfilledItems = itemsToExport.filter(item => item.itemStatus === 'Fulfilled' || item.itemStatus === 'Partially Fulfilled');
         const entregadosRowCount = fulfilledItems.length;
         const entregadosOverflow = Math.max(0, entregadosRowCount - 10);
         
@@ -382,18 +402,18 @@ export default function RequestsPage() {
 
         fulfilledItems.forEach((item, index) => {
             const row = entregadosBaseRow + index;
+            const firstLote = item.deliveredLotes?.[0]; // For export compatibility
             worksheet.getCell(`A${row}`).value = item.itemName;
-            if (item.vencimientoEntregado) {
-                worksheet.getCell(`F${row}`).value = new Date(item.vencimientoEntregado + 'T00:00:00');
+            if (firstLote?.vencimientoEntregado) {
+                worksheet.getCell(`F${row}`).value = new Date(firstLote.vencimientoEntregado + 'T00:00:00');
             }
-            worksheet.getCell(`G${row}`).value = item.loteEntregado;
-            worksheet.getCell(`H${row}`).value = item.registroInvimaEntregado || item.registroInvima || '';
+            worksheet.getCell(`G${row}`).value = firstLote?.loteEntregado || '';
+            worksheet.getCell(`H${row}`).value = firstLote?.registroInvimaEntregado || item.registroInvima || '';
             worksheet.getCell(`J${row}`).value = item.fulfilledQuantity;
         });
         
         const totalOverflow = signatureRowShift + entregadosOverflow;
         
-        // --- FIRMAS 2 ---
         worksheet.getCell(`A${40 + totalOverflow}`).value = warehouseName;
         worksheet.getCell(`B${42 + totalOverflow}`).value = warehouseRole;
         worksheet.getCell(`H${40 + totalOverflow}`).value = requesterName;
@@ -437,7 +457,7 @@ export default function RequestsPage() {
             title: "Insumo Eliminado",
             description: `El item "${itemName}" ha sido eliminado del historial de solicitudes.`,
         });
-        fetchData(); // Refresh the list
+        fetchData(); 
     } catch (error) {
         console.error("Error deleting item:", error);
         toast({
@@ -466,20 +486,16 @@ export default function RequestsPage() {
             <TableHead>Ítem</TableHead>
             <TableHead>Móvil</TableHead>
             <TableHead>Solicitó</TableHead>
-            <TableHead>R. Invima Solicitado</TableHead>
             <TableHead>Cant. Solicitada</TableHead>
-            <TableHead>HC/Motivo</TableHead>
-            <TableHead>Estado</TableHead>
-            <TableHead>Lote Entregado</TableHead>
-            <TableHead>R. Invima Entregado</TableHead>
-            <TableHead>Vencimiento Entrega</TableHead>
             <TableHead>Cant. Entregada</TableHead>
+            <TableHead>Estado</TableHead>
+            <TableHead>Notas</TableHead>
             <TableHead className="text-right">Acciones</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
             {isLoading ? (
-              <TableRow><TableCell colSpan={14} className="h-24 text-center"><Loader2 className="mx-auto h-6 w-6 animate-spin" /></TableCell></TableRow>
+              <TableRow><TableCell colSpan={10} className="h-24 text-center"><Loader2 className="mx-auto h-6 w-6 animate-spin" /></TableCell></TableRow>
             ) : listItems.length > 0 ? (
               listItems.map(item => (
                 <TableRow key={item.id}>
@@ -493,76 +509,26 @@ export default function RequestsPage() {
                   <TableCell className="font-medium">{item.itemName}</TableCell>
                   <TableCell>{item.vehicleIdentifier}</TableCell>
                   <TableCell>{item.requesterName}</TableCell>
-                  <TableCell>{item.registroInvima || '-'}</TableCell>
-                  <TableCell>{item.requestedQuantity}</TableCell>
-                  <TableCell>{item.notes || '-'}</TableCell>
+                  <TableCell className="font-mono text-center">{item.requestedQuantity}</TableCell>
+                  <TableCell className="font-mono text-center">{item.fulfilledQuantity || 0}</TableCell>
                   <TableCell>
-                      <Select value={item.itemStatus} onValueChange={(value: Status) => handleUpdateItem(item.id, 'itemStatus', value)}>
-                          <SelectTrigger className="w-36"><SelectValue /></SelectTrigger>
-                          <SelectContent>
-                              <SelectItem value="Requested">Pendiente</SelectItem>
-                              <SelectItem value="Fulfilled">Entregado</SelectItem>
-                              <SelectItem value="Unavailable">Desabastecido</SelectItem>
-                          </SelectContent>
-                      </Select>
+                    <Badge variant={
+                      item.itemStatus === 'Fulfilled' ? 'success' :
+                      item.itemStatus === 'Partially Fulfilled' ? 'warning' :
+                      item.itemStatus === 'Unavailable' ? 'destructive' :
+                      'secondary'
+                    }>{
+                      item.itemStatus === 'Requested' ? 'Pendiente' :
+                      item.itemStatus === 'Partially Fulfilled' ? 'Parcial' :
+                      item.itemStatus === 'Fulfilled' ? 'Entregado' : 'Agotado'
+                    }</Badge>
                   </TableCell>
-                  <TableCell>
-                      {type === 'pending' ? (
-                        <Input 
-                          className="w-32"
-                          placeholder="Lote..."
-                          value={item.loteEntregado || ''}
-                          onChange={(e) => handleUpdateItem(item.id, 'loteEntregado', e.target.value)}
-                          disabled={item.itemStatus === 'Unavailable'}
-                        />
-                      ) : (
-                        item.loteEntregado || '-'
-                      )}
-                  </TableCell>
-                  <TableCell>
-                      {type === 'pending' ? (
-                        <Input
-                          className="w-32"
-                          placeholder="Invima..."
-                          value={item.registroInvimaEntregado || ''}
-                          onChange={(e) => handleUpdateItem(item.id, 'registroInvimaEntregado', e.target.value)}
-                          disabled={item.itemStatus === 'Unavailable'}
-                        />
-                      ) : (
-                        item.registroInvimaEntregado || '-'
-                      )}
-                  </TableCell>
-                  <TableCell>
-                      {type === 'pending' ? (
-                        <Input
-                          type="date"
-                          className="w-36"
-                          value={item.vencimientoEntregado || ''}
-                          onChange={(e) => handleUpdateItem(item.id, 'vencimientoEntregado', e.target.value)}
-                          disabled={item.itemStatus === 'Unavailable'}
-                        />
-                      ) : (
-                        item.vencimientoEntregado || '-'
-                      )}
-                  </TableCell>
-                  <TableCell>
-                      {type === 'pending' ? (
-                        <Input
-                            type="number"
-                            className="w-24"
-                            placeholder="Cant..."
-                            value={item.fulfilledQuantity ?? ''}
-                            onChange={(e) => handleUpdateItem(item.id, 'fulfilledQuantity', e.target.value)}
-                            disabled={item.itemStatus === 'Unavailable'}
-                        />
-                      ) : (
-                        item.fulfilledQuantity ?? '-'
-                      )}
-                  </TableCell>
+                  <TableCell className="max-w-xs truncate">{item.notes || '-'}</TableCell>
                   <TableCell className="text-right">
                     {type === 'pending' ? (
-                      <Button variant="ghost" size="sm" onClick={() => handleSave(item)} disabled={!item.isModified}>
-                        Guardar
+                      <Button variant="ghost" size="sm" onClick={() => handleManageClick(item)}>
+                        <Edit className="mr-2 h-4 w-4" />
+                        Gestionar
                       </Button>
                     ) : (
                       <Button variant="ghost" size="icon" onClick={() => setDeleteAlert({ isOpen: true, item })}>
@@ -574,7 +540,7 @@ export default function RequestsPage() {
                 </TableRow>
               ))
             ) : (
-              <TableRow><TableCell colSpan={14} className="h-24 text-center">{type === 'pending' ? 'No hay solicitudes pendientes.' : 'No hay items entregados.'}</TableCell></TableRow>
+              <TableRow><TableCell colSpan={10} className="h-24 text-center">{type === 'pending' ? 'No hay solicitudes pendientes.' : 'No hay items entregados.'}</TableCell></TableRow>
             )}
         </TableBody>
       </Table>
@@ -635,6 +601,15 @@ export default function RequestsPage() {
           {renderTable(completedItems, 'completed')}
         </TabsContent>
       </Tabs>
+      
+      <ManageRequestItemDialog 
+        isOpen={isManageDialogOpen}
+        onOpenChange={setIsManageDialogOpen}
+        item={currentItemToManage}
+        onSave={handleSaveDelivery}
+        loteSuggestions={loteSuggestions}
+        invimaSuggestions={invimaSuggestions}
+      />
 
       <AlertDialog open={deleteAlert.isOpen} onOpenChange={(isOpen) => setDeleteAlert({ ...deleteAlert, isOpen })}>
         <AlertDialogContent>

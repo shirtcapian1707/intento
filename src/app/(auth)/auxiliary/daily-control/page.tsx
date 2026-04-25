@@ -257,12 +257,7 @@ export default function DailyControlPage() {
   };
 
 
-  const handleMissingClick = (item: CombinedInventoryItem) => {
-    setSelectedItem(item);
-    setIsDialogOpen(true);
-  };
-  
-  const handleConfirmShortage = async (details: { loteId: string; quantity: number; reason: 'gasto' | 'vencimiento'; historyNumber: string; }) => {
+  const handleConfirmShortage = async (details: { loteId: string; quantity: number; reason: 'gasto' | 'vencimiento'; historyNumber: string; observation: string; }) => {
     if (!selectedItem || !userProfile?.placa || !firestore) {
       toast({ variant: "destructive", title: "Error", description: "No se pudo registrar el faltante. Faltan datos del item o vehículo." });
       return;
@@ -311,7 +306,7 @@ export default function DailyControlPage() {
       auxiliaryUserId: userProfile.id,
       vehicleId: vehicleId,
       statusIndicator: 'FALTANTE' as const,
-      notes: `Reportado por ${details.reason}. HC: ${details.historyNumber || 'N/A'}.`,
+      notes: `Reportado por ${details.reason}. HC: ${details.historyNumber || 'N/A'}. Obs: ${details.observation || 'Ninguna'}`,
       createdAt: serverTimestamp()
     };
     try {
@@ -338,6 +333,11 @@ export default function DailyControlPage() {
         return;
     }
 
+    const noteForWarehouse = [
+      details.observation,
+      (details.reason === 'gasto' && details.historyNumber) ? `HC: ${details.historyNumber}` : `Motivo: ${details.reason}`
+    ].filter(Boolean).join('; ');
+
     const requestItemRef = doc(collection(firestore, `supply_requests/${requestRef.id}/items`));
     const requestItemData: Partial<SupplyRequestItem> = {
       id: requestItemRef.id,
@@ -346,7 +346,7 @@ export default function DailyControlPage() {
       itemName: originalItemData.name, // Denormalize the name
       requestedQuantity: details.quantity,
       itemStatus: 'Requested' as const,
-      notes: details.reason === 'gasto' && details.historyNumber ? `HC: ${details.historyNumber}` : `Motivo: ${details.reason}`,
+      notes: noteForWarehouse,
       createdAt: serverTimestamp() as any,
       requestedByUserId: userProfile.id,
     };

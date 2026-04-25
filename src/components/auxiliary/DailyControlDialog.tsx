@@ -16,12 +16,14 @@ import { useState, useEffect } from 'react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { useToast } from '@/hooks/use-toast';
 import type { CombinedInventoryItem } from '@/lib/types';
+import { Textarea } from '../ui/textarea';
 
 type ShortageDetails = {
   loteId: string; // DOCUMENT ID of the lot
   quantity: number;
   reason: 'gasto' | 'vencimiento';
   historyNumber: string;
+  observation: string;
 };
 
 type DailyControlDialogProps = {
@@ -36,6 +38,7 @@ export function DailyControlDialog({ isOpen, onOpenChange, item, onConfirm }: Da
   const [selectedLote, setSelectedLote] = useState<string>('');
   const [quantity, setQuantity] = useState<number | string>(1);
   const [historyNumber, setHistoryNumber] = useState('');
+  const [observation, setObservation] = useState('');
   const { toast } = useToast();
 
   useEffect(() => {
@@ -44,6 +47,7 @@ export function DailyControlDialog({ isOpen, onOpenChange, item, onConfirm }: Da
       setSelectedLote('');
       setQuantity(1);
       setHistoryNumber('');
+      setObservation('');
     }
   }, [isOpen]);
 
@@ -65,7 +69,8 @@ export function DailyControlDialog({ isOpen, onOpenChange, item, onConfirm }: Da
       loteId: selectedLote,
       quantity: numQuantity,
       reason,
-      historyNumber
+      historyNumber,
+      observation,
     });
     
     onOpenChange(false);
@@ -139,6 +144,15 @@ export function DailyControlDialog({ isOpen, onOpenChange, item, onConfirm }: Da
                   />
                   <p className="text-xs text-muted-foreground">Stock actual del lote: {currentLote?.currentQuantity}</p>
               </div>
+              <div className="space-y-2">
+                <Label htmlFor="observation">Observación Adicional (Opcional)</Label>
+                <Textarea 
+                  id="observation"
+                  placeholder="Ej: El empaque se encontraba averiado."
+                  value={observation}
+                  onChange={(e) => setObservation(e.target.value)}
+                />
+              </div>
             </>
           )}
         </div>
@@ -150,5 +164,3 @@ export function DailyControlDialog({ isOpen, onOpenChange, item, onConfirm }: Da
     </Dialog>
   );
 }
-
-    
