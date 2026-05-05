@@ -125,7 +125,7 @@ export interface SupplyRequestItem {
   requestedByUserId: string;
   requestedQuantity: number;
   fulfilledQuantity?: number; // This will now be the SUM of delivered lots
-  itemStatus: 'Requested' | 'Fulfilled' | 'Partially Fulfilled' | 'Unavailable'; // Added 'Partially Fulfilled'
+  itemStatus: 'Requested' | 'Fulfilled' | 'Partially Fulfilled' | 'Unavailable'; 
   notes?: string; // This will hold the auxiliary's note
   createdAt: Timestamp;
   updatedAt?: Timestamp;

@@ -257,6 +257,11 @@ export default function DailyControlPage() {
   };
 
 
+  const handleMissingClick = (item: CombinedInventoryItem) => {
+    setSelectedItem(item);
+    setIsDialogOpen(true);
+  };
+
   const handleConfirmShortage = async (details: { loteId: string; quantity: number; reason: 'gasto' | 'vencimiento'; historyNumber: string; observation: string; }) => {
     if (!selectedItem || !userProfile?.placa || !firestore) {
       toast({ variant: "destructive", title: "Error", description: "No se pudo registrar el faltante. Faltan datos del item o vehículo." });
@@ -333,9 +338,11 @@ export default function DailyControlPage() {
         return;
     }
 
-    const noteForWarehouse = [
+    // Capture the auxiliary's note to send to warehouse
+    const fullNote = [
       details.observation,
-      (details.reason === 'gasto' && details.historyNumber) ? `HC: ${details.historyNumber}` : `Motivo: ${details.reason}`
+      details.historyNumber ? `HC: ${details.historyNumber}` : null,
+      `Motivo: ${details.reason === 'gasto' ? 'Consumo' : 'Vencimiento'}`
     ].filter(Boolean).join('; ');
 
     const requestItemRef = doc(collection(firestore, `supply_requests/${requestRef.id}/items`));
@@ -343,10 +350,10 @@ export default function DailyControlPage() {
       id: requestItemRef.id,
       supplyRequestId: requestRef.id,
       supplyItemId: lotToUpdate.supplyItemId,
-      itemName: originalItemData.name, // Denormalize the name
+      itemName: originalItemData.name,
       requestedQuantity: details.quantity,
       itemStatus: 'Requested' as const,
-      notes: noteForWarehouse,
+      notes: fullNote, // The warehouse person will see this
       createdAt: serverTimestamp() as any,
       requestedByUserId: userProfile.id,
     };
@@ -374,181 +381,6 @@ export default function DailyControlPage() {
           return;
       }
       toast({ title: "Lote Agotado", description: `El lote ${lotToUpdate.lotNumber} de ${originalItemData.name} ha sido agotado y eliminado.` });
-    }
-  };
-
-  const handleExportDailyInventory = async () => {
-    if (!userProfile || !assignedVehicle.id || !firestore) {
-      toast({ variant: "destructive", title: "Error de Exportación", description: "No se pudieron cargar los datos del usuario o del vehículo." });
-      return;
-    }
-    setIsExporting(true);
-
-    const isTam = assignedVehicle.type === 'TAM';
-    const templateName = isTam ? 'inventario_diario_medicalizada.xlsx' : 'inventario_diario_basico.xlsx';
-    const itemMapping = isTam ? tamItemRowMapping : tabItemRowMapping;
-    
-    try {
-      const selectedMonthId = `${selectedDate.getFullYear()}-${String(selectedDate.getMonth() + 1).padStart(2, '0')}`;
-      const docId = `${userProfile.placa}_${selectedMonthId}`;
-      const docRef = doc(firestore, 'monthly_inventory_snapshots', docId);
-      const docSnap = await getDoc(docRef);
-
-      if (!docSnap.exists()) {
-          throw new Error(`No hay datos de control diario para ${format(selectedDate, "MMMM 'de' yyyy", { locale: es })}.`);
-      }
-
-      const monthlyData = docSnap.data() as MonthlyInventorySnapshot;
-
-      const response = await fetch(`/templates/${templateName}`);
-      if (!response.ok) throw new Error(`Plantilla no encontrada: ${templateName}`);
-      const arrayBuffer = await response.arrayBuffer();
-      
-      const workbook = new ExcelJS.Workbook();
-      await workbook.xlsx.load(arrayBuffer);
-      const worksheet = workbook.worksheets[0];
-
-      if (!worksheet) throw new Error("Hoja no encontrada en la plantilla.");
-
-      const monthName = format(selectedDate, 'MMMM', { locale: es }).toUpperCase();
-      const year = selectedDate.getFullYear();
-
-      const headerUser = monthlyData.auxiliaryId ? (await getDoc(doc(firestore, 'users', monthlyData.auxiliaryId))).data() as UserProfile || userProfile : userProfile;
-
-      if (isTam) {
-        worksheet.getCell('D4').value = `${headerUser.firstName} ${headerUser.lastName}`;
-        worksheet.getCell('Z4').value = monthName;
-        worksheet.getCell('AE4').value = year;
-        worksheet.getCell('D5').value = headerUser.codSds;
-        worksheet.getCell('T5').value = assignedVehicle.id;
-        worksheet.getCell('AG5').value = headerUser.codInt;
-      } else {
-        worksheet.getCell('C5').value = `${headerUser.firstName} ${headerUser.lastName}`;
-        worksheet.getCell('Y5').value = monthName;
-        worksheet.getCell('AD5').value = year;
-        worksheet.getCell('C6').value = headerUser.codSds;
-        worksheet.getCell('S6').value = assignedVehicle.id;
-        worksheet.getCell('AF6').value = headerUser.codInt;
-      }
-
-      const tabColumns = ['D','E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z','AA','AB','AC','AD','AE','AF','AG','AH'];
-      const tamColumns = ['E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z','AA','AB','AC','AD','AE','AF','AG','AH','AI'];
-      const columns = isTam ? tamColumns : tabColumns;
-
-      const supplyItemsQuery = query(collection(firestore, 'supply_items'), where('placa', '==', userProfile.placa));
-      const supplyItemsSnap = await getDocs(supplyItemsQuery);
-      const idToOriginalNameMap = new Map<string, string>();
-      supplyItemsSnap.docs.forEach(doc => {
-          const item = doc.data() as SupplyItem;
-          idToOriginalNameMap.set(doc.id, item.name);
-      });
-
-      const findBestMatchRow = (itemName: string, mapping: { [key: string]: number }): number | null => {
-        const normalize = (str: string) => str.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9#\s]/g, '').replace(/\s+/g, ' ').trim();
-        const normalizedItemName = normalize(itemName);
-        
-        for (const [templateName, row] of Object.entries(mapping)) {
-            if (normalize(templateName) === normalizedItemName) {
-                return row;
-            }
-        }
-    
-        const itemWords = new Set(normalizedItemName.split(' '));
-        for (const [templateName, row] of Object.entries(mapping)) {
-            const templateWords = normalize(templateName).split(' ');
-            const templateWordSet = new Set(templateWords);
-            
-            let allWordsFound = true;
-            for (const word of itemWords) {
-                if (!templateWordSet.has(word)) {
-                    allWordsFound = false;
-                    break;
-                }
-            }
-            if (allWordsFound) {
-                return row;
-            }
-        }
-        
-        let bestMatch = { row: null as number | null, score: -1 };
-        for (const [templateName, row] of Object.entries(mapping)) {
-            const normalizedTemplateName = normalize(templateName);
-            const templateWords = new Set(normalizedTemplateName.split(' '));
-            const intersection = new Set([...itemWords].filter(x => templateWords.has(x)));
-            const union = new Set([...itemWords, ...templateWords]);
-            const score = intersection.size / union.size;
-            if (score > bestMatch.score) {
-                bestMatch = { row, score };
-            }
-        }
-        return bestMatch.score > 0.6 ? bestMatch.row : null;
-      };
-
-      const kitDePartoItems = ['Pinza de Maguil (estéril)', 'Pinza Rochester (estéril)', 'Clip Umbilical', 'Batas desechables', 'Tijeras de material (estéril)', 'Pañal para bebe etapa 0', 'Pañal Adulto', 'Par de Guantes Quirurgicos', 'Gasas Esteril Pre-cortada', 'Perilla de Succión'];
-      const kitDeDerramesItems = ['Guantes de caucho', 'Gel solidificante de fluidos', 'Escobilla', 'Recogedor', 'Toallas de papel', 'Bolsas Rojas (Patógenos)', 'Precillas de Seguridad para sellar bolsas', 'monogafas para protección', 'Jeringa de 50 ml', 'Tapabocas'];
-
-      for (let day = 1; day <= 31; day++) {
-          const dailyEntry = monthlyData.dailyEntries?.[day];
-          const column = columns[day - 1];
-          if (!column || !dailyEntry || !dailyEntry.items) continue;
-
-          const stockByExcelRow = new Map<number, number>();
-
-          for (const [itemId, stock] of Object.entries(dailyEntry.items)) {
-              const originalName = idToOriginalNameMap.get(itemId);
-              if (!originalName) continue;
-
-              let isKit = false;
-              if (/kit de parto/i.test(originalName)) {
-                  isKit = true;
-                  kitDePartoItems.forEach(kitItem => {
-                      const row = findBestMatchRow(kitItem, itemMapping);
-                      if (row !== null) {
-                          stockByExcelRow.set(row, (stockByExcelRow.get(row) || 0) + stock);
-                      }
-                  });
-              }
-              if (/kit de derrames/i.test(originalName)) {
-                  isKit = true;
-                  kitDeDerramesItems.forEach(kitItem => {
-                      const row = findBestMatchRow(kitItem, itemMapping);
-                      if (row !== null) {
-                          stockByExcelRow.set(row, (stockByExcelRow.get(row) || 0) + stock);
-                      }
-                  });
-              }
-
-              if (!isKit) {
-                const row = findBestMatchRow(originalName, itemMapping);
-                if (row !== null) {
-                    stockByExcelRow.set(row, (stockByExcelRow.get(row) || 0) + stock);
-                }
-              }
-          }
-
-          for (const [row, totalStock] of stockByExcelRow.entries()) {
-              worksheet.getCell(`${column}${row}`).value = totalStock;
-          }
-      }
-
-      const buffer = await workbook.xlsx.writeBuffer();
-      const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${templateName.replace('.xlsx', '')}_${assignedVehicle.id}_${selectedMonthId}.xlsx`;
-      document.body.appendChild(a);
-      a.click();
-      window.URL.revokeObjectURL(url);
-      a.remove();
-
-      toast({ title: "Exportación Exitosa", description: "El archivo de inventario diario ha sido generado." });
-
-    } catch (error) {
-        console.error("Error exporting daily inventory:", error);
-        toast({ variant: "destructive", title: "Error de Exportación", description: "No se pudo generar el archivo Excel. " + (error instanceof Error ? error.message : '') });
-    } finally {
-        setIsExporting(false);
     }
   };
 
@@ -602,10 +434,6 @@ export default function DailyControlPage() {
                     />
                 </PopoverContent>
             </Popover>
-            <Button variant="outline" onClick={handleExportDailyInventory} disabled={isExporting}>
-              {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
-              Exportar Inventario Diario
-            </Button>
         </div>
       </div>
       
@@ -623,7 +451,7 @@ export default function DailyControlPage() {
         <CardHeader>
           <CardTitle>Registro de Control para el {format(selectedDate, "PPP", { locale: es })}</CardTitle>
           <CardDescription>
-            Para generar los reportes mensuales, es crucial guardar un registro del inventario de cada día. Use este botón para guardar una "foto" del estado actual de su stock. Este registro se usa para llenar el archivo Excel.
+            Para generar los reportes mensuales, es crucial guardar un registro del inventario de cada día.
           </CardDescription>
         </CardHeader>
         <CardContent>

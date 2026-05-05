@@ -23,7 +23,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Filter, Download, Loader2, RefreshCw, Trash2, Edit } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useFirebase, useCollection, useMemoFirebase } from "@/firebase";
-import { collection, collectionGroup, getDocs, query, doc, updateDoc, serverTimestamp, orderBy, deleteDoc } from "firebase/firestore";
+import { collection, collectionGroup, getDocs, query, doc, updateDoc, serverTimestamp, orderBy, deleteDoc, where } from "firebase/firestore";
 import type { Vehicle, UserProfile, SupplyItem, SupplyRequest, SupplyRequestItem as SupplyRequestItemType, DeliveredLote } from "@/lib/types";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/contexts/AuthContext";
@@ -65,7 +65,7 @@ export default function RequestsPage() {
   const [humedad, setHumedad] = useState('');
   const [deleteAlert, setDeleteAlert] = useState<{ isOpen: boolean; item: EnrichedRequestItem | null }>({ isOpen: false, item: null });
 
-  // States for the new management dialog
+  // States for the management dialog
   const [isManageDialogOpen, setIsManageDialogOpen] = useState(false);
   const [currentItemToManage, setCurrentItemToManage] = useState<EnrichedRequestItem | null>(null);
 
@@ -122,11 +122,7 @@ export default function RequestsPage() {
       setItems(enriched);
     } catch (error) {
       console.error("Error fetching requests:", error);
-      toast({
-        variant: "destructive",
-        title: "Error al cargar",
-        description: "No se pudieron cargar las solicitudes.",
-      });
+      toast({ variant: "destructive", title: "Error", description: "No se pudieron cargar las solicitudes." });
     } finally {
       setIsLoading(false);
     }
@@ -179,32 +175,23 @@ export default function RequestsPage() {
       newStatus = 'Partially Fulfilled';
     }
 
-    const firstLote = deliveredLotes[0];
-
     try {
       await updateDoc(itemRef, {
         deliveredLotes: deliveredLotes,
         fulfilledQuantity: totalFulfilled,
         itemStatus: newStatus,
-        // For export compatibility, populate top-level fields from the first lot
-        loteEntregado: firstLote?.loteEntregado || '',
-        vencimientoEntregado: firstLote?.vencimientoEntregado || '',
-        registroInvimaEntregado: firstLote?.registroInvimaEntregado || '',
         updatedAt: serverTimestamp(),
       });
 
-      // Also update parent request status
+      // Update parent request status to Ready if something was delivered
       const requestRef = doc(firestore, 'supply_requests', itemToUpdate.supplyRequestId);
       await updateDoc(requestRef, {
-          status: newStatus === 'Requested' ? 'Pending' : 'Ready',
+          status: 'Ready',
           updatedAt: serverTimestamp()
       });
 
-      toast({
-        title: "Entrega Guardada",
-        description: `La entrega para ${itemToUpdate.itemName} ha sido actualizada.`,
-      });
-      fetchData(); // Refresh data
+      toast({ title: "Cambios guardados", description: "La gestión de entrega ha sido actualizada." });
+      fetchData(); 
 
     } catch (error) {
       console.error("Error saving delivery:", error);
@@ -216,8 +203,8 @@ export default function RequestsPage() {
   const filteredItems = useMemo(() => {
     return items.filter(item => {
       if (filterUnit === 'all') return true;
-      const vehicle = vehicles?.find(v => v.cardIdentifier === item.vehicleIdentifier);
-      return vehicle?.id === filterUnit;
+      const vehicle = vehicles?.find(v => v.id === filterUnit);
+      return item.vehicleIdentifier === vehicle?.cardIdentifier;
     });
   }, [items, filterUnit, vehicles]);
 
@@ -232,25 +219,16 @@ export default function RequestsPage() {
 
   const handleItemSelection = (checked: boolean, item: EnrichedRequestItem) => {
     const newSet = new Set(selectedIds);
-
     if (checked) {
       if (newSet.size >= 10) {
-        toast({
-          variant: "destructive",
-          title: "Límite de selección alcanzado",
-          description: "Solo puede seleccionar hasta 10 insumos a la vez para exportar.",
-        });
+        toast({ variant: "destructive", title: "Límite alcanzado", description: "Máximo 10 insumos por exportación." });
         return;
       }
       if (newSet.size > 0) {
         const firstSelectedId = newSet.values().next().value;
         const firstSelectedItem = items.find(i => i.id === firstSelectedId);
         if (firstSelectedItem && firstSelectedItem.vehicleIdentifier !== item.vehicleIdentifier) {
-          toast({
-            variant: "destructive",
-            title: "Móviles diferentes",
-            description: "No puede seleccionar insumos de diferentes móviles para la misma exportación.",
-          });
+          toast({ variant: "destructive", title: "Error", description: "Deben ser del mismo móvil." });
           return;
         }
       }
@@ -258,188 +236,156 @@ export default function RequestsPage() {
     } else {
       newSet.delete(item.id);
     }
-    
     setSelectedIds(newSet);
   };
 
   const handleSelectAll = (checked: boolean, list: 'pending' | 'completed') => {
     const itemsToSelect = list === 'pending' ? pendingItems : completedItems;
-    
     if (checked) {
       if (filterUnit === 'all' && itemsToSelect.length > 0) {
         const firstVehicle = itemsToSelect[0].vehicleIdentifier;
         if (!itemsToSelect.every(item => item.vehicleIdentifier === firstVehicle)) {
-          toast({
-            variant: 'destructive',
-            title: 'Múltiples Móviles',
-            description: 'Para usar "Seleccionar todo", primero filtre por una móvil específica.',
-          });
+          toast({ variant: 'destructive', title: 'Filtro necesario', description: 'Filtre por una móvil primero.' });
           return;
         }
       }
-      
       const itemsToAdd = itemsToSelect.slice(0, 10);
-      const newSet = new Set(itemsToAdd.map(item => item.id));
-      setSelectedIds(newSet);
-      
-      if (itemsToSelect.length > 10) {
-        toast({
-          title: 'Límite de selección',
-          description: 'Se han seleccionado los primeros 10 insumos. Solo puede exportar 10 a la vez.',
-        });
-      }
+      setSelectedIds(new Set(itemsToAdd.map(item => item.id)));
     } else {
       setSelectedIds(new Set());
     }
   };
 
   const handleExport = async () => {
-    if (selectedIds.size === 0) {
-      toast({
-        variant: "destructive",
-        title: "No hay items seleccionados",
-        description: "Por favor, seleccione al menos una solicitud para exportar.",
-      });
-      return;
-    }
-
-    if (selectedIds.size > 10) {
-      toast({
-        variant: "destructive",
-        title: "Límite de 10 insumos excedido",
-        description: "Solo puede exportar hasta 10 insumos a la vez.",
-      });
-      return;
-    }
-
+    if (selectedIds.size === 0) return;
     const itemsToExport = items.filter(item => selectedIds.has(item.id));
-    const vehicleIdentifiers = new Set(itemsToExport.map(item => item.vehicleIdentifier));
-
-    if (vehicleIdentifiers.size > 1) {
-        toast({
-            variant: "destructive",
-            title: "Múltiples Móviles",
-            description: "Para exportar, todos los insumos deben pertenecer a la misma móvil.",
-        });
-        return;
-    }
-    
-    if (!warehouseProfile) {
-        toast({ variant: "destructive", title: "Error", description: "No se pudo identificar al usuario de almacén." });
-        return;
-    }
+    if (!warehouseProfile) return;
 
     setIsGenerating(true);
 
     try {
         const response = await fetch(`/templates/FORMATO.SOLICITUD.DE.INSUMOS.xlsx`);
-        if (!response.ok) throw new Error('Plantilla FORMATO.SOLICITUD.DE.INSUMOS.xlsx no encontrada.');
+        if (!response.ok) throw new Error('Plantilla no encontrada.');
         
         const arrayBuffer = await response.arrayBuffer();
         const workbook = new ExcelJS.Workbook();
         await workbook.xlsx.load(arrayBuffer);
         const worksheet = workbook.worksheets[0];
-        if (!worksheet) throw new Error('La plantilla de Excel parece estar vacía.');
 
         const firstItem = itemsToExport[0];
         const requesterName = firstItem.requesterName;
-        const requesterRole = "Auxiliar";
         const warehouseName = `${warehouseProfile.firstName} ${warehouseProfile.lastName}`;
-        const warehouseRole = "Almacén";
-        const deliveryDate = new Date();
+        const now = new Date();
 
-        worksheet.getCell('B4').value = format(firstItem.requestDateObject || new Date(), 'dd/MM/yyyy');
+        // Header
+        worksheet.getCell('B4').value = format(firstItem.requestDateObject || now, 'dd/MM/yyyy');
         worksheet.getCell('E4').value = firstItem.vehicleIdentifier;
         worksheet.getCell('I4').value = firstItem.requesterCodSds || '';
         
-        const solicitadosRowCount = itemsToExport.length;
-        const solicitadosOverflow = Math.max(0, solicitadosRowCount - 10);
-        if (solicitadosOverflow > 0) {
-           worksheet.insertRows(17, solicitadosOverflow);
+        // 1. REQUESTED SECTION (Starts at row 7, has 10 spaces)
+        const N_req = itemsToExport.length;
+        const shift_req = Math.max(0, N_req - 10);
+        if (shift_req > 0) {
+            worksheet.insertRows(17, shift_req); // Insert before signatures
         }
 
-        itemsToExport.forEach((item, index) => {
-            const row = 7 + index;
+        itemsToExport.forEach((item, idx) => {
+            const row = 7 + idx;
             worksheet.getCell(`A${row}`).value = item.itemName;
             
-            const historyNumberMatch = item.notes?.match(/HC:\s*([\w\d]+)/);
-            worksheet.getCell(`C${row}`).value = historyNumberMatch ? historyNumberMatch[1].trim() : '';
+            // Extract HC from auxiliary notes if present
+            const hcMatch = item.notes?.match(/HC:\s*([\w\d]+)/);
+            worksheet.getCell(`C${row}`).value = hcMatch ? hcMatch[1] : '';
             
-            const motivoGasto = item.notes?.toLowerCase().includes("vencimiento") ? 'vencimiento' : 'consumo';
-            if (motivoGasto === 'consumo') {
-                worksheet.getCell(`E${row}`).value = 'X';
-            } else {
-                worksheet.getCell(`F${row}`).value = 'X';
-            }
-
-            worksheet.getCell(`G${row}`).value = ''; 
+            const isVenc = item.notes?.toLowerCase().includes("vencimiento");
+            worksheet.getCell(`E${row}`).value = !isVenc ? 'X' : ''; // Consumo
+            worksheet.getCell(`F${row}`).value = isVenc ? 'X' : '';  // Vencimiento o Daño
+            
+            // Note: Since multi-lot is for delivery, we use requested quantity and info for this section
+            worksheet.getCell(`G${row}`).value = ''; // In the provided mapping G7 is Lote (Requested)
             worksheet.getCell(`H${row}`).value = item.registroInvima || '';
             worksheet.getCell(`J${row}`).value = item.requestedQuantity;
         });
 
-        const signatureRowShift = solicitadosOverflow;
-        
-        worksheet.getCell(`A${19 + signatureRowShift}`).value = requesterName;
-        worksheet.getCell(`B${20 + signatureRowShift}`).value = requesterRole;
-        worksheet.getCell(`H${19 + signatureRowShift}`).value = warehouseName;
-        worksheet.getCell(`I${20 + signatureRowShift}`).value = warehouseRole;
-        
-        worksheet.getCell(`A${26 + signatureRowShift}`).value = format(deliveryDate, 'dd/MM/yyyy');
-        worksheet.getCell(`E${25 + signatureRowShift}`).value = format(deliveryDate, 'HH:mm');
-        worksheet.getCell(`G${26 + signatureRowShift}`).value = temperatura ? `${temperatura}°C` : '';
-        worksheet.getCell(`I${26 + signatureRowShift}`).value = humedad ? `${humedad}%` : '';
+        const signature1Base = 19 + shift_req;
+        worksheet.getCell(`A${signature1Base}`).value = requesterName;
+        worksheet.getCell(`B${signature1Base + 1}`).value = 'Auxiliar de Enfermería';
+        worksheet.getCell(`H${signature1Base}`).value = warehouseName;
+        worksheet.getCell(`I${signature1Base + 1}`).value = 'Encargada de Almacén';
 
-        const fulfilledItems = itemsToExport.filter(item => item.itemStatus === 'Fulfilled' || item.itemStatus === 'Partially Fulfilled');
-        const entregadosRowCount = fulfilledItems.length;
-        const entregadosOverflow = Math.max(0, entregadosRowCount - 10);
+        // Delivery Header
+        const deliveryHeaderBase = 25 + shift_req;
+        worksheet.getCell(`A${deliveryHeaderBase + 1}`).value = format(now, 'dd/MM/yyyy');
+        worksheet.getCell(`E${deliveryHeaderBase}`).value = format(now, 'HH:mm');
+        worksheet.getCell(`G${deliveryHeaderBase + 1}`).value = temperatura ? `${temperatura}°C` : '';
+        worksheet.getCell(`I${deliveryHeaderBase + 1}`).value = humedad ? `${humedad}%` : '';
+
+        // 2. DELIVERED SECTION (Starts at row 28 + shift_req)
+        // Flatten all delivered lots from all items to export
+        const deliveredRows: any[] = [];
+        itemsToExport.forEach(item => {
+            if (item.deliveredLotes && item.deliveredLotes.length > 0) {
+                item.deliveredLotes.forEach(lot => {
+                    deliveredRows.push({
+                        name: item.itemName,
+                        venc: lot.vencimientoEntregado,
+                        lote: lot.loteEntregado,
+                        invima: lot.registroInvimaEntregado,
+                        qty: lot.fulfilledQuantity
+                    });
+                });
+            } else if (item.itemStatus === 'Fulfilled' || item.itemStatus === 'Partially Fulfilled') {
+                // Fallback for single lot if present
+                deliveredRows.push({
+                    name: item.itemName,
+                    venc: item.vencimientoEntregado,
+                    lote: item.loteEntregado,
+                    invima: item.registroInvimaEntregado,
+                    qty: item.fulfilledQuantity
+                });
+            }
+        });
+
+        const N_del = deliveredRows.length;
+        const shift_del = Math.max(0, N_del - 10);
+        const deliveredBaseRow = 28 + shift_req;
         
-        const entregadosBaseRow = 28 + signatureRowShift;
-        const entregadosInsertionRow = entregadosBaseRow + 10;
-        
-        if (entregadosOverflow > 0) {
-           worksheet.insertRows(entregadosInsertionRow, entregadosOverflow);
+        if (shift_del > 0) {
+            worksheet.insertRows(deliveredBaseRow + 10, shift_del);
         }
 
-        fulfilledItems.forEach((item, index) => {
-            const row = entregadosBaseRow + index;
-            const firstLote = item.deliveredLotes?.[0]; // For export compatibility
-            worksheet.getCell(`A${row}`).value = item.itemName;
-            if (firstLote?.vencimientoEntregado) {
-                worksheet.getCell(`F${row}`).value = new Date(firstLote.vencimientoEntregado + 'T00:00:00');
-            }
-            worksheet.getCell(`G${row}`).value = firstLote?.loteEntregado || '';
-            worksheet.getCell(`H${row}`).value = firstLote?.registroInvimaEntregado || item.registroInvima || '';
-            worksheet.getCell(`J${row}`).value = item.fulfilledQuantity;
+        deliveredRows.forEach((row, idx) => {
+            const r = deliveredBaseRow + idx;
+            worksheet.getCell(`A${r}`).value = row.name;
+            if (row.venc) worksheet.getCell(`F${r}`).value = new Date(row.venc + 'T00:00:00');
+            worksheet.getCell(`G${r}`).value = row.lote || '';
+            worksheet.getCell(`H${r}`).value = row.invima || '';
+            worksheet.getCell(`J${r}`).value = row.qty || 0;
         });
-        
-        const totalOverflow = signatureRowShift + entregadosOverflow;
-        
-        worksheet.getCell(`A${40 + totalOverflow}`).value = warehouseName;
-        worksheet.getCell(`B${42 + totalOverflow}`).value = warehouseRole;
-        worksheet.getCell(`H${40 + totalOverflow}`).value = requesterName;
-        worksheet.getCell(`I${42 + totalOverflow}`).value = requesterRole;
 
+        // Final Signatures
+        const totalShift = shift_req + shift_del;
+        const signature2Base = 40 + totalShift;
+        worksheet.getCell(`A${signature2Base}`).value = warehouseName;
+        worksheet.getCell(`B${signature2Base + 2}`).value = 'Encargada de Almacén';
+        worksheet.getCell(`H${signature2Base}`).value = requesterName;
+        worksheet.getCell(`I${signature2Base + 2}`).value = 'Auxiliar de Enfermería';
 
         const buffer = await workbook.xlsx.writeBuffer();
         const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
         const url = window.URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `Solicitud_${firstItem.vehicleIdentifier}_${format(deliveryDate, 'yyyy-MM-dd')}.xlsx`;
+        a.download = `Solicitud_${firstItem.vehicleIdentifier}_${format(now, 'yyyy-MM-dd')}.xlsx`;
         document.body.appendChild(a);
         a.click();
         window.URL.revokeObjectURL(url);
         a.remove();
-
         toast({ title: "Exportación Exitosa" });
 
     } catch (error) {
-        console.error("Error exporting requests:", error);
-        toast({
-            variant: "destructive",
-            title: "Error de Exportación",
-            description: `No se pudo generar el archivo Excel. ${(error as Error).message}`,
-        });
+        console.error(error);
+        toast({ variant: "destructive", title: "Error", description: "No se pudo generar el Excel." });
     } finally {
         setIsGenerating(false);
     }
@@ -447,24 +393,13 @@ export default function RequestsPage() {
 
   const handleConfirmDelete = async () => {
     if (!firestore || !deleteAlert.item) return;
-
-    const { supplyRequestId, id, itemName } = deleteAlert.item;
-    const itemRef = doc(firestore, `supply_requests/${supplyRequestId}/items`, id);
-
+    const { supplyRequestId, id } = deleteAlert.item;
     try {
-        await deleteDoc(itemRef);
-        toast({
-            title: "Insumo Eliminado",
-            description: `El item "${itemName}" ha sido eliminado del historial de solicitudes.`,
-        });
+        await deleteDoc(doc(firestore, `supply_requests/${supplyRequestId}/items`, id));
+        toast({ title: "Eliminado", description: "El insumo ha sido eliminado del historial." });
         fetchData(); 
     } catch (error) {
-        console.error("Error deleting item:", error);
-        toast({
-            variant: "destructive",
-            title: "Error al eliminar",
-            description: "No se pudo eliminar el insumo.",
-        });
+        toast({ variant: "destructive", title: "Error", description: "No se pudo eliminar." });
     } finally {
         setDeleteAlert({ isOpen: false, item: null });
     }
@@ -477,7 +412,6 @@ export default function RequestsPage() {
           <TableRow>
             <TableHead className="w-[50px]">
               <Checkbox
-                aria-label="Seleccionar todo en esta pestaña"
                 checked={listItems.length > 0 && listItems.every(item => selectedIds.has(item.id))}
                 onCheckedChange={(checked) => handleSelectAll(Boolean(checked), type)}
               />
@@ -489,7 +423,7 @@ export default function RequestsPage() {
             <TableHead>Cant. Solicitada</TableHead>
             <TableHead>Cant. Entregada</TableHead>
             <TableHead>Estado</TableHead>
-            <TableHead>Notas</TableHead>
+            <TableHead>Notas Auxiliar</TableHead>
             <TableHead className="text-right">Acciones</TableHead>
           </TableRow>
         </TableHeader>
@@ -523,7 +457,7 @@ export default function RequestsPage() {
                       item.itemStatus === 'Fulfilled' ? 'Entregado' : 'Agotado'
                     }</Badge>
                   </TableCell>
-                  <TableCell className="max-w-xs truncate">{item.notes || '-'}</TableCell>
+                  <TableCell className="max-w-xs truncate text-xs text-muted-foreground">{item.notes || '-'}</TableCell>
                   <TableCell className="text-right">
                     {type === 'pending' ? (
                       <Button variant="ghost" size="sm" onClick={() => handleManageClick(item)}>
@@ -533,14 +467,13 @@ export default function RequestsPage() {
                     ) : (
                       <Button variant="ghost" size="icon" onClick={() => setDeleteAlert({ isOpen: true, item })}>
                           <Trash2 className="h-4 w-4 text-destructive" />
-                          <span className="sr-only">Eliminar</span>
                       </Button>
                     )}
                   </TableCell>
                 </TableRow>
               ))
             ) : (
-              <TableRow><TableCell colSpan={10} className="h-24 text-center">{type === 'pending' ? 'No hay solicitudes pendientes.' : 'No hay items entregados.'}</TableCell></TableRow>
+              <TableRow><TableCell colSpan={10} className="h-24 text-center">No hay registros.</TableCell></TableRow>
             )}
         </TableBody>
       </Table>
@@ -552,18 +485,16 @@ export default function RequestsPage() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold font-headline">Solicitudes de Suministros</h1>
-          <p className="text-muted-foreground">
-            Gestione las solicitudes automáticas generadas por las unidades tras un reporte de faltante.
-          </p>
+          <p className="text-muted-foreground">Gestión de entregas y reporte de almacén.</p>
         </div>
         <div className="flex items-center gap-2">
           <div className="flex items-center gap-1">
               <Label htmlFor="temperatura" className="text-xs shrink-0">Temp(°C)</Label>
-              <Input id="temperatura" type="number" placeholder="°C" className="w-20 h-9" value={temperatura} onChange={e => setTemperatura(e.target.value)} />
+              <Input id="temperatura" type="number" placeholder="°C" className="w-16 h-9" value={temperatura} onChange={e => setTemperatura(e.target.value)} />
           </div>
           <div className="flex items-center gap-1">
               <Label htmlFor="humedad" className="text-xs shrink-0">Hum(%)</Label>
-              <Input id="humedad" type="number" placeholder="%" className="w-20 h-9" value={humedad} onChange={e => setHumedad(e.target.value)} />
+              <Input id="humedad" type="number" placeholder="%" className="w-16 h-9" value={humedad} onChange={e => setHumedad(e.target.value)} />
           </div>
           <Button variant="outline" size="icon" onClick={fetchData} disabled={isLoading}>
             <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
@@ -572,17 +503,14 @@ export default function RequestsPage() {
             {isGenerating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
             Exportar
           </Button>
-          <Filter className="h-4 w-4 text-muted-foreground" />
           <Select value={filterUnit} onValueChange={setFilterUnit}>
-            <SelectTrigger className="w-full sm:w-[200px]">
-              <SelectValue placeholder="Filtrar por móvil" />
+            <SelectTrigger className="w-full sm:w-[180px]">
+              <SelectValue placeholder="Móvil" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">Todas las móviles</SelectItem>
+              <SelectItem value="all">Todas</SelectItem>
               {vehicles?.map((v) => (
-                <SelectItem key={v.id} value={v.id}>
-                  {v.cardIdentifier} ({v.licensePlate})
-                </SelectItem>
+                <SelectItem key={v.id} value={v.id}>{v.cardIdentifier}</SelectItem>
               ))}
             </SelectContent>
           </Select>
@@ -594,12 +522,8 @@ export default function RequestsPage() {
             <TabsTrigger value="pending">Solicitudes Pendientes</TabsTrigger>
             <TabsTrigger value="completed">Insumos Entregados</TabsTrigger>
         </TabsList>
-        <TabsContent value="pending">
-          {renderTable(pendingItems, 'pending')}
-        </TabsContent>
-        <TabsContent value="completed">
-          {renderTable(completedItems, 'completed')}
-        </TabsContent>
+        <TabsContent value="pending">{renderTable(pendingItems, 'pending')}</TabsContent>
+        <TabsContent value="completed">{renderTable(completedItems, 'completed')}</TabsContent>
       </Tabs>
       
       <ManageRequestItemDialog 
@@ -615,14 +539,11 @@ export default function RequestsPage() {
         <AlertDialogContent>
             <AlertDialogHeader>
                 <AlertDialogTitle>¿Está seguro?</AlertDialogTitle>
-                <AlertDialogDescription>
-                    Esta acción es irreversible. El insumo entregado
-                    &quot;{deleteAlert.item?.itemName}&quot; será eliminado permanentemente del historial de esta solicitud.
-                </AlertDialogDescription>
+                <AlertDialogDescription>Esta acción eliminará el registro del historial.</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
                 <AlertDialogCancel onClick={() => setDeleteAlert({ isOpen: false, item: null })}>Cancelar</AlertDialogCancel>
-                <AlertDialogAction onClick={handleConfirmDelete} className="bg-destructive hover:bg-destructive/90">Confirmar Eliminación</AlertDialogAction>
+                <AlertDialogAction onClick={handleConfirmDelete} className="bg-destructive hover:bg-destructive/90">Eliminar</AlertDialogAction>
             </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
